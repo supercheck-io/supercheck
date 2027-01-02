@@ -13,13 +13,13 @@ Read-only by default. You approve each connection, and you choose the one projec
 | Approval | You approve each connection and pick one project |
 | Read-only default | New connections get `mcp:read` only. Nothing creates, edits or deletes tests, monitors, jobs or variables, and nothing triggers runs |
 | Optional scopes | `mcp:incidents:write` (incident and maintenance tools) and `mcp:sre` (AI SRE tools) work only if you ticked them. Their tools are listed on every connection. Without the scope a call returns `scope_required` if your role allows the action, otherwise `forbidden`, before anything runs |
-| Notifications | Declaring, assigning, acknowledging, noting, re-rating and resolving an incident send your project's incident notifications. AI SRE findings also notify. No MCP tool posts to a public status page |
+| Notifications | Declaring, assigning, acknowledging, noting, re-rating and resolving an incident send your project's incident notifications. Escalating or passing a page reaches a person, and on-call cover changes who is paged. AI SRE findings also notify. No MCP tool posts to a public status page |
 | Disconnect | Remove an app under **Connected apps** in the user menu. It takes effect at once: every call re-checks your approval. `/api/auth/oauth2/revoke` revokes refresh tokens only; an access token stays valid up to 15 minutes but is refused |
 | Role | Checked on every call (see below) |
 
 The approval screen decides what an app can do, not the app's configuration:
 
-- Every authorization request offers **Manage incidents** and **AI SRE**, even when the app asked only to read. Nothing beyond read is granted unless you tick it. `mcp:read` is required and cannot be unticked.
+- Every authorization request offers **Manage incidents** and **AI investigations**, even when the app asked only to read. Nothing beyond read is granted unless you tick it. `mcp:read` is required and cannot be unticked.
 - The server checks the ticked set against the request and never takes it from the app.
 - When the granted scope differs from the request, the token response names the granted scope (OAuth 2.0, RFC 6749, section 3.3).
 - Approving the same app and project again replaces the earlier choice. Unticking removes a scope from live tokens at their next call, even though a refreshed token still lists it.
@@ -27,7 +27,7 @@ The approval screen decides what an app can do, not the app's configuration:
 Access is re-checked per request, so these take effect at once:
 
 - you disconnect the app
-- you are removed from the organization (removed only from the project, you keep viewer access while you remain in the organization)
+- you leave the organization or are removed from it. If you come back, connect the app again. Removed only from the project, a Project Editor or Project Admin loses access to it. An organization-wide role keeps its access
 - your account is banned and the ban has not expired
 - your role can no longer view that kind of resource
 

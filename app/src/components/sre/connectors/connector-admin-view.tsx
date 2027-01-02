@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { formatDistanceToNow } from "date-fns";
+import { formatTimestamp } from "@/lib/date-utils";
 import {
   Cable,
   ChevronDown,
@@ -172,9 +173,10 @@ const JOB_ERRORS: Record<string, string> = {
   agent_disabled: "The Private Agent was disabled",
   connector_credential_expired: "The credential has expired. Rotate it and try again",
   connector_credential_unreadable: "The stored credential cannot be read. Enter it again",
-  connector_disabled: "The connector was disabled",
-  connector_reassigned: "The connector was moved to another Private Agent or project",
+  connector_disabled: "The integration was disabled",
+  connector_reassigned: "The integration was moved to another Private Agent or project",
   mcp_result_unknown: "The Private Agent stopped before it reported the result",
+  mcp_server_changed: "The server address changed while the query waited. Try again",
   mcp_tool_not_allowed: "The tool is not on the allowlist",
   queued_too_long: "No Private Agent picked up the query in time",
   result_too_large: "The result was too large",
@@ -195,13 +197,13 @@ function formatJobSummary(
   }
 
   return job.completedAt
-    ? `Completed ${job.completedAt.toLocaleString()}`
-    : `Queued ${job.createdAt.toLocaleString()}`;
+    ? `Completed ${formatTimestamp(job.completedAt, { seconds: true })}`
+    : `Queued ${formatTimestamp(job.createdAt, { seconds: true })}`;
 }
 
 function formatDateTime(value: string | Date | null) {
   if (!value) return "Not recorded";
-  return new Date(value).toLocaleString();
+  return formatTimestamp(value, { seconds: true });
 }
 
 function EvidenceRow({
@@ -224,7 +226,7 @@ function EvidenceRow({
       >
         <span
           className="w-24 shrink-0 pt-0.5 text-xs text-muted-foreground"
-          title={validTime ? observed.toLocaleString() : undefined}
+          title={validTime ? formatTimestamp(observed, { seconds: true }) : undefined}
         >
           {validTime
             ? formatDistanceToNow(observed, { addSuffix: true })
@@ -484,7 +486,7 @@ export function ConnectorAdminView({
         id: disablingConnector.id,
       }).catch(() => null);
       if (!result) {
-        toast.error("Could not disable the connector. Try again.");
+        toast.error("Could not disable the integration. Try again.");
         return;
       }
 
@@ -510,7 +512,7 @@ export function ConnectorAdminView({
         id: deletingConnector.id,
       }).catch(() => null);
       if (!result) {
-        toast.error("Could not delete the connector. Try again.");
+        toast.error("Could not delete the integration. Try again.");
         return;
       }
       if (!result.success) {
@@ -533,7 +535,7 @@ export function ConnectorAdminView({
         () => null,
       );
       if (!result) {
-        toast.error("Could not validate the connector. Try again.");
+        toast.error("Could not validate the integration. Try again.");
         return;
       }
 
@@ -573,7 +575,7 @@ export function ConnectorAdminView({
   const openSearchDialog = (connector: SreConnectorListItem) => {
     if (!supportsEvidenceSearch(connector)) {
       toast.info(
-        "Evidence search is not implemented for this connector type yet. Choose a supported live evidence connector.",
+        "Evidence search is not implemented for this integration type yet. Choose a supported live evidence integration.",
       );
       return;
     }
@@ -717,14 +719,14 @@ export function ConnectorAdminView({
         <DashboardEmptyState
           className="min-h-[420px]"
           title="No integrations configured"
-          description="Add a read-only connector such as GitHub, Kubernetes, Prometheus, Grafana, Sentry, or logs so Copilot can collect cited incident evidence."
+          description="Add a read-only integration such as GitHub, Kubernetes, Prometheus, Grafana, Sentry, or logs so Copilot can collect cited incident evidence."
           icon={<Cable className="h-10 w-10" />}
           action={
             <div className="flex flex-col gap-2 sm:flex-row">
               <SreSetupGuideDialog status={setupStatus} />
               <Button onClick={() => setIsCreateOpen(true)}>
                 <Plus className="mr-2 h-4 w-4" />
-                Add connector
+                Add integration
               </Button>
             </div>
           }
@@ -750,7 +752,7 @@ export function ConnectorAdminView({
               ? openSearchDialog(row.original)
               : setRotatingCredentialConnector(row.original)
           }
-          entityLabel="connectors"
+          entityLabel="integrations"
           meta={{
             onSearch: openSearchDialog,
             onValidate: validateConnector,
@@ -832,9 +834,9 @@ export function ConnectorAdminView({
       <Dialog open={isBindingDialogOpen} onOpenChange={setIsBindingDialogOpen}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Link AI SRE context</DialogTitle>
+            <DialogTitle>Link Copilot context</DialogTitle>
             <DialogDescription>
-              Connect an alert destination to a separate read-only connector.
+              Connect an alert destination to a separate read-only integration.
               This improves correlation only; it does not share credentials or
               allow remediation.
             </DialogDescription>
@@ -884,7 +886,7 @@ export function ConnectorAdminView({
                   htmlFor="binding-connector"
                   className="text-sm font-medium"
                 >
-                  Read-only connector
+                  Read-only integration
                 </label>
                 <Select
                   value={bindingConnectorId || undefined}
@@ -895,7 +897,7 @@ export function ConnectorAdminView({
                   disabled={!bindingProviderId}
                 >
                   <SelectTrigger id="binding-connector">
-                    <SelectValue placeholder="Select connector" />
+                    <SelectValue placeholder="Select integration" />
                   </SelectTrigger>
                   <SelectContent>
                     {compatibleBindingConnectors.map((connector) => (
@@ -932,9 +934,9 @@ export function ConnectorAdminView({
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                If the connector is service-scoped, choose one of its allowed
+                If the integration is service-scoped, choose one of its allowed
                 services. Project-wide links are available only for project-wide
-                connectors.
+                integrations.
               </p>
             </div>
 
@@ -955,7 +957,7 @@ export function ConnectorAdminView({
                 </div>
                 <p className="mt-2 text-muted-foreground">
                   Supercheck will use delivery metadata such as dedup keys,
-                  aliases, incident URLs, or chat threads to seed AI SRE
+                  aliases, incident URLs, or chat threads to seed Copilot
                   context.
                 </p>
               </div>
@@ -1000,9 +1002,9 @@ export function ConnectorAdminView({
       >
         <DialogContent className="max-h-[calc(100svh-1rem)] w-[calc(100vw-1rem)] max-w-2xl gap-0 overflow-hidden p-0 sm:max-h-[min(90svh,760px)] sm:w-[calc(100vw-2rem)]">
           <DialogHeader className="border-b px-5 py-5 sm:px-6">
-            <DialogTitle>Preview connector data</DialogTitle>
+            <DialogTitle>Preview integration data</DialogTitle>
             <DialogDescription>
-              Run the kind of read-only query AI SRE runs, to check what it can
+              Run the kind of read-only query Copilot runs, to check what it can
               see.
             </DialogDescription>
           </DialogHeader>
@@ -1161,7 +1163,7 @@ export function ConnectorAdminView({
                       </div>
                       {availableServices.length === 0 && (
                         <div className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning sm:col-span-2">
-                          No matching services are available for this connector
+                          No matching services are available for this integration
                           scope.
                         </div>
                       )}
@@ -1440,10 +1442,10 @@ export function ConnectorAdminView({
       >
         <DialogContent className="max-h-[calc(100svh-1rem)] w-[calc(100vw-1rem)] max-w-4xl gap-3 overflow-y-auto p-5 sm:w-full">
           <DialogHeader>
-            <DialogTitle>Private Agent Job Result</DialogTitle>
+            <DialogTitle>Private Agent job result</DialogTitle>
             <DialogDescription>
-              Sanitized result summary for the latest connector query job. Raw
-              connector payloads and credentials are not shown.
+              Sanitized result summary for the latest integration query job. Raw
+              integration payloads and credentials are not shown.
             </DialogDescription>
           </DialogHeader>
 
@@ -1463,9 +1465,9 @@ export function ConnectorAdminView({
                   </Badge>
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">Connector</p>
+                  <p className="text-xs text-muted-foreground">Integration</p>
                   <p className="mt-1 font-medium">
-                    {jobResult.connectorName ?? "Unknown connector"}
+                    {jobResult.connectorName ?? "Unknown integration"}
                   </p>
                 </div>
                 <div>
@@ -1560,7 +1562,7 @@ export function ConnectorAdminView({
           <AlertDialogHeader>
             <AlertDialogTitle>Disable context link?</AlertDialogTitle>
             <AlertDialogDescription>
-              AI SRE will stop using this provider-to-connector link for future
+              Copilot will stop using this provider-to-integration link for future
               correlation. Existing incidents, evidence, and audit history are
               preserved.
             </AlertDialogDescription>
@@ -1591,7 +1593,7 @@ export function ConnectorAdminView({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete connector?</AlertDialogTitle>
+            <AlertDialogTitle>Delete integration?</AlertDialogTitle>
             <AlertDialogDescription>
               {deletingConnector?.name}, its credential, saved queries and alert
               links are removed for good. Evidence already collected in
@@ -1609,7 +1611,7 @@ export function ConnectorAdminView({
               disabled={isDisabling}
             >
               {isDisabling && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Delete connector
+              Delete integration
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1621,7 +1623,7 @@ export function ConnectorAdminView({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Disable connector?</AlertDialogTitle>
+            <AlertDialogTitle>Disable integration?</AlertDialogTitle>
             <AlertDialogDescription>
               {disablingConnector?.name} will stop being available to SRE
               investigations. Existing evidence and audit history are preserved.
@@ -1637,7 +1639,7 @@ export function ConnectorAdminView({
               disabled={isDisabling}
             >
               {isDisabling && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Disable connector
+              Disable integration
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

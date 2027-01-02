@@ -14,8 +14,8 @@ const {
   acquireMigrationLock,
   releaseMigrationLock,
   withMigrationTimeouts,
-  LOCK_NOT_AVAILABLE,
-  rethrowLockTimeout,
+  isLockConflict,
+  rethrowLockConflict,
 } = require("./migration-lock.js");
 const { validatePendingConstraints } = require("./validate-constraints.js");
 const { encryptLegacyWebhookSecrets } = require("./legacy-webhook-secrets.js");
@@ -589,7 +589,7 @@ async function runMigrations(client) {
 
         logSuccess(`Migration ${migrationFile} applied successfully`);
       } catch (err) {
-        rethrowLockTimeout(err);
+        rethrowLockConflict(err);
         logError(`Failed to apply migration ${migrationFile}: ${err.message}`);
         const hint = migrationFailureHint(err);
         if (hint) logError(hint);
@@ -600,7 +600,7 @@ async function runMigrations(client) {
     logSuccess("All migrations completed successfully");
     return true;
   } catch (err) {
-    rethrowLockTimeout(err);
+    rethrowLockConflict(err);
     logError(`Migration error: ${err.message}`);
     return false;
   }
@@ -659,7 +659,7 @@ async function ensurePolarColumns(client) {
           );
           logSuccess(`Added ${column.name} column`);
         } catch (err) {
-          rethrowLockTimeout(err);
+          rethrowLockConflict(err);
           logError(`Failed to add ${column.name}: ${err.message}`);
           return false;
         }
@@ -671,7 +671,7 @@ async function ensurePolarColumns(client) {
     logSuccess("All Polar billing columns verified");
     return true;
   } catch (err) {
-    rethrowLockTimeout(err);
+    rethrowLockConflict(err);
     logError(`Polar column check error: ${err.message}`);
     return false;
   }
@@ -742,7 +742,7 @@ async function ensureBetterAuthApiKeyColumns(client) {
     logSuccess("Better Auth API key columns verified");
     return true;
   } catch (err) {
-    rethrowLockTimeout(err);
+    rethrowLockConflict(err);
     logError(`Better Auth API key column check error: ${err.message}`);
     return false;
   }
@@ -805,7 +805,7 @@ async function runSeeds(client) {
     logSuccess("Database seeds completed successfully");
     return true;
   } catch (err) {
-    rethrowLockTimeout(err);
+    rethrowLockConflict(err);
     logError(`Seeding error: ${err.message}`);
     return false;
   }
@@ -860,7 +860,7 @@ async function verifyPlanLimitsSeeded(client) {
 
 // The critical schema/seed sequence, serialized across all app Pods by the advisory lock that `client` holds.
 // Do not move individual calls out of this lock without proving they are read-only and safe during a
-// concurrent rollout. Throws on a table lock timeout, so the caller can roll back and try again.
+// concurrent rollout. Throws on a lock timeout or deadlock, so the caller can roll back and try again.
 async function applySchemaAndSeeds(client) {
   // An operator's own limit on the connection wins.
   await client`
@@ -1001,7 +1001,7 @@ async function main() {
         }
         migrationCompleted = true;
       } catch (err) {
-        if (err?.code !== LOCK_NOT_AVAILABLE) throw err;
+        if (!isLockConflict(err)) throw err;
         if (Date.now() + TABLE_LOCK_RETRY_DELAY_MS > deadline) {
           logError("A table stayed in use by another transaction, for example a backup. Nothing was changed; start the app again when it has finished.");
           throw err;

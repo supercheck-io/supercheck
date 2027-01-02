@@ -49,7 +49,7 @@ export const products: Product[] = [
       },
       {
         title: "History you can read at a glance",
-        body: "Each monitor shows uptime, average response time and P95 response time over the last 24 hours, 7 days or 30 days, plus the last 100 checks and a paginated results table. Heartbeat monitors show 24-hour and 30-day uptime and their pings.",
+        body: "Each monitor shows uptime, average response time and P95 response time over the last 24 hours, 7 days or 30 days, plus availability and response time charts and a paginated results table. Heartbeat monitors show 24-hour and 30-day uptime and their pings.",
       },
     ],
     steps: [
@@ -100,7 +100,7 @@ export const products: Product[] = [
       {
         question: "Does the ping monitor use ICMP?",
         answer:
-          "No. Ping monitors open a TCP connection on port 443 or 80. If the host accepts neither, the check fails.",
+          "No. Ping monitors open a TCP connection on port 443 or 80. A refused connection still counts as up, because the host answered. The check fails when neither port answers.",
       },
       {
         question: "Which alert channels are supported?",
@@ -178,7 +178,7 @@ export const products: Product[] = [
           "Test summary with browser and duration",
           "Assertion errors with a stack trace",
           "Trace viewer with video, screenshots and network logs",
-          "Copy Prompt copies the error details for AI-assisted debugging",
+          "Copy prompt copies the error details for AI-assisted debugging",
         ],
         href: "/docs/app/monitor#monitor-reports",
         linkLabel: "Monitor reports",
@@ -279,7 +279,7 @@ export const products: Product[] = [
       },
       {
         question: "Is there a mobile app?",
-        answer: "Not in the app stores yet. Pages reach people by email and in your chat channels.",
+        answer: "An iPhone and Android app is coming soon. Until then, pages reach people by email, and in the chat channels you add to a policy.",
       },
       {
         question: "How many schedules can I have?",
@@ -303,15 +303,15 @@ export const products: Product[] = [
     eyebrow: "AI SRE",
     metaTitle: "Open-source AI SRE for incident investigation",
     metaDescription:
-      "Failing monitors and jobs open incidents automatically. Run a read-only AI investigation over monitor, test and connector evidence, with cited findings.",
+      "Failing monitors and jobs open incidents automatically. Run a read-only AI investigation over monitor, test and integration evidence, with cited findings.",
     title: "Investigations that cite their evidence",
     intro:
-      "When a monitor or job fails, Supercheck opens an incident and resolves it when the check recovers. Run a read-only AI investigation over stored results, test artifacts and the connectors you enable. Findings link to evidence, and missing data is reported as a gap.",
+      "When a monitor or job fails, Supercheck opens an incident and resolves it when the check recovers. Run a read-only AI investigation over stored results, test artifacts and the integrations you enable. Findings link to evidence, and missing data is reported as a gap.",
     guide: { href: "/docs/app/investigate", label: "Read the investigate guide" },
     capabilities: [
       {
         title: "Read-only by design",
-        body: "Supercheck recommends checks and fixes. It does not change your infrastructure. A full investigation starts when you select Run investigation; administrators can separately enable automatic triage.",
+        body: "Supercheck recommends checks and fixes. It does not change your infrastructure. A full investigation starts when you select Run investigation, or by itself for new SEV1 and SEV2 incidents if a project admin turns that on.",
       },
       {
         title: "Cited findings",
@@ -319,7 +319,7 @@ export const products: Product[] = [
       },
       {
         title: "Evidence from where you already look",
-        body: "It reads stored monitor results, synthetic test artifacts, run logs and status page states, and optional read-only connectors such as Prometheus, Grafana, Loki, Kubernetes, Sentry and GitHub.",
+        body: "It reads stored monitor results, synthetic test artifacts, run logs and status page states, and optional read-only integrations such as Prometheus, Grafana, Loki, Kubernetes, Sentry and GitHub.",
       },
     ],
     steps: [
@@ -337,7 +337,7 @@ export const products: Product[] = [
       },
       {
         title: "Run the investigation and review the report",
-        body: "The investigation reads stored evidence and, if you turn on live sources, queries your connectors.",
+        body: "The investigation reads stored evidence and, if you turn on live sources, queries your integrations.",
         bullets: [
           "What changed, blast radius, strongest signals and likely cause",
           "Evidence gaps and next safe checks",
@@ -348,7 +348,7 @@ export const products: Product[] = [
       },
       {
         title: "Ask follow-up questions in Copilot",
-        body: "Copilot answers operational questions in general chat or inside an incident, using saved evidence and, when Live sources is on, fresh connector data.",
+        body: "Copilot answers operational questions in general chat or inside an incident, using saved evidence and, when Live sources is on, fresh integration data.",
         bullets: [
           "Incident chat keeps the incident's evidence in context",
           "Chat history is private to you within the organization and project",
@@ -360,15 +360,15 @@ export const products: Product[] = [
       },
       {
         title: "Connect read-only sources",
-        body: "Add connectors under Organization, Integrations. Use a Private Agent for APIs that are reachable only inside your network.",
+        body: "Add them under Organization, Integrations. Use a Private Agent for APIs that are reachable only inside your network.",
         bullets: [
           "Prometheus, Grafana, AWS CloudWatch, Datadog, Loki and Elasticsearch / OpenSearch",
           "Grafana Tempo, Kubernetes, Sentry, GitHub, GitLab and PagerDuty",
-          "Credentials and raw connector responses are excluded from saved reports",
+          "Credentials and raw integration responses are excluded from saved reports",
         ],
         href: "/docs/app/investigate/connectors",
-        linkLabel: "Connectors",
-        visual: shot("sre-add-connector-dialog", "Add connector dialog with connector type, execution mode, read-only credential and service scope"),
+        linkLabel: "Integrations",
+        visual: shot("sre-add-connector-dialog", "Add integration dialog with integration type, execution mode, read-only credential and service scope"),
       },
     ],
     faq: [
@@ -378,9 +378,9 @@ export const products: Product[] = [
           "No. It is read-only. You apply fixes with your own tools, then re-run tests and review monitors to confirm recovery.",
       },
       {
-        question: "Do I need connectors?",
+        question: "Do I need integrations?",
         answer:
-          "No. Connectors are optional. You can start with the evidence Supercheck already stores from its own monitors, tests and runs.",
+          "No. They are optional. You can start with the evidence Supercheck already stores from its own monitors, tests and runs.",
       },
       {
         question: "Does it watch videos or read screenshots?",
@@ -425,7 +425,7 @@ export const products: Product[] = [
       },
       {
         title: "Your domain and your branding",
-        body: "Use a generated subdomain or a verified custom subdomain, add a logo, favicon and status colors, and show the page in one of 24 languages.",
+        body: "Choose the page's address or use a verified custom subdomain, add a logo, favicon and status colors, and show the page in one of 24 languages.",
       },
     ],
     steps: [
@@ -455,7 +455,7 @@ export const products: Product[] = [
       },
       {
         title: "Post updates and notify subscribers",
-        body: "Create an incident, choose the affected components and post updates as the status moves from Investigating to Resolved.",
+        body: "Create a status update, choose the affected components and post progress as the status moves from Investigating to Resolved.",
         bullets: [
           "Subscribers by email, Slack and webhook, plus RSS and iCal feeds",
           "Webhook deliveries are signed with HMAC-SHA256",

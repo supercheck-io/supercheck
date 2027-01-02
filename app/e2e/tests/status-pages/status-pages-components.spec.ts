@@ -19,10 +19,10 @@ test.describe('Status-page component lifecycle @status-pages @components', () =>
     await page.getByRole('tab', { name: 'Components', exact: true }).click();
     await page.getByRole('button', { name: /^add component$/i }).click();
 
-    const createDialog = page.getByRole('dialog', { name: 'Add Component' });
+    const createDialog = page.getByRole('dialog', { name: 'Add component' });
     await createDialog.getByLabel('Title *').fill(originalName);
     await createDialog.getByLabel('Description').fill('Original component description');
-    await createDialog.getByRole('button', { name: 'Add Component', exact: true }).click();
+    await createDialog.getByRole('button', { name: 'Add component', exact: true }).click();
     await expect(createDialog).toBeHidden();
 
     const row = page.getByRole('row').filter({ hasText: originalName });
@@ -31,10 +31,10 @@ test.describe('Status-page component lifecycle @status-pages @components', () =>
     await row.getByRole('button', { name: /^Actions for / }).click();
     await page.getByRole('menuitem', { name: 'Edit' }).click();
 
-    const editDialog = page.getByRole('dialog', { name: 'Edit Component' });
+    const editDialog = page.getByRole('dialog', { name: 'Edit component' });
     await editDialog.getByLabel('Title *').fill(updatedName);
     await editDialog.getByLabel('Description').fill('Persisted component description');
-    await editDialog.getByRole('button', { name: 'Update Component', exact: true }).click();
+    await editDialog.getByRole('button', { name: 'Update component', exact: true }).click();
     await expect(editDialog).toBeHidden();
 
     const updatedRow = page.getByRole('row').filter({ hasText: updatedName });
@@ -47,7 +47,7 @@ test.describe('Status-page component lifecycle @status-pages @components', () =>
 
     await page.getByRole('row').filter({ hasText: updatedName }).getByRole('button', { name: /^Actions for / }).click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
-    const deleteDialog = page.getByRole('alertdialog', { name: 'Delete Component' });
+    const deleteDialog = page.getByRole('alertdialog', { name: 'Delete component' });
     await expect(deleteDialog).toContainText(updatedName);
     await deleteDialog.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(deleteDialog).toBeHidden();

@@ -71,7 +71,7 @@ describe("generateEvidenceBrief", () => {
     });
 
     expect(brief.summary).toContain(
-      "Link a relevant monitor, job, run, alert, or connector evidence source.",
+      "Link a relevant monitor, job, run, alert, or integration evidence source.",
     );
     expect(brief.summary).not.toContain("mapped to a service");
   });
@@ -89,6 +89,25 @@ describe("generateEvidenceBrief", () => {
     expect(brief.provider).toBe("fallback");
     expect(checkSreDailyTokenLimit).toHaveBeenCalledWith("org-a");
     expect(generateText).not.toHaveBeenCalled();
+  });
+
+  it.each([["length", "fallback"], ["content-filter", "fallback"], ["stop", "ai"]])("uses the AI answer only when it is complete (%s)", async (finishReason, provider) => {
+    process.env.AI_PROVIDER = "openai";
+    process.env.OPENAI_API_KEY = "test-key";
+    const usage = { totalTokens: 1600 };
+    jest.mocked(recordSreTokenUsage).mockClear();
+    jest.mocked(generateText).mockResolvedValueOnce({
+      finishReason, usage, text: JSON.stringify({ suspectedFailureDomain: "db", summary: "AI text", confidenceScore: 0.9, citedEvidenceIds: [] }),
+    } as never);
+
+    const brief = await generateEvidenceBrief({
+      incidentTitle: "Checkout", incidentSeverity: "sev2", userId: "u", organizationId: "org-a",
+      evidence: [{ id: "e1", title: "t", summary: "s", evidenceType: "metric", severity: null, confidence: "0.8", sourceUri: "x", rawContentExcerpt: null, observedAt: new Date() }],
+    });
+
+    expect(brief.provider).toBe(provider);
+    expect(brief.summary === "AI text" && brief.confidenceScore === 0.9).toBe(provider === "ai");
+    expect(recordSreTokenUsage).toHaveBeenCalledWith("org-a", usage);
   });
 });
 
@@ -117,7 +136,8 @@ describe("streamEvidenceBrief", () => {
   });
 
   // The SDK ends textStream normally in all of these, with no error.
-  it.each(["length", "content-filter"])("fails a brief the model cut off (%s) instead of saving it as finished", async (finishReason) => {
+  // "other" and "unknown" are what the providers report for a stream that ended with no finish reason.
+  it.each(["length", "content-filter", "error", "tool-calls", "other", "unknown"])("fails a brief the model cut off (%s) instead of saving it as finished", async (finishReason) => {
     mockStream({ chunks: ["## Summary\nThe checkout API"], finishReason });
     await expect(streamEvidenceBrief(input as never, () => undefined)).rejects.toThrow(finishReason);
   });

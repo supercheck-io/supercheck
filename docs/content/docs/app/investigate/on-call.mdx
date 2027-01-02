@@ -8,7 +8,11 @@ import { onCallExplainer } from "../../../../src/lib/on-call-explainer";
 
 On-call pages people one step at a time, until someone acknowledges the incident.
 
-When something breaks, one named person's phone rings. If they don't answer, the next person's rings. It goes on until someone says "I have it".
+When something breaks, one named person is paged. If they don't answer, the next person is. It goes on until someone says "I have it".
+
+<Callout>
+On a self-hosted install, on-call needs Supercheck 1.9.0 or later. The `supercheck on-call` commands need CLI 0.10.0 or later.
+</Callout>
 
 <Explainer {...onCallExplainer} />
 
@@ -68,16 +72,18 @@ flowchart LR
 ### Fill in the short form
 
 Open **Respond → On-call** and select **Set up on-call**. Add who takes turns, when the turn changes, and how long to wait for an answer. Only organization owners and admins can do this.
+
+![Set up on-call form with three people in turn, a weekly handoff and a 5-minute wait](/screenshots/on-call-setup.webp)
 </Step>
 <Step>
 ### Select Save and test
 
-This creates a schedule and an escalation policy for the whole project. It pages the person on call, then the next person in turn, then the project admins. With one person, it pages the project admins next.
+This creates a schedule and an escalation policy for the whole project. It pages the person on call, then the next person in turn, then the project admins. With one person, that person is paged again after each wait until someone acknowledges, up to 10 pages. The other project admins are told after the first wait, and all of them when paging stops.
 </Step>
 <Step>
 ### Send a test page
 
-Select **Send test page**. It goes to the person on call now. Nothing is broken; there is nothing to acknowledge.
+Select **Send test page**. It goes to the person on call now and should arrive within a minute. Nothing is broken; there is nothing to acknowledge. If it does not arrive, **Page log** shows whether it was sent and why not.
 </Step>
 </Steps>
 
@@ -89,18 +95,20 @@ The form shows while the organization has no schedule and the project has no esc
 <Step>
 ### Create a schedule
 
-Open **Respond → On-call → Schedules** and select **New schedule**. Choose **Every week** or **Every day**, set the handoff time, and add people in turn order.
+Open **Respond → On-call → Schedules** and select **New schedule**, or choose **On-call schedule** in the **Create** menu. Choose **Every week** or **Every day**, set the handoff time, and add people in turn order.
 </Step>
 <Step>
 ### Create an escalation policy
 
 Open **Escalation policies** and select **New policy**. Add up to 5 steps. Each step pages a schedule, a person or a notification channel. Paging-service webhooks cannot be a step.
 
-After a schedule step, a later step can page the **Next person in** that schedule: the next person in turn not paged yet. Someone covering is paged first, and the person they cover for comes last. If nobody is left, steps do not repeat and the project admins are paged.
+After a schedule step, a later step can page the **Next person in** that schedule: the next person in turn not paged yet. Someone covering is paged first, and the person they cover for comes last. If nobody is left, steps do not repeat and the project admins are paged. If only one person can be paged in the schedules whose next person the policy pages, all steps repeat until someone acknowledges, up to 10 times, whatever number of repeats you choose. The other project admins are told after the first round, and all of them at the end.
 
 Set the wait before the next step, from 1 to 1,440 minutes. If a step reaches nobody, the next step is paged right away. After the last step, all steps repeat once. Choose 0 to 5 repeats.
 
 **Ask again if it's still open** sets when whoever acknowledged is asked if they are still working: after 30 minutes, 1, 2 or 4 hours, or never. New policies ask after 1 hour. Policies made before this setting existed are **Off** until you change them.
+
+![Escalation policy that pages the schedule, then the next person, then one named person](/screenshots/on-call-policy.webp)
 </Step>
 <Step>
 ### Choose what it covers
@@ -110,20 +118,22 @@ In **Used for**, pick **Whole project**, one or more services, or both. A servic
 <Step>
 ### Choose the severities
 
-**Page for** says which severities page someone. Keep the **Organization default** (SEV1 and SEV2 at first), or select **Choose for this project**. Owners and admins change the default under **Organization → On-call**.
+**Page for** says which severities page someone in this project: SEV1 and SEV2 at first.
 
 Adding a severity also pages open unacknowledged incidents of that severity from the last 2 days.
 </Step>
 <Step>
 ### Send a test page
 
-Select **Send test page** on the policy. Everyone it would page now gets a test email, and an alarm on their phone if they use the mobile app. If the policy calls people, they also get a test call. Channels and the next person in turn are skipped. A project can send 5 test pages in 10 minutes.
+Select **Send test page** on the policy. Everyone it would page now gets a test email. Phones signed in to the [mobile app](#pages-on-your-phone), which is coming soon, ring too. If the policy [calls people](#phone-calls), they also get a test call. Channels and the next person in turn are skipped. A project can send 5 test pages in 10 minutes.
 </Step>
 </Steps>
 
 ## Schedules and cover
 
 A schedule shows who is on call now, a calendar and the next 30 days of shifts. A dashed bar means nobody is on call.
+
+![Schedule with who is on call now, the month calendar, cover and the next shifts](/screenshots/on-call-schedule.webp)
 
 **Cover** puts someone else on call for a set time up to a year, such as a holiday. The rotation does not change.
 
@@ -141,7 +151,7 @@ To add it, select **Add cover** or a day in the calendar. Where covers overlap, 
 | **Not used** | No policy uses it yet, so it pages nobody. |
 | **Needs a change** | Someone in the rotation cannot work on incidents in a project that uses it. That project's pages go to the next person. Edit the schedule to replace them. |
 
-Once a policy uses the schedule, people get an email, and an alert in the mobile app:
+Once a policy uses the schedule, people get an email, and an alert in the [mobile app](#pages-on-your-phone) once it is available:
 
 - up to a day before their shift, and when it starts
 - when someone else gives them cover that starts more than a day from now
@@ -196,9 +206,11 @@ The incident's **Paging** card shows who was paged, who is next and when. If you
 | **Escalate now** | The next step is paged without waiting. |
 | **Pass to...** | The person you pick is paged, and the wait starts again. |
 
+![Paging card on an incident: one person paged, the next one in 4 minutes](/screenshots/on-call-incident-paging.webp)
+
 ## Pages on your phone
 
-The mobile app works with Supercheck Cloud. It is not in the app stores yet. When you are signed in to it, a page also goes to your phone:
+The iPhone and Android app is coming soon. It works with Supercheck Cloud and with [your own server](/docs/app/deployment/self-hosted#mobile-app). Until you are signed in to it, pages reach you by email only, and **On-call** says so on your schedule. Set your phone to play a loud sound for emails from Supercheck. A self-hosted server can also [call people](#phone-calls) who do not answer. When you are signed in to the app, a page also goes to your phone:
 
 - It rings like an alarm, also in quiet hours and for projects you turned off.
 - It rings again every minute until someone acknowledges or the next step starts. The rest of the team gets a normal alert.
@@ -206,11 +218,11 @@ The mobile app works with Supercheck Cloud. It is not in the app stores yet. Whe
 - Open an incident and select **Investigate** to have AI look for the cause. It counts like an investigation started on the web.
 - **Declare incident** on the **Incidents** tab opens an incident from your phone. It tells you first who will be paged.
 
-Before your first shift, open **Settings** in the app and select **Test the on-call alarm**. On an iPhone, keep the ring switch on during a shift.
+Before your first shift, open **Settings** in the app and select **Test the on-call alarm**. On an iPhone, keep the ring switch on during a shift. On Android, let **On-call pages** override Do Not Disturb in the phone's settings.
 
 ## Phone calls
 
-Supercheck can call people who do not answer a page. Phone calls need a plan that includes them.
+Phone calls are not available on Supercheck Cloud yet. When they are, Supercheck can call people who do not answer a page, on a plan that includes calls.
 
 1. Everyone on call opens **Notifications → My phones**, adds their number and enters the code from the call. Nobody else can see the number.
 2. A project admin opens the escalation policy and turns on **Call people who don't answer**. The form names people who have no verified number yet.
@@ -221,7 +233,7 @@ Each organization has a number of calls per month. When they are used up, organi
 
 ## See who will be paged
 
-The **Alert Settings** of a monitor or job say who its incidents page, under **Incidents**:
+The **Alert settings** of a monitor or job say who its incidents page, under **Who is paged?**:
 
 | You see | What to do |
 |---|---|
@@ -229,8 +241,8 @@ The **Alert Settings** of a monitor or job say who its incidents page, under **I
 | **On-call is not in your plan** | Move to a plan that includes on-call |
 | **No escalation policy covers this monitor** | Create a policy, or add the project or the monitor's service to **Used for** |
 | **SEV3 incidents don't page anyone** | Pick another **Severity**, or add this one to **Page for** |
-| **No step of the policy reaches anyone** | Replace people who left and channels that are switched off |
-| **Nobody is paged without an incident** | Turn on **Open an incident when this alerts** |
+| **No step of Production reaches anyone** | No step of that policy works. Replace people who left and channels that are switched off |
+| **Nobody is paged without an incident** | Turn on **Open an incident?** |
 | **Nobody is paged: failure alerts are off** | Turn on **Alert on failure** |
 | **An SSL certificate alert opens no incident without a channel** | Select a notification channel that is switched on |
 | **A selected channel cannot be read** | Remove it, or save it again |
@@ -244,7 +256,7 @@ The **Paging** card on the incident then says why. An incident pages nobody, or 
 - No escalation policy covers the service or the project.
 - The incident opened before the policy was set up.
 - No step of the policy reaches anyone. Replace people who left and channels that are switched off.
-- The incident is in a [maintenance window](/docs/app/monitor#maintenance-windows), or all its checks are paused. Paging resumes only if the incident opened, reopened or rose in severity in about the last two days, or someone passed the page on after the pause began.
+- Every failing check behind the incident is in a [maintenance window](/docs/app/monitor#maintenance-windows), or all its checks are paused. A check you paused, disabled or deleted does not count. Paging resumes only if the incident opened, reopened or rose in severity in about the last two days, or someone passed the page on after the pause began.
 - Someone resolved the incident, or acknowledged it and is [still working on it](#still-working-on-this).
 - Someone lowered its severity. Raising it again does not restart paging.
 - The incident is more than 2 days old, and nobody raised its severity in the last 2 days.
@@ -255,9 +267,11 @@ The **Paging** card on the incident then says why. An incident pages nobody, or 
 
 ## Who can do what
 
+On Supercheck Cloud, on-call needs a paid plan or an active trial. The trial and Plus include 1 schedule and 1 escalation policy for the whole organization. Pro includes up to 50 schedules, and up to 50 escalation policies per project. Self-hosted installs have the same limits as Pro, and [phone calls](#phone-calls) need your own [Twilio account](/docs/app/deployment/self-hosted#optional-configuration).
+
 | Who | Can |
 |---|---|
-| Organization owners and admins | Manage schedules and the default severities |
+| Organization owners and admins | Manage schedules |
 | Project admins | Manage the project's escalation policies and severities |
 | Project editors and above | Add and remove cover on schedules the project uses |
 | Anyone who can work on incidents in at least one project | Be on a schedule |

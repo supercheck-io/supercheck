@@ -37,7 +37,7 @@ export function AIJobAnalyzeViewer({
       onClose={onClose}
       content={content}
       isStreaming={isStreaming}
-      title="Job Run Analysis"
+      title="Job run analysis"
       description={`${jobName} • ${formatJobType(jobType)} • Run: ${runId.substring(0, 8)}`}
       downloadFilename={`job-analysis-${runId.substring(0, 8)}.md`}
       loadingMessage="Generating analysis..."

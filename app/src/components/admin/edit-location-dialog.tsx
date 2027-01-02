@@ -107,7 +107,7 @@ export function EditLocationDialog({
           className="flex max-h-[calc(100dvh-2rem)] flex-col"
         >
           <DialogHeader className="shrink-0 px-6 pb-4 pt-6 text-left">
-            <DialogTitle>Edit Location</DialogTitle>
+            <DialogTitle>Edit location</DialogTitle>
             <DialogDescription>
               Update location details. The code (
               <code className="rounded bg-muted px-1 text-xs">
@@ -290,7 +290,7 @@ export function EditLocationDialog({
               className="w-full sm:w-auto sm:min-w-28"
               disabled={updateLocation.isPending}
             >
-              {updateLocation.isPending ? "Saving…" : "Save Changes"}
+              {updateLocation.isPending ? "Saving…" : "Save changes"}
             </Button>
           </DialogFooter>
         </form>

@@ -1,3 +1,4 @@
+import * as Crypto from "expo-crypto";
 import * as Haptics from "expo-haptics";
 import { Stack, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
@@ -16,18 +17,22 @@ import { Field, Sheet } from "@/components/sheet";
 import { Timeline } from "@/components/timeline";
 import { useToast } from "@/components/toast";
 import { Badge, Button, ErrorText, Heading, IconButton, List, Row, SwitchRow, Txt } from "@/components/ui";
-import { ApiError } from "@/lib/api";
+import { ApiError, unclear } from "@/lib/api";
 import { confirmIdentity } from "@/lib/confirm-identity";
 import { duration, moment, severity, since } from "@/lib/format";
 import { INCIDENT_STATUS, monitorState, SEVERITY_TONE } from "@/lib/labels";
+import { useKeptItem } from "@/lib/open-item";
 import { acknowledgedText, RESOLVED_TEXT, useAcknowledge, useAddNote, useAssign, useHome, useIncident, useProject, useResolve } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import type { IncidentDetail } from "@/lib/types";
+import { useNow } from "@/lib/use-now";
 
 type Open = "more" | "note" | "assign" | "resolve" | "post" | null;
 
 export default function IncidentScreen() {
+  useNow();
   const { id } = useLocalSearchParams<{ id: string }>();
+  useKeptItem("incident", id);
   const colors = useColors();
   const toast = useToast();
   const { me, can } = useProject();
@@ -95,15 +100,19 @@ export default function IncidentScreen() {
             <Badge label={severity(incident.severity)} tone={SEVERITY_TONE[incident.severity] ?? "neutral"} />
             <Txt kind="small" color="mutedText">{incident.resolvedAt ? `Took ${duration(Date.parse(incident.resolvedAt) - Date.parse(incident.createdAt))}` : `${since(incident.createdAt)} so far`}</Txt>
           </View>
-          <Txt color="mutedText">{handledBy(data, mine)}</Txt>
-          {data.runbooks?.filter((link) => /^https:/i.test(link.url)).map((link, _, links) => (
-            <Button key={link.url} label={links.length > 1 ? `Open runbook: ${link.name}` : "Open runbook"} icon={ExternalLink} onPress={() => void WebBrowser.openBrowserAsync(link.url).catch(() => toast.failed(new Error("Could not open the runbook")))} />
-          ))}
+          <Txt color="mutedText">{handledBy(data, me.data?.user.id)}</Txt>
+          {data.runbooks?.length ? (
+            <View style={styles.runbooks}>
+              {data.runbooks?.filter((link) => /^https:/i.test(link.url)).map((link, _, links) => (
+                <Button key={link.url} label={links.length > 1 ? `Open runbook: ${link.name}` : "Open runbook"} icon={ExternalLink} onPress={() => void WebBrowser.openBrowserAsync(link.url).catch(() => toast.failed(new Error("Could not open the runbook")))} />
+              ))}
+            </View>
+          ) : null}
           {/* The key closes "Someone else" when the incident is handled, so it does not come back by itself after a reopen. */}
           <PagingCard key={open && !incident.acknowledgedAt ? "live" : "handled"} id={id} runId={incident.runId} open={open} needsSomeone={open && !incident.acknowledgedAt} userId={me.data?.user.id} canUpdate={can.updateIncidents} />
 
           {found ? copilot : null}
-          {incident.resolutionSummary ? (
+          {incident.resolutionSummary && incident.resolutionSummary !== RESOLVED_TEXT ? (
             <>
               <Heading>What fixed it</Heading>
               <Txt selectable>{incident.resolutionSummary}</Txt>
@@ -133,7 +142,7 @@ export default function IncidentScreen() {
         <Sheet title={`Incident #${incident.number}`} onClose={() => setSheet(null)}>
           <List>
             <Row first title="Add a note" detail="Visible to your team" left={<MessageSquare size={20} color={colors.text} />} onPress={() => setSheet("note")} />
-            <Row title={mine ? "Reassign" : "Assign"} detail={incident.assigneeName ? `${mine ? "You are" : `${incident.assigneeName} is`} handling it now` : "Nobody is assigned"} left={<UserRound size={20} color={colors.text} />} onPress={() => setSheet("assign")} />
+            <Row title={mine ? "Reassign" : "Assign"} detail={incident.assigneeName ? `Assigned to ${mine ? "you" : incident.assigneeName}` : "Nobody is assigned"} left={<UserRound size={20} color={colors.text} />} onPress={() => setSheet("assign")} />
             {next === "resolve" ? null : <Row title="Resolve" detail={down ? "Even though it still fails" : undefined} left={<CircleCheck size={20} color={colors.text} />} onPress={() => setSheet("resolve")} />}
           </List>
           <Button label="Close" onPress={() => setSheet(null)} />
@@ -143,16 +152,22 @@ export default function IncidentScreen() {
       {data && sheet === "assign" ? <AssignSheet data={data} userId={me.data?.user.id} onClose={() => setSheet(null)} /> : null}
       {data && sheet === "resolve" ? <ResolveSheet data={data} down={down} onClose={() => setSheet(null)} /> : null}
       {page && incident && sheet === "post" ? (
-        <PostStatusSheet page={page} updateOf={linked ? { id: linked.id, name: incident.title, status: linked.status } : null} incident={incident} onClose={() => setSheet(null)} />
+        <PostStatusSheet query={query} page={page} updateOf={linked ? { id: linked.id, name: incident.title, status: linked.status } : null} incident={incident} onClose={() => setSheet(null)} />
       ) : null}
     </Screen>
   );
 }
 
-function handledBy({ incident }: IncidentDetail, mine: boolean) {
-  if (incident.displayStatus === "resolved") return incident.assigneeName ? `Handled by ${mine ? "you" : incident.assigneeName}.` : `Resolved ${moment(incident.resolvedAt)}.`;
-  if (incident.assigneeName) return `Handled by ${mine ? "you" : incident.assigneeName}.${incident.acknowledgedAt ? " Reminders have stopped." : ""}`;
-  return incident.acknowledgedAt ? "Acknowledged, but nobody is assigned." : "Not acknowledged yet.";
+/** Whoever acknowledged has it. An assignee who did not is only assigned, as on Home. */
+function handledBy({ incident }: IncidentDetail, userId: string | undefined) {
+  const { acknowledgedAt, acknowledgedByUserId: by, assigneeUserId } = incident;
+  const resolved = incident.displayStatus === "resolved";
+  const assignee = incident.assigneeName && (assigneeUserId === userId ? "you" : incident.assigneeName);
+  const stopped = acknowledgedAt && !resolved ? " Reminders have stopped." : "";
+  if (acknowledgedAt && by && by !== assigneeUserId) return `${by === userId ? "You" : (incident.acknowledgedByName ?? "Someone")} acknowledged it. It ${resolved ? "was" : "is"} assigned to ${assignee ?? "nobody"}.${stopped}`;
+  if (assignee) return `${acknowledgedAt ? "Handled by" : "Assigned to"} ${assignee}.${stopped}`;
+  if (resolved) return `Resolved ${moment(incident.resolvedAt)}.`;
+  return acknowledgedAt ? "Acknowledged, but nobody is assigned." : "Not acknowledged yet.";
 }
 
 /** What opened the incident: a monitor with what its check saw, or a job with its failed run. */
@@ -187,8 +202,15 @@ function NoteSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const toast = useToast();
   const note = useAddNote(id);
   const [text, setText] = useState("");
+  const [requestId] = useState(() => Crypto.randomUUID());
+  // It may have arrived: a change made now would be lost.
+  const lost = unclear(note.error);
+  // An answer that arrives after the sheet is gone would leave the person to write it again.
+  const close = () => {
+    if (!note.isPending) onClose();
+  };
   const send = () =>
-    note.mutate(text.trim(), {
+    note.mutate({ requestId, text: text.trim() }, {
       onSuccess: () => {
         toast.done("Note added");
         onClose();
@@ -196,10 +218,11 @@ function NoteSheet({ id, onClose }: { id: string; onClose: () => void }) {
       onError: toast.failed,
     });
   return (
-    <Sheet title="Add a note" text="Your team sees it on the timeline." onClose={onClose}>
-      <Field label="Note" value={text} onChangeText={setText} multiline autoFocus maxLength={5000} />
-      <Button primary label="Add note" busy={note.isPending} disabled={!text.trim()} onPress={send} />
-      <Button label="Cancel" onPress={onClose} />
+    <Sheet title="Add a note" text="Your team sees it on the timeline." onClose={close}>
+      <Field label="Note" value={text} onChangeText={setText} multiline autoFocus maxLength={2000} editable={!note.isPending && !lost} />
+      {lost ? <Txt kind="small" color="warningText" accessibilityRole="alert">We could not confirm that this was added. If it did arrive, trying again does not add it twice.</Txt> : null}
+      <Button primary label={lost ? "Try again" : "Add note"} busy={note.isPending} disabled={!text.trim()} onPress={send} />
+      <Button label="Cancel" disabled={note.isPending} onPress={close} />
     </Sheet>
   );
 }
@@ -207,7 +230,8 @@ function NoteSheet({ id, onClose }: { id: string; onClose: () => void }) {
 function AssignSheet({ data, userId, onClose }: { data: IncidentDetail; userId: string | undefined; onClose: () => void }) {
   const toast = useToast();
   const assign = useAssign(data.incident.id);
-  const people = data.people.filter((person) => person.id !== data.incident.assigneeUserId).sort((a, b) => Number(b.id === userId) - Number(a.id === userId));
+  // Fixed while the sheet is open, so that a second tap on a row never picks someone else.
+  const [people] = useState(() => data.people.filter((person) => person.id !== data.incident.assigneeUserId).sort((a, b) => Number(b.id === userId) - Number(a.id === userId)));
   return (
     <Sheet title="Who handles it?" text={people.some((person) => person.id !== userId) ? "They are alerted now." : undefined} onClose={onClose}>
       {people.length ? (
@@ -289,6 +313,7 @@ function ResolveSheet({ data, down, onClose }: { data: IncidentDetail; down: boo
 
 const styles = StyleSheet.create({
   badges: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginVertical: 12 },
+  runbooks: { gap: 10, marginTop: 14 },
   evidence: { gap: 12 },
   message: { borderRadius: 14, padding: 14, gap: 4 },
 });

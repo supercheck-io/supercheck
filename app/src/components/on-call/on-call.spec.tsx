@@ -6,7 +6,7 @@ import { ConfirmDelete } from "./confirm-delete";
 import { CoverDialog, localInputValue } from "./cover-dialog";
 import { dayPart, inMinutes, logTime, shiftRange, shiftStart, timeLeft } from "./format";
 import { IncidentPagingCard, pagingText } from "./incident-paging-card";
-import { OnCallTab } from "@/components/org-admin/on-call-tab";
+import { OnCallTest } from "./on-call-setup";
 import { OnCallTabs } from "./on-call-tabs";
 import { methodText, PageLogPanel, PageStatus } from "./page-log-panel";
 import { PoliciesPanel } from "./policies-panel";
@@ -18,12 +18,16 @@ import { ScheduleForm } from "./schedule-form";
 import { ShiftStrip } from "./shift-strip";
 import { SchedulesPanel } from "./schedules-panel";
 import type { CalendarShift, Page, Paging, Policy, Schedule } from "@/hooks/use-on-call";
+import { AVATAR_PRESETS } from "@/lib/avatar-presets";
+import { PICTURES_HEADER } from "@/lib/project-header";
 import type { NotPaged } from "@/lib/on-call/who-is-paged";
 
 let mockPathname = "/on-call";
 let mockSearch = "";
 let mockUserRole = "org_admin";
 const mockReplace = jest.fn();
+// One router for every render, like the real one.
+const mockRouter = { push: jest.fn(), replace: (...args: unknown[]) => mockReplace(...args) };
 const mockAcknowledge = jest.fn(async (_input: { incidentId: string }) => ({ success: true, message: "Incident acknowledged" }));
 jest.mock("@/actions/sre-incident-lifecycle", () => ({ acknowledgeSreIncident: (input: { incidentId: string }) => mockAcknowledge(input) }));
 jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: { user: { id: "me" } } }) }));
@@ -31,9 +35,11 @@ jest.mock("@/hooks/use-project-context", () => ({
   useProjectContext: () => ({ projectId: "p-1", currentProject: mockUserRole ? { userRole: mockUserRole } : null }),
   useOpenedProjectId: () => "p-1",
 }));
+let mockAppEnabled = true;
+jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isMobileAppEnabled: mockAppEnabled }) }));
 jest.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), replace: mockReplace }),
+  useRouter: () => mockRouter,
   usePathname: () => mockPathname,
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
@@ -57,11 +63,13 @@ const page = (over: Partial<Page> = {}): Page => ({ id: "d-1", kind: "page", met
 
 let replies: Record<string, unknown>;
 let calendar: CalendarShift[] | null = [];
+/** The server sends pictures only to a request that asks for them. */
+const asServed = (body: unknown, init?: RequestInit) => (new Headers(init?.headers).has(PICTURES_HEADER) ? body : JSON.parse(JSON.stringify(body, (key, value) => (key === "image" ? undefined : value))));
 const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
-  if (url.includes("/calendar?")) return { ok: Boolean(calendar), status: calendar ? 200 : 500, json: async () => ({ shifts: calendar }) };
+  if (url.includes("/calendar?")) return { ok: Boolean(calendar), status: calendar ? 200 : 500, json: async () => asServed({ shifts: calendar }, init) };
   const body = replies[`${init?.method ?? "GET"} ${url}`] ?? replies[url] ?? { success: true };
   const failed = Boolean((body as { error?: string }).error);
-  return { ok: !failed, status: failed ? 409 : 200, json: async () => body };
+  return { ok: !failed, status: failed ? 409 : 200, json: async () => asServed(body, init) };
 });
 const sent = (method: string) => fetchMock.mock.calls.filter(([, init]) => init?.method === method).map(([url, init]) => ({ url, body: init?.body ? JSON.parse(init.body as string) : undefined }));
 
@@ -75,6 +83,7 @@ beforeEach(() => {
   mockPathname = "/on-call";
   mockSearch = "";
   mockUserRole = "org_admin";
+  mockAppEnabled = true;
   calendar = [];
   global.fetch = fetchMock as never;
   replies = {
@@ -94,10 +103,10 @@ const pick = async (label: string, option: string) => {
 describe("schedules", () => {
   it("points to the policy step while nobody can be paged, only for people who can set it up", async () => {
     replies["/api/on-call/policies"] = { policies: [], severities: ["sev1"], defaultSeverities: ["sev1", "sev2"], usesDefault: false };
-    const { unmount } = show(<SchedulesPanel canConfigure canManage header={(action) => <div>{action}</div>} />);
+    const { unmount } = show(<SchedulesPanel paging canConfigure canManage header={(action) => <div>{action}</div>} />);
     expect(await screen.findByRole("link", { name: "Set up a policy" })).toHaveAttribute("href", "/on-call?tab=policies");
     unmount();
-    show(<SchedulesPanel canConfigure={false} canManage={false} header={(action) => <div>{action}</div>} />);
+    show(<SchedulesPanel paging canConfigure={false} canManage={false} header={(action) => <div>{action}</div>} />);
     await screen.findByText("Primary");
     expect(screen.queryByRole("link", { name: "Set up a policy" })).not.toBeInTheDocument();
   });
@@ -106,11 +115,17 @@ describe("schedules", () => {
     const changed = { ...schedule, unavailable: [sam] };
     replies["/api/on-call/schedules"] = { schedules: [changed] };
     replies["/api/on-call/schedules/sch-1"] = { schedule: { ...changed, shifts: [] } };
-    show(<SchedulesPanel canConfigure canManage header={(action) => <div>{action}</div>} />);
+    show(<SchedulesPanel paging canConfigure canManage header={(action) => <div>{action}</div>} />);
     expect(await screen.findByText("Needs a change")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Set up a policy" })).not.toBeInTheDocument();
     show(<ScheduleDetail id="sch-1" canManage />);
-    expect(await screen.findByText(/Sam can no longer work on incidents in any project/)).toHaveTextContent("Edit the schedule to replace them.");
+    expect(await screen.findByText(/Sam can no longer work on incidents in any project/)).toHaveTextContent("Someone else is paged in their turn. Edit the schedule to replace them.");
+  });
+
+  it("does not promise that someone else is paged when nobody is left", async () => {
+    replies["/api/on-call/schedules/sch-1"] = { schedule: { ...schedule, members: [sam], unavailable: [sam], shifts: [] } };
+    show(<ScheduleDetail id="sch-1" canManage />);
+    expect(await screen.findByText(/Sam can no longer work on incidents/)).toHaveTextContent("Nobody is left in this rotation, so pages skip it unless someone covers. Edit the schedule to replace them.");
   });
 
   it("warns about phones silent mode can mute, and about people who can only be paged by email", async () => {
@@ -121,11 +136,20 @@ describe("schedules", () => {
     expect(screen.getByText(/You can only be paged by email\./)).toBeInTheDocument();
   });
 
+  it.each([[true, "is coming soon"], [false, "is not turned on for this server"]])("never sends people to an app they cannot get (phone app on: %s)", async (appEnabled, reason) => {
+    mockAppEnabled = appEnabled;
+    replies["/api/on-call/schedules/sch-1"] = { schedule: { ...schedule, noPhone: [me], shifts: [] } };
+    show(<ScheduleDetail id="sch-1" canManage={false} />);
+    const warning = await screen.findByText(/You can only be paged by email\./);
+    expect(warning).toHaveTextContent(reason);
+    expect(warning).not.toHaveTextContent(/sign in/i);
+  });
+
   it("says which projects use a schedule, and who one of them skips", async () => {
     const shared = { ...schedule, usedBy: [{ id: "p-1", name: "Checkout", skipped: [] }, { id: "p-2", name: "Website", skipped: [sam] }], usedByOthers: true };
     replies["/api/on-call/schedules"] = { schedules: [shared, { ...schedule, id: "sch-2", name: "Spare", usedBy: [] }] };
     replies["/api/on-call/schedules/sch-1"] = { schedule: { ...shared, canCover: false, shifts: [] } };
-    const { unmount } = show(<SchedulesPanel canConfigure canManage={false} header={(action) => <div>{action}</div>} />);
+    const { unmount } = show(<SchedulesPanel paging canConfigure canManage={false} header={(action) => <div>{action}</div>} />);
     expect(await screen.findByText("Checkout, Website, other projects")).toBeInTheDocument();
     expect(screen.getByText("Not used")).toBeInTheDocument();
     expect(screen.getByText(/Shared by all projects/)).toHaveTextContent("Owners and admins can change them.");
@@ -171,7 +195,7 @@ describe("schedules", () => {
   });
 
   it("names who is on call, with You for the viewer, and hides creation without the permission", async () => {
-    show(<SchedulesPanel canConfigure={false} canManage={false} header={(action) => <div>{action}</div>} />);
+    show(<SchedulesPanel paging canConfigure={false} canManage={false} header={(action) => <div>{action}</div>} />);
     expect(await screen.findByText("Primary")).toBeInTheDocument();
     expect(screen.getByText("You")).toBeInTheDocument();
     expect(screen.getByText("Sam")).toBeInTheDocument();
@@ -180,9 +204,39 @@ describe("schedules", () => {
 
   it("shows the error with a retry instead of an empty list", async () => {
     replies["/api/on-call/schedules"] = { error: "Nope" };
-    show(<SchedulesPanel canConfigure canManage header={(action) => <div>{action}</div>} />);
+    show(<SchedulesPanel paging canConfigure canManage header={(action) => <div>{action}</div>} />);
     expect(await screen.findByText("Schedules could not be loaded")).toBeInTheDocument();
     expect(screen.queryByText("No on-call schedule yet")).toBeNull();
+  });
+
+  it("offers a first schedule on its own tab also when the policies cannot be read", async () => {
+    replies["/api/on-call/schedules"] = { schedules: [] };
+    replies["/api/on-call/policies"] = { error: "Down" };
+    mockSearch = "tab=schedules";
+    show(<SchedulesPanel paging canConfigure canManage header={(action) => <div>{action}</div>} />);
+    expect(await screen.findByRole("button", { name: "New schedule" })).toBeInTheDocument();
+  });
+
+  it("offers a first schedule only once it is known that the introduction does not take its place", async () => {
+    replies["/api/on-call/schedules"] = { schedules: [] };
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => { answer = resolve; });
+    const reply = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => { if (url === "/api/on-call/policies") await waiting; return reply(url, init); });
+    try {
+      const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(<QueryClientProvider client={queries}><SchedulesPanel paging canConfigure canManage header={(action) => <div>{action}</div>} /></QueryClientProvider>);
+      expect(await screen.findByText("No on-call schedule yet")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "New schedule" })).toBeNull();
+      // A failed read is tried again, and can still bring the introduction.
+      replies["/api/on-call/policies"] = { error: "Down" };
+      answer();
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(screen.queryByRole("button", { name: "New schedule" })).toBeNull();
+      replies["/api/on-call/policies"] = { policies: [], severities: ["sev1"], defaultSeverities: ["sev1"], usesDefault: false };
+      await act(() => queries.invalidateQueries());
+      expect(await screen.findByRole("button", { name: "New schedule" })).toBeInTheDocument();
+    } finally { fetchMock.mockImplementation(reply); }
   });
 
   it("an edit sends only what changed, so the current shift does not move", async () => {
@@ -328,7 +382,7 @@ describe("cover", () => {
   it("marks who can only be paged by email in the cover dialog", async () => {
     replies["/api/on-call/people"] = { people: [{ ...me, inProject: true }, { ...sam, inProject: true, emailOnly: true }] };
     show(<CoverDialog schedule={schedule} onClose={jest.fn()} />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/people", undefined));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/people", { headers: { [PICTURES_HEADER]: "1" } }));
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Who covers" }), { key: "Enter" });
     expect(await screen.findByRole("option", { name: "Sam, email only" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Maya (you)" })).toBeInTheDocument();
@@ -337,6 +391,16 @@ describe("cover", () => {
 });
 
 describe("policy form", () => {
+  it("an edit sends only what changed, so a service that moved to another policy meanwhile stays there", async () => {
+    const onClose = jest.fn();
+    replies["PATCH /api/on-call/policies/pol-1"] = { policy };
+    show(<PolicyForm policy={{ ...policy, services: [{ id: "s-1", name: "Checkout" }] }} policies={[policy]} onClose={onClose} />);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Main" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(sent("PATCH")).toEqual([{ url: "/api/on-call/policies/pol-1", body: { name: "Main" } }]);
+  });
+
   const save = () => fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   const calls = (value: unknown) => { replies["/api/on-call/calls/setup"] = { calls: value }; };
   const callSwitch = () => screen.findByRole("switch", { name: "Call people who don't answer" });
@@ -412,7 +476,7 @@ describe("policy form", () => {
     expect(screen.getByRole("button", { name: /^Send test page/ })).toBeEnabled();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Prod" } });
     save();
-    await waitFor(() => expect(sent("PATCH")[0]?.body.steps).toEqual([onCall, { ...onCall, next: true }]));
+    await waitFor(() => expect(sent("PATCH")[0]?.body).toEqual({ name: "Prod" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Remove step 1" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Remove step 1" }));
     expect(screen.getByText("Page the schedule itself before the next person in it.")).toBeInTheDocument();
@@ -420,7 +484,7 @@ describe("policy form", () => {
 
   it("offers the next person in turn only after a step that pages the schedule", async () => {
     show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/schedules", undefined));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/schedules", { headers: { [PICTURES_HEADER]: "1" } }));
     await pick("Who step 2 pages", "Next person in Primary");
     save();
     await waitFor(() => expect(sent("PATCH")[0]?.body.steps[1]).toEqual({ targetType: "schedule", targetId: "sch-1", waitMinutes: 10, next: true }));
@@ -429,9 +493,17 @@ describe("policy form", () => {
     expect(screen.queryByRole("option", { name: "Next person in Primary" })).toBeNull();
   });
 
+  it("says that one person is paged again, only when a step asks for the next person", async () => {
+    show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/schedules", { headers: { [PICTURES_HEADER]: "1" } }));
+    expect(screen.queryByText(/If only one person can be paged/)).toBeNull();
+    await pick("Who step 2 pages", "Next person in Primary");
+    expect(screen.getByText(/If only one person can be paged in the schedules that page a next person, all steps repeat until someone acknowledges, up to 10 times\./)).toBeInTheDocument();
+  });
+
   it("an added step must have a target before it can be saved", async () => {
     show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/people", undefined));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/people", { headers: { [PICTURES_HEADER]: "1" } }));
     fireEvent.click(screen.getByRole("button", { name: "Step" }));
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
     await pick("Who step 3 pages", "Ops chat");
@@ -503,7 +575,7 @@ describe("policy form", () => {
     await waitFor(() => expect(screen.queryByText(/^Replaces/)).toBeNull());
     fireEvent.click(box);
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(sent("PATCH")[0]?.body).toMatchObject({ wholeProject: false, serviceIds: ["s-1"] }));
+    await waitFor(() => expect(sent("PATCH")[0]?.body).toEqual({ serviceIds: ["s-1"] }));
   });
 
   it("closes without saving when cancelled or when nothing changed", () => {
@@ -543,26 +615,28 @@ describe("paged severities", () => {
   });
 });
 
-describe("severities of the organization", () => {
-  it("a project follows the default until it chooses its own, and can go back", async () => {
-    replies["/api/on-call/policies"] = { policies: [policy], severities: ["sev1", "sev2"], defaultSeverities: ["sev1", "sev2"], usesDefault: true };
-    const { unmount } = show(<PoliciesPanel canConfigure canManage={false} header={() => null} />);
-    expect(await screen.findByRole("radio", { name: "Organization default: SEV1, SEV2" })).toBeChecked();
-    expect(screen.queryByRole("checkbox")).toBeNull();
-    fireEvent.click(screen.getByRole("radio", { name: "Choose for this project" }));
-    await waitFor(() => expect(sent("PUT")).toEqual([{ url: "/api/on-call/settings", body: { severities: ["sev1", "sev2"] } }]));
-    unmount();
-    replies["/api/on-call/policies"] = { policies: [policy], severities: ["sev1"], defaultSeverities: ["sev1", "sev2"], usesDefault: false };
+describe("use for this project", () => {
+  const unused: Policy = { ...policy, wholeProject: false };
+  const listed = (policies: Policy[]) => { replies["/api/on-call/policies"] = { policies, severities: ["sev1", "sev2"], defaultSeverities: ["sev1", "sev2"], usesDefault: true }; };
+
+  it("covers the project with an unused policy in one click, and sends nothing else", async () => {
+    listed([unused]);
     show(<PoliciesPanel canConfigure canManage={false} header={() => null} />);
-    fireEvent.click(await screen.findByRole("radio", { name: /Organization default/ }));
-    await waitFor(() => expect(sent("PUT")[1]).toEqual({ url: "/api/on-call/settings", body: { severities: null } }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use for this project: Production" }));
+    await waitFor(() => expect(sent("PATCH")).toEqual([{ url: "/api/on-call/policies/pol-1", body: { wholeProject: true, keepCurrent: true } }]));
   });
 
-  it("an owner sets the default on the organization page", async () => {
-    replies["/api/on-call/settings"] = { severities: ["sev1"], defaultSeverities: ["sev1", "sev2"], usesDefault: false };
-    show(<OnCallTab />);
-    fireEvent.click(await screen.findByRole("checkbox", { name: "SEV3" }));
-    await waitFor(() => expect(sent("PUT")).toEqual([{ url: "/api/on-call/settings/default", body: { severities: ["sev1", "sev2", "sev3"] } }]));
+  it("is not offered while another policy pages for the project, or to someone who may only read", async () => {
+    listed([unused, { ...policy, id: "pol-2", name: "Current" }]);
+    const { unmount } = show(<PoliciesPanel canConfigure canManage={false} header={() => null} />);
+    expect(await screen.findByText("Not used")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /for this project/ })).toBeNull();
+    unmount();
+    listed([unused]);
+    show(<PoliciesPanel canConfigure={false} canManage={false} header={() => null} />);
+    expect(await screen.findByText("Not used")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /for this project/ })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "SEV2" })).toBeDisabled();
   });
 });
 
@@ -869,7 +943,7 @@ describe("a schedule's side panel", () => {
     expect(next[0]).toMatch(/^Nobody/);
     expect(next[1]).toMatch(/^SamCover/);
     expect(screen.getByRole("progressbar", { name: "Time left in this shift" })).toHaveAttribute("aria-valuetext", "5 days left");
-    expect(screen.getByRole("heading", { level: 2, name: new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }) })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: new Date().toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long" }) })).toBeInTheDocument();
   });
   it("keeps every cover one press away when there are many", async () => {
     const covers = [1, 2, 3, 4, 5].map((day) => ({ id: `c-${day}`, person: { id: `p-${day}`, name: `Person ${day}` }, startsAt: ahead(day), endsAt: ahead(day + 1) }));
@@ -1018,7 +1092,7 @@ describe("setting up on-call", () => {
     expect(screen.getByRole("link", { name: "Advanced settings" })).toHaveAttribute("href", "/on-call?tab=schedules");
     fireEvent.click(screen.getByRole("button", { name: "Set up on-call" }));
     const preview = (await screen.findByText("If Storefront breaks now")).parentElement!;
-    expect(preview).toHaveTextContent("You are paged at once. If nobody answers in 5 min, every project admin is paged. Add a second person to have a backup.");
+    expect(preview).toHaveTextContent("You are paged at once, then again every 5 min until someone acknowledges, up to 10 pages. After the first 5 min, the other project admins are told too. Add a second person to have a backup.");
     await pick("1. People who take turns", "Sam");
     expect(preview).toHaveTextContent("If nobody answers in 5 min, Sam is paged too. After 5 min more, every project admin is paged.");
     expect(screen.getByText(/^First turn, until/)).toBeInTheDocument();
@@ -1043,6 +1117,34 @@ describe("setting up on-call", () => {
     expect(screen.queryByRole("combobox", { name: "Weekday the turn changes" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
     await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/on-call/setup", body: expect.objectContaining({ rotation: "daily", handoffWeekday: null, memberIds: ["sam", "me"] }) }]));
+  });
+
+  it("says after the test that one person is paged again, and asks how long to wait for that", async () => {
+    nothing();
+    const { unmount } = tabs();
+    fireEvent.click(await screen.findByRole("button", { name: "Set up on-call" }));
+    await screen.findByText("If Storefront breaks now");
+    expect(screen.getByText("minutes, page you again.")).toBeInTheDocument();
+    await pick("1. People who take turns", "Sam");
+    expect(screen.getByText("minutes, also page the next person in turn.")).toBeInTheDocument();
+    unmount();
+
+    replies["POST /api/on-call/policies/pol-1/test"] = { people: [me] };
+    show(<OnCallTest policy={made} schedule={{ ...schedule, members: [me], next: null }} projectName="Storefront" />);
+    fireEvent.click(screen.getByRole("button", { name: /^Send test page/ }));
+    await screen.findByRole("heading", { name: "You are on call" });
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(expect.arrayContaining(["At onceWhoever is on call", "Every 5 minThe same person again, up to 10 pages", "After 5 minThe other project admins"]));
+  });
+
+  it.each<[string, Partial<Schedule>, string]>([
+    ["one of two people cannot be paged", { unavailable: [sam] }, "Every 5 minThe same person again, up to 10 pages"],
+    ["someone covers for the one person", { members: [me], onCallNow: { ...schedule.onCallNow!, person: sam, cover: true } }, "After 5 minThe next person in turn"],
+  ])("says who is paged after the test when %s", async (_, over, text) => {
+    replies["POST /api/on-call/policies/pol-1/test"] = { people: [me] };
+    show(<OnCallTest policy={made} schedule={{ ...schedule, ...over }} projectName="Storefront" />);
+    fireEvent.click(screen.getByRole("button", { name: /^Send test page/ }));
+    await screen.findByRole("heading", { name: "Who is paged, in order" });
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toContain(text);
   });
 
   it("leads from the saved form to the test step", async () => {
@@ -1113,12 +1215,18 @@ describe("setting up on-call", () => {
     expect(await screen.findByText("You and Sam take turns, one week each.")).toBeInTheDocument();
     expect(screen.getByText("Used for all of Storefront.")).toBeInTheDocument();
     expect(screen.getByText("Only email can reach you so far")).toBeInTheDocument();
+    expect(screen.getByText(/An email may not wake you at night\./)).toHaveTextContent("The Supercheck phone app, which rings for a page, is coming soon.");
     expect(sent("POST")).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: /^Send test page/ }));
     expect(await screen.findByRole("heading", { name: "You are on call" })).toBeInTheDocument();
     expect(sent("POST")).toEqual([{ url: "/api/on-call/policies/pol-1/test", body: undefined }]);
     expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(expect.arrayContaining(["At onceWhoever is on call", "After 5 minThe next person in turn", "After 5 min moreEvery project admin"]));
     expect(screen.getByRole("link", { name: "Back to next steps" })).toHaveAttribute("href", "/");
+    // The page is only queued when the answer comes back.
+    expect(screen.queryByText(/Test sent/)).toBeNull();
+    expect(screen.getByText("Test page on its way")).toBeInTheDocument();
+    expect(screen.getByText(/The test should arrive within a minute\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "page log" })).toHaveAttribute("href", "/on-call?tab=log");
   });
 });
 
@@ -1223,12 +1331,13 @@ describe("steps of a policy", () => {
     return text;
   };
   it("names each step with the wait before it, the repeats and the project admins", () => {
-    expect(steps()).toEqual(["1Primary", "after 5 min2Sam", "after 10 minRepeat once", "after 10 minProject admins"]);
-    expect(steps({ repeatCount: 0 })).toEqual(["1Primary", "after 5 min2Sam", "after 10 minProject admins"]);
-    expect(steps({ repeatCount: 3 })).toContain("after 10 minRepeat 3 times");
+    expect(steps()).toEqual(["At oncePrimary", "After 5 minSam", "After 10 minRepeat once", "After 10 minProject admins"]);
+    expect(steps({ repeatCount: 0 })).toEqual(["At oncePrimary", "After 5 minSam", "After 10 minProject admins"]);
+    expect(steps({ repeatCount: 3 })).toContain("After 10 minRepeat 3 times");
+    expect(steps({ repeatCount: 0, onePersonRounds: 10 })).toContain("After 10 minRepeat, up to 10 rounds in all");
   });
   it("names the next person in turn, and someone who was removed", () => {
-    expect(steps({ steps: [policy.steps[0]!, { ...policy.steps[0]!, next: true }, { ...policy.steps[1]!, targetName: null }] })).toEqual(expect.arrayContaining(["after 5 min2Next person in Primary", "after 5 min3Someone removed"]));
+    expect(steps({ steps: [policy.steps[0]!, { ...policy.steps[0]!, next: true }, { ...policy.steps[1]!, targetName: null }] })).toEqual(expect.arrayContaining(["After 5 minNext person in Primary", "After 5 minSomeone removed"]));
   });
 });
 
@@ -1355,5 +1464,67 @@ describe("PagingOffNotice", () => {
     rerender(<PagingOffNotice isOwner={false} />);
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("Ask an organization owner to choose Plus or Pro.");
+  });
+});
+
+describe("?new=1 on the schedules tab (Create menu, Cmd+K)", () => {
+  const panel = (props: { canManage?: boolean; paging?: boolean } = {}) => show(<SchedulesPanel canConfigure canManage={props.canManage ?? true} paging={props.paging ?? true} header={(action) => <div>{action}</div>} />);
+
+  beforeEach(() => { mockSearch = "tab=schedules&new=1"; });
+
+  it("opens the new schedule form once and takes the request out of the address, before anything is typed", async () => {
+    panel();
+    expect(await screen.findByLabelText("Name")).toHaveValue("");
+    expect(mockReplace).toHaveBeenCalledWith("/on-call?tab=schedules", { scroll: false });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByLabelText("Name")).not.toBeInTheDocument());
+  });
+
+  it.each([["without permission", { canManage: false }], ["without on-call in the plan", { paging: false }]])("opens nothing %s", async (_name, props) => {
+    panel(props);
+    await screen.findByText("Primary");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("pictures", () => {
+  const mine = { ...me, image: AVATAR_PRESETS[3]! };
+  const sams = { ...sam, image: `/api/users/018f0000-0000-7000-8000-000000000001/avatar?v=${"a".repeat(32)}.png` };
+  const withPictures: Schedule = { ...schedule, members: [mine, sams], onCallNow: { ...schedule.onCallNow!, person: mine }, next: { ...schedule.next!, person: sams } };
+  const shown = () => [...document.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+  beforeEach(() => {
+    // jsdom never loads images; this makes the avatar treat them as loaded.
+    jest.spyOn(window.HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
+    jest.spyOn(window.HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(1);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("are each person's own in the list of schedules", async () => {
+    replies["/api/on-call/schedules"] = { schedules: [withPictures] };
+    show(<SchedulesPanel paging canConfigure canManage header={() => null} />);
+    await screen.findByText("Primary");
+    expect(shown()).toEqual([mine.image, sams.image]);
+  });
+
+  it("are each person's own on the page of a schedule and in the order of its form", async () => {
+    replies["/api/on-call/schedules/sch-1"] = { schedule: { ...withPictures, shifts: [withPictures.onCallNow, withPictures.next] } };
+    const { unmount } = show(<ScheduleDetail id="sch-1" canManage={false} />);
+    // Everybody else on this page is named without a picture.
+    await waitFor(() => expect(shown()).toEqual([mine.image]));
+    unmount();
+    show(<ScheduleForm schedule={withPictures} onClose={jest.fn()} />);
+    expect(shown()).toEqual([mine.image, sams.image]);
+  });
+
+  it("are each person's own on a picked day of the calendar", async () => {
+    calendar = [{ person: sams, startsAt: new Date(Date.now() - 86_400_000).toISOString(), endsAt: new Date(Date.now() + 86_400_000 * 3).toISOString(), coverId: null, coveringFor: [] }];
+    show(<ScheduleCalendar schedule={withPictures} canCover={false} currentUserId="me" />);
+    await waitFor(() => expect(shown()).toEqual([sams.image]));
+  });
+
+  it("are each person's own in the page log", async () => {
+    replies["/api/on-call/pages?limit=200"] = { pages: [page({ person: sams })], stats: { acknowledged: 0, medianAcknowledgeMinutes: null, people: [] } };
+    show(<PageLogPanel header={() => null} />);
+    await waitFor(() => expect(shown()).toEqual([sams.image]));
   });
 });

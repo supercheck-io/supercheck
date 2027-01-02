@@ -52,33 +52,33 @@ export function evaluateConnectorPolicy(request: ConnectorPolicyRequest): Connec
     return {
       allowed: false,
       code: "read_only_violation",
-      reason: error instanceof Error ? error.message : "Connector violates read-only policy",
+      reason: error instanceof Error ? error.message : "Integration violates read-only policy",
     };
   }
 
   if (request.connector.status === "disabled") {
-    return { allowed: false, code: "connector_disabled", reason: "Connector is disabled" };
+    return { allowed: false, code: "connector_disabled", reason: "Integration is disabled" };
   }
 
   if (request.connector.status === "unreachable" || request.connector.status === "missing_credentials") {
-    return { allowed: false, code: "connector_unavailable", reason: `Connector is ${request.connector.status}` };
+    return { allowed: false, code: "connector_unavailable", reason: `Integration is ${request.connector.status}` };
   }
 
   if (
     request.connector.scopedServiceIds.length > 0 &&
     !request.connector.scopedServiceIds.includes(request.params.serviceId)
   ) {
-    return { allowed: false, code: "scope_violation", reason: "Connector is not scoped to the requested service" };
+    return { allowed: false, code: "scope_violation", reason: "Integration is not scoped to the requested service" };
   }
 
   const windowMs = request.params.timeWindow.end.getTime() - request.params.timeWindow.start.getTime();
   if (!Number.isFinite(windowMs) || windowMs <= 0) {
-    return { allowed: false, code: "invalid_time_window", reason: "Connector query time window is invalid" };
+    return { allowed: false, code: "invalid_time_window", reason: "Integration query time window is invalid" };
   }
 
   const maxWindowMs = request.connector.defaultTimeWindowMinutes * 60_000;
   if (windowMs > maxWindowMs) {
-    return { allowed: false, code: "time_window_exceeded", reason: "Connector query time window exceeds connector policy" };
+    return { allowed: false, code: "time_window_exceeded", reason: "Integration query time window exceeds integration policy" };
   }
 
   if (
@@ -86,7 +86,7 @@ export function evaluateConnectorPolicy(request: ConnectorPolicyRequest): Connec
     request.params.budget.maxBytes > request.connector.outputLimits.maxBytes ||
     request.params.budget.maxSeconds > request.connector.outputLimits.maxSeconds
   ) {
-    return { allowed: false, code: "budget_exceeded", reason: "Connector query budget exceeds connector limits" };
+    return { allowed: false, code: "budget_exceeded", reason: "Integration query budget exceeds integration limits" };
   }
 
   return {
@@ -96,7 +96,7 @@ export function evaluateConnectorPolicy(request: ConnectorPolicyRequest): Connec
       maxBytes: request.params.budget.maxBytes,
       maxSeconds: request.params.budget.maxSeconds,
     },
-    reason: "Connector query allowed",
+    reason: "Integration query allowed",
   };
 }
 

@@ -117,7 +117,7 @@ export class AlertsPage extends BasePage {
     this.rowActionsMenu = page
       .locator('[data-testid="row-actions"]')
       .or(page.locator('button[aria-haspopup="menu"]'))
-      .or(page.locator('button:has-text("Open menu")'));
+      .or(page.locator('button:has-text("Open actions for")'));
 
     this.editAction = page
       .locator('[data-testid="edit-action"]')
@@ -394,7 +394,7 @@ export class NotificationChannelsPage extends BasePage {
 
     this.addChannelButton = page
       .locator('[data-testid="add-channel-button"]')
-      .or(page.locator('button:has-text("Add Channel")'))
+      .or(page.locator('button:has-text("Add channel")'))
       .or(page.locator('button:has-text("Add")'));
 
     this.channelCards = page

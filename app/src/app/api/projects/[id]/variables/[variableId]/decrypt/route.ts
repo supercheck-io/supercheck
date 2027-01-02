@@ -80,6 +80,7 @@ export async function POST(
           resourceId: variableId,
           metadata: {
             projectId,
+            organizationId,
             reason: "insufficient_permissions",
           },
           success: false,

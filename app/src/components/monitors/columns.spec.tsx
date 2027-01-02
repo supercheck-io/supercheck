@@ -34,6 +34,44 @@ it("shows only the status outside a window", () => {
   expect(screen.queryByTestId("monitor-maintenance-chip")).toBeNull();
 });
 
+describe("a monitor without a recent check", () => {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const running = { type: "http_request", status: "up", enabled: true, frequencyMinutes: 5, createdAt: ago(10_000) } as const;
+
+  it("keeps its status and adds a hint with the time of the last check", () => {
+    statusCell({ ...running, lastCheckAt: ago(180) });
+    expect(screen.getByText("Up")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "No recent check. Last one 3h ago." })).toBeInTheDocument();
+  });
+
+  it("appears on a page left open, although the row itself never changes", () => {
+    jest.useFakeTimers();
+    try {
+      statusCell({ ...running, lastCheckAt: ago(14) });
+      expect(screen.queryByTestId("monitor-missing-checks-chip")).toBeNull();
+      act(() => jest.advanceTimersByTime(2 * 60_000));
+      expect(screen.getByRole("img", { name: "No recent check. Last one 16m ago." })).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("says when no check has run yet, also next to maintenance", () => {
+    statusCell({ ...running, status: "pending", lastCheckAt: null, inMaintenance: true });
+    expect(screen.getByRole("img", { name: "No check has run yet." })).toBeInTheDocument();
+    expect(screen.getByTestId("monitor-maintenance-chip")).toBeInTheDocument();
+  });
+
+  it.each<[string, Partial<Monitor>]>([
+    ["checked on time", { lastCheckAt: ago(14) }],
+    ["paused", { status: "paused", lastCheckAt: ago(180) }],
+    ["a heartbeat", { type: "heartbeat", lastCheckAt: ago(180) }],
+  ])("shows no hint when it is %s", (_name, over) => {
+    statusCell({ ...running, ...over });
+    expect(screen.queryByTestId("monitor-missing-checks-chip")).toBeNull();
+  });
+});
+
 it("never shows two Maintenance pills", () => {
   statusCell({ status: "maintenance", inMaintenance: true });
   expect(screen.getAllByText("Maintenance")).toHaveLength(1);

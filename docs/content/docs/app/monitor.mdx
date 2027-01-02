@@ -31,6 +31,8 @@ flowchart LR
 </div>
 </div>
 
+**Last 24 hours** in the list shows one bar per hour and the uptime, as on the monitor page. Hover it for failed checks and the average response time; hide it under **View**.
+
 Add project tags in the monitor form, then filter the list by **Tags**. Viewers see tags but cannot change them.
 
 ## Monitor types
@@ -75,6 +77,22 @@ Alert when a cron job or scheduled agent misses a ping or reports a failure
 HTTP, website, ping, port and MCP monitors return `400` when the target is a private, loopback or reserved address, including a hostname that resolves to one. Changing the type or target of an existing monitor is checked the same way. Updates that leave both unchanged are not.
 </Callout>
 
+## Create a monitor
+
+<Steps>
+<Step>
+Select **Create → Monitor** at the top of the sidebar, then a type.
+</Step>
+<Step>
+Enter the address and the **Check Interval**. Some types ask for one or two more things, such as a port, a test or a model.
+</Step>
+<Step>
+Check **When it fails** to see who is told, then select **Create monitor**.
+</Step>
+</Steps>
+
+Everything else is optional and sits under **Advanced**, which shows in one line what is set. A monitor without a **Title** is named after the host of its address, or after its test. **Next: location settings** appears when there is more than one location to choose from.
+
 ## HTTP monitor
 
 Checks status code, response time and body content of an API or web service.
@@ -83,9 +101,9 @@ Checks status code, response time and body content of an API or web service.
 |---|---|
 | **HTTP Method** | GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS |
 | **HTTP Headers** | Tokens, API keys, any header. A header value can be up to 8,192 characters, and all headers together up to 16,384 |
-| **HTTP Body** | JSON or form data for POST, PUT or PATCH |
+| **HTTP Body** | JSON or form data for POST, PUT, PATCH or DELETE |
 | **Authentication** | Basic Auth or Bearer Token. Pick the token or password from a project secret (recommended), or type it inline |
-| **Expected Status Codes** | Codes (`200`), ranges (`200-299`) or classes (`2xx`), comma-separated. Malformed entries are rejected on save; a stored malformed entry never matches |
+| **Expected Status Codes** | Codes (`200`), ranges (`200-299`) or classes (`2xx`), comma-separated. Malformed entries are rejected on save; a stored malformed entry never matches. Redirects are followed, unless you list a redirect code and no 2xx code, such as `301,302`: then the redirect itself is checked |
 | **Keyword** and **Keyword Should Be** | Text must be present or absent in the response |
 
 ![Create HTTP Monitor](/screenshots/create-http-monitor.webp)
@@ -282,27 +300,37 @@ Synthetic monitors can only use locations that allow browser execution; others a
 
 If one location has returned no result for three check intervals while the others keep reporting, the monitor page shows **No recent results from &lt;locations&gt;**. The **Location silent** alert notifies your channels once and again when the location reports back; turn it on or off in the monitor's alert settings. The monitor can still show Up while a location is silent.
 
+## When checks stop arriving
+
+A running monitor keeps its last status when its checks stop arriving, so that status can be old. After three check intervals, and at least 15 minutes, a clock icon appears next to the status in the monitor list, and the monitor page shows **No recent check** with the time of the last one. Public status pages use the same limit. Paused monitors are left out, and a [heartbeat](/docs/app/heartbeat) shows **Late** or **Down** instead.
+
 ## Alert configuration
+
+A new monitor starts with alerts on, for failure and recovery, to your project's channels. **When it fails**, on the form, says who is told, which incident opens and who is paged. Select **Change** to edit it, or **Create monitor** to save with the settings as they are.
+
+If the project has no channel yet and alerts stay on, saving adds your own email address as the first one.
 
 ![Alert Settings](/screenshots/create-monitor-alerts-setting.webp)
 
 | Setting | What it does |
 |---------|-------------|
 | **Enable Alerts** | Turns notifications on or off for this monitor |
+| **Who is told?** | The channels that get the alerts. Channels linked through the notifications API appear here too |
 | **Alert on failure** | At most 3 failure alerts per failure streak: the first when the failure threshold is reached, then reminders |
-| **Alert on recovery** | One alert per outage once the recovery threshold is reached |
-| **Failure Threshold** | Consecutive failures before the first alert (1–5 in the app; API: 1–100). Starts at 2 in the app and [1 in the API and CLI](/docs/app/communicate/alerts#threshold-configuration). 2–3 suits most monitors |
+| **Alert on recovery** | One alert per outage once the recovery threshold is reached. When this is off, [paging services](/docs/app/communicate/alerts#one-way-paging) still get the resolve for a page they opened |
+| **Failure Threshold** | Consecutive failures before the first alert (1–5 in the app; API: 1–100). Starts at 2 in the app (3 for agent tests) and [1 in the API and CLI](/docs/app/communicate/alerts#threshold-configuration). 2–3 suits most monitors |
 | **Recovery Threshold** | Consecutive healthy checks before the recovery alert (1–5 in the app; API: 1–100). 2 suits most monitors |
 | **Alert on SSL certificate expiration** | Website monitors with **SSL Check** on. Warns when a certificate is within **Alert in _N_ days** (1–365, default 30), at most once per 24 hours |
-| **Notification Channels** | Where alerts go. Channels linked through the notifications API appear here too |
 
-**Incidents**, in the same Alert Settings:
+The other settings in this table are under **Advanced**.
+
+Incidents, in the same alert settings:
 
 | Setting | What it does | Default |
 |---------|-------------|---------|
-| **Open an incident when this alerts** | Opens an incident, or joins the open one for this monitor | On |
-| **Severity** | *Auto* is SEV2 for failures and SEV3 for SSL certificate expiry, or pick a fixed level, such as SEV1 for a checkout. The line below it says [who is paged](/docs/app/investigate/on-call#see-who-will-be-paged) | Auto, except a fixed SEV2 for monitors created through the API, CLI or config-as-code without an `alertConfig`, and for heartbeat and MCP server monitors |
-| **Resolve automatically on recovery if nobody acknowledged it** | Resolves the incident when the monitor recovers, even if recovery alerts are off. With recovery alerts off, the channels that got the failure alert are told the incident resolved | On |
+| **Open an incident?** | Opens an incident, or joins the open one for this monitor | On |
+| **Severity** | *Auto* is SEV2 for failures and SEV3 for SSL certificate expiry, or pick a fixed level, such as SEV1 for a checkout. **Who is paged?** shows [who that is](/docs/app/investigate/on-call#see-who-will-be-paged) | Auto, except a fixed SEV2 for monitors created through the API, CLI or config-as-code without an `alertConfig`, and for heartbeat and MCP server monitors. SEV3 for agent tests added in the app |
+| **Resolve automatically on recovery if nobody acknowledged it**, under **Advanced** | Resolves the incident when the monitor recovers, even if recovery alerts are off. With recovery alerts off, the channels that got the failure alert are told the incident resolved | On |
 
 The first check of a new monitor sets its status (down if it fails) but never alerts, even with a threshold of 1. Counting starts at that check, so the alert comes with the next failing check.
 
@@ -314,7 +342,19 @@ See [How alerts become incidents](/docs/app/investigate/incidents#how-alerts-bec
 
 The header shows the monitor name, the linked Playwright test ID for synthetic monitors (click to copy), and buttons for **Check now**, Pause, Declare incident, Schedule maintenance, Edit, Delete and **AI Analyze**. While a window covers the monitor, **In maintenance until …** sits under the name.
 
-**Check now** runs a check without waiting for the schedule, for example after a fix. It counts like a scheduled check, and is not offered for heartbeat monitors. While an incident is open for the monitor, a link to it replaces **Declare incident**.
+**Check now** runs a check without waiting for the schedule, for example after a fix. It counts like a scheduled check, and is not offered for heartbeat monitors. `POST /api/monitors/{id}/check` runs it from the API; with an API key on Supercheck Cloud, it runs at most as often as your plan lets a monitor run. While an incident is open for the monitor, a link to it replaces **Declare incident**.
+
+### When it fails
+
+The line at the bottom of the header says what a failure of this monitor does:
+
+- **Tells:** the notification channels that get the alert
+- **Opens:** the incident and its severity
+- **Pages:** who is on call now, and who is next
+- **Part of:** the service the monitor belongs to
+- **Shown on:** the published status pages that show it, directly or through its service
+
+**Change** opens the alert settings. With alerts off, the line says so and the button is **Turn on alerts**. You see only the parts your role has access to.
 
 ### Delete a monitor
 
@@ -352,8 +392,8 @@ Response times show in ms below 1 s (`360 ms`) and in seconds above (`1.25 s`). 
 
 | Chart | What it shows |
 |-------|---------------|
-| **Availability Overview** | One bar per time slice: up, some failed, down, or a short grey tick where no check counted (paused or in maintenance). Slices before the monitor existed stay blank |
-| **Response Time** | Average response time of the up checks in each slice. Hover either chart for the slice's uptime, check count and times |
+| **Availability overview** | One bar per time slice: up, some failed, down, or a short grey tick where no check counted (paused or in maintenance). Slices before the monitor existed stay blank |
+| **Response time** | Average response time of the up checks in each slice. Called **Latency** for ping, **Connect time** for port and **Run duration** for synthetic monitors. Hover either chart for the slice's uptime, check count and times |
 
 Pick **24h**, **7d** or **30d** above the charts. The range drives both charts and the range metrics, and stays in the page URL (`?range=7d`), so a reload or a shared link keeps it.
 
@@ -478,7 +518,7 @@ Skipped checks record no result, downtime or alert.
 
 ## Check intervals
 
-The form offers 1, 5, 10, 15 and 30 minutes, and 1, 3, 12 and 24 hours (Playwright monitors start at 5 minutes). Through the API or CLI you can set any whole number of minutes from 1 to 1440 (from 5 for Playwright monitors). During the free trial the shortest interval is 5 minutes. Heartbeat monitors take their expected ping interval from the schedule instead. Shorter intervals detect failures sooner and use more resources.
+The form offers 1, 5, 10, 15 and 30 minutes, and 1, 3, 12 and 24 hours (5 minutes or more for Playwright monitors). A new form is set to 5 minutes, or 30 for a Playwright monitor. Through the API or CLI you can set any whole number of minutes from 1 to 1440 (from 5 for Playwright monitors). During the free trial the shortest interval is 5 minutes. Heartbeat monitors take their expected ping interval from the schedule instead. Shorter intervals detect failures sooner and use more resources.
 
 MCP and AI endpoint monitors have timeout fields in the form. For other types, set the timeout through the API or CLI; the form keeps the stored value. The timeout must not exceed the interval, for example 60 s at 1 minute, and the form rejects an interval shorter than the stored timeout.
 

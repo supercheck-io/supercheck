@@ -11,6 +11,9 @@ import { formatBillingBlockedMessage } from "@/lib/billing-errors";
 
 const encoder = new TextEncoder();
 
+// Access is checked when the stream opens, so it ends after a while and the browser connects, and is checked, again.
+const MAX_STREAM_LIFETIME_MS = 15 * 60 * 1000;
+
 export async function GET(request: Request) {
   try {
     // Require authentication and get project context
@@ -47,6 +50,7 @@ export async function GET(request: Request) {
         let isClosed = false;
 
         let keepAlive: ReturnType<typeof setInterval> | undefined;
+        let lifetime: ReturnType<typeof setTimeout> | undefined;
         let unsubscribe = () => {};
         let cleaned = false;
         const cleanup = () => {
@@ -55,6 +59,7 @@ export async function GET(request: Request) {
           request.signal.removeEventListener("abort", cleanup);
           isClosed = true;
           clearInterval(keepAlive);
+          clearTimeout(lifetime);
           unsubscribe();
           try {
             controller.close();
@@ -239,8 +244,7 @@ export async function GET(request: Request) {
         keepAlive = setInterval(() => {
           safeEnqueue(encoder.encode(": ping\n\n"));
         }, 30000);
-
-
+        lifetime = setTimeout(cleanup, MAX_STREAM_LIFETIME_MS);
       },
       cancel() {
         cancelled = true;

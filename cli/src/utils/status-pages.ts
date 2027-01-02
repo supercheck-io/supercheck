@@ -75,6 +75,7 @@ export function statusPageToDefinition(page: Rec, components?: Rec[]): Rec {
   const description = asString(page.pageDescription) ?? asString(page.description)
   const simple: Array<[string, unknown]> = [
     ['subdomain', page.subdomain],
+    ['address', page.address],
     ['status', page.status],
     ['description', description],
     ['headline', page.headline],
@@ -84,8 +85,9 @@ export function statusPageToDefinition(page: Rec, components?: Rec[]): Rec {
     ['customDomain', page.customDomain],
   ]
   for (const [key, value] of simple) {
-    const text = asString(value)
-    if (text !== undefined) def[key] = text
+    // Trimmed like a local definition: the server keeps spaces around the texts of a page created in the dashboard.
+    const text = asString(value)?.trim()
+    if (text) def[key] = text
   }
 
   const branding: Rec = {}
@@ -148,6 +150,7 @@ export function toApiSettings(def: Rec): Rec {
   const body: Rec = {}
   const copy = (from: string, to = from) => { if (def[from] !== undefined) body[to] = def[from] }
   copy('name')
+  copy('address')
   copy('headline')
   copy('description', 'pageDescription')
   copy('supportUrl')
@@ -168,7 +171,7 @@ export interface ComponentPair {
   remote?: StatusPageComponent
 }
 
-/** Match local components to remote ones by id first, then by exact name. */
+/** Match local components to remote ones by id first, then by exact name. Deploy stops first when that would be a guess. */
 export function matchComponents(
   local: StatusPageComponent[],
   remote: StatusPageComponent[],
@@ -226,6 +229,24 @@ export function compareComponents(local: unknown, remote: unknown): string[] {
 }
 
 /**
+ * Stops before a write when a component was deleted on the page and its name does not say which one replaced it: matching
+ * by name would then overwrite a component that may belong to something else.
+ */
+export function assertComponentsClear(components: Rec[], remoteComponents: Rec[], page: string): void {
+  const remoteIds = new Set(remoteComponents.map((component) => component.id))
+  const localIds = new Set(components.map((component) => component.id))
+  for (const component of components) {
+    if (component.id === undefined || remoteIds.has(component.id)) continue
+    const sameName = (item: Rec) => String(item.name).trim() === String(component.name).trim()
+    const here = components.filter(sameName)
+    const unclaimed = remoteComponents.filter((item) => sameName(item) && !localIds.has(item.id))
+    if (unclaimed.length > 0 && (here.length > 1 || unclaimed.length > 1)) {
+      throw new CLIError(`Status page "${page}" has a component "${String(component.name).trim()}" with ID ${String(component.id)}, which is no longer on the page, and it is unclear which component of that name replaced it. Run \`supercheck pull\` to get the current ones.`, ExitCode.ConfigError)
+    }
+  }
+}
+
+/**
  * Validate status page definitions before any write. Throws a ConfigError describing the first problem.
  * `remote` is the page's stored API record on deploy (null for a new page), so publishing may keep existing remote
  * components. Offline validation passes none: a page with an id may already have components, a page without one is new.
@@ -233,14 +254,16 @@ export function compareComponents(local: unknown, remote: unknown): string[] {
 export function validateStatusPageDefinition(definition: Rec, name: string, remote?: Rec | null): void {
   const components = definition.components
   if (Array.isArray(components)) {
-    const names = new Set<string>()
+    const names = new Map<string, boolean>()
     components.forEach((component: Rec, index) => {
       // Deploy trims names, so " API " and "API" are the same component.
       const componentName = String(component.name).trim()
-      if (names.has(componentName)) {
+      // The dashboard allows equal names, and a pulled config tells them apart by ID.
+      const hasId = component.id !== undefined
+      if (names.has(componentName) && !(hasId && names.get(componentName))) {
         throw new CLIError(`Status page "${name}" has two components named "${componentName}". Component names must be unique.`, ExitCode.ConfigError)
       }
-      names.add(componentName)
+      names.set(componentName, hasId)
       const position = typeof component.position === 'number' ? component.position : index
       if (position > 1000) {
         throw new CLIError(`Status page "${name}" component "${componentName}" has position ${position}; the maximum is 1000.`, ExitCode.ConfigError)
@@ -331,7 +354,7 @@ export async function applyStatusPage(client: ApiClient, opts: ApplyStatusPageOp
 
   if (opts.action === 'create') {
     const createBody: Rec = { name: settings.name }
-    for (const key of ['headline', 'pageDescription']) if (settings[key] !== undefined) createBody[key] = settings[key]
+    for (const key of ['address', 'headline', 'pageDescription']) if (settings[key] !== undefined) createBody[key] = settings[key]
     const { data } = await call(() => client.post<Rec>('/api/status-pages', createBody), true)
     const created = ((data as Rec).statusPage ?? data) as Rec
     if (typeof created.id !== 'string') {
@@ -340,6 +363,7 @@ export async function applyStatusPage(client: ApiClient, opts: ApplyStatusPageOp
     id = created.id
     opts.onCreated?.(id)
     delete settings.name
+    delete settings.address
     delete settings.headline
     delete settings.pageDescription
   } else {
@@ -350,17 +374,23 @@ export async function applyStatusPage(client: ApiClient, opts: ApplyStatusPageOp
   }
   const pageId = id!
 
+  let remoteComponents: StatusPageComponent[] = []
+  if (components && opts.action === 'update') {
+    await step('reading components', async () => {
+      const { data } = await call(() => client.get<Rec>(`/api/status-pages/${encodeURIComponent(pageId)}/components`))
+      remoteComponents = normalizeRemoteComponents(((data as Rec).components ?? []) as Rec[])
+    })
+    // Again on the fresh list, before the first write: the page may have changed while the deploy waited for a yes.
+    assertComponentsClear(components as unknown as Rec[], remoteComponents as unknown as Rec[], opts.name)
+    first = true // an old server can answer this read and still refuse the first write
+  }
+
   if (Object.keys(settings).length > 0) {
     await step('applying settings', () => call(() => client.put(`/api/status-pages/${encodeURIComponent(pageId)}`, settings)))
   }
 
   if (components) {
     await step('syncing components', async () => {
-      let remoteComponents: StatusPageComponent[] = []
-      if (opts.action === 'update') {
-        const { data } = await call(() => client.get<Rec>(`/api/status-pages/${encodeURIComponent(pageId)}/components`))
-        remoteComponents = normalizeRemoteComponents(((data as Rec).components ?? []) as Rec[])
-      }
       const { pairs, unmatchedRemote } = matchComponents(components, remoteComponents)
       for (const { local, remote } of pairs) {
         if (!remote) {

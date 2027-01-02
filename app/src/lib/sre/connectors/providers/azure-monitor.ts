@@ -136,7 +136,7 @@ export function assertReadOnlyKql(query: string) {
   if (!trimmed) throw new Error('KQL query is empty');
   if (/(?:^|[\n;])\s*\./.test(trimmed)) {
     throw new Error(
-      'KQL control commands (starting with ".") are not allowed: connectors are read-only',
+      'KQL control commands (starting with ".") are not allowed: integrations are read-only',
     );
   }
   const blocked = KQL_BLOCKED.exec(trimmed);
@@ -251,6 +251,14 @@ async function searchMetrics(
   const metrics = (
     isRecord(payload) && Array.isArray(payload.value) ? payload.value : []
   ).filter(isRecord);
+  // Azure reports a metric it could not read inside an HTTP 200 answer.
+  const failed = metrics.filter(
+    (metric) => (stringOf(metric.errorCode, 80) ?? 'Success') !== 'Success',
+  );
+  if (failed.length > 0 && failed.length === metrics.length)
+    throw new Error(
+      `${PROVIDER} rejected the query: ${stringOf(failed[0].errorMessage, 200) ?? stringOf(failed[0].errorCode, 80)}`,
+    );
   for (const metric of metrics) {
     const name = isRecord(metric.name)
       ? stringOf(metric.name.value, 120)
@@ -262,9 +270,10 @@ async function searchMetrics(
     ).filter(isRecord)) {
       total += 1;
       if (records.length >= limit) continue;
-      const data = (Array.isArray(series.data) ? series.data : [])
-        .filter(isRecord)
-        .slice(0, 1000);
+      // All points: the newest come last, and the response size is already capped.
+      const data = (Array.isArray(series.data) ? series.data : []).filter(
+        isRecord,
+      );
       const stats: Record<
         string,
         { latest: number; min: number; max: number; avg: number }
@@ -280,8 +289,8 @@ async function searchMetrics(
         if (!values.length) continue;
         stats[agg] = {
           latest: values[values.length - 1],
-          min: Math.min(...values),
-          max: Math.max(...values),
+          min: values.reduce((a, b) => Math.min(a, b)),
+          max: values.reduce((a, b) => Math.max(a, b)),
           avg: values.reduce((sum, value) => sum + value, 0) / values.length,
         };
       }
@@ -319,7 +328,10 @@ async function searchMetrics(
       });
     }
   }
-  return { records, truncated: total > records.length };
+  return {
+    records,
+    truncated: total > records.length || failed.length > 0,
+  };
 }
 
 const TEXT_COLUMNS = [
@@ -341,7 +353,7 @@ async function searchLogs(
 ): Promise<ProviderResult> {
   if (!credential.workspaceId) {
     throw new Error(
-      'invalid credentials: set a Log Analytics workspace ID on the connector to run KQL queries',
+      'invalid credentials: set a Log Analytics workspace ID on the integration to run KQL queries',
     );
   }
   const token = await accessToken(ctx, credential, LOGS_SCOPE);

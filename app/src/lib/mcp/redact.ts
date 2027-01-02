@@ -1,4 +1,5 @@
 import { isIPv6 } from "node:net";
+import { cutText } from "@/lib/cut-text";
 import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 
 const MAX_FIELD_CHARS = 4 * 1024;
@@ -10,20 +11,6 @@ const EXTRA_PATTERNS: [RegExp, string][] = [
   // Digest parameters are quoted strings that may hold escaped quotes, so the rest of the line is masked.
   [/\b(authorization|proxy-authorization)\s*[:=]\s*digest\s[^\r\n]*/gi, "$1: Digest [REDACTED]"],
   [/\b(authorization|proxy-authorization)\s*[:=]\s*(basic|bearer)\s+(?:"[^"\n]*"|'[^'\n]*'|\S+)/gi, "$1: [REDACTED]"],
-  // Chat webhook URLs carry their secret in the path (Discord, Microsoft Teams, Telegram bot token).
-  [/\bhttps?:\/\/(?:[a-z0-9-]+\.)*discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/[^\s"'<>]+/gi, "[REDACTED_WEBHOOK_URL]"],
-  [/\bhttps?:\/\/[a-z0-9.-]+\.(?:webhook\.office\.com|logic\.azure\.com|powerplatform\.com)(?::\d+)?\/[^\s"'<>]+/gi, "[REDACTED_WEBHOOK_URL]"],
-  [/\bbot\d{5,}:[A-Za-z0-9_-]{20,}/g, "bot[REDACTED]"],
-  [/\bhttps?:\/\/hooks\.slack\.com\/(?:workflows|triggers)\/[^\s"'<>]+/gi, "[REDACTED_WEBHOOK_URL]"],
-  [/\bhttps?:\/\/outlook\.office(?:365)?\.com\/webhook\/[^\s"'<>]+/gi, "[REDACTED_WEBHOOK_URL]"],
-  [/\b(set-cookie|cookie)\s*:\s*[^\r\n]+/gi, "$1: [REDACTED]"],
-  [/\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}/g, "[REDACTED_KEY]"],
-  // Supercheck's own credentials: CLI and recorder keys (sck_live_, sck_test_), trigger keys (sck_trigger_), and job keys.
-  [/\bsck_(?:live|test|trigger)_[A-Za-z0-9_-]{8,}/g, "[REDACTED_KEY]"],
-  [/\bjob_[a-f0-9]{24,}/gi, "[REDACTED_KEY]"],
-  // Heartbeat ping URLs carry their token in the path; strip the path segment and any bare token.
-  [/\/api\/heartbeat\/[^\s/?#"'<>]+/gi, "/api/heartbeat/[REDACTED]"],
-  [/\bhb_[0-9a-f]{32}\b/gi, "[REDACTED_KEY]"],
 ];
 
 function redactExtra(value: string): string {
@@ -34,7 +21,7 @@ function redactExtra(value: string): string {
 export function safeText(value: string | null | undefined, max = MAX_FIELD_CHARS): string | null {
   if (!value) return null;
   const redacted = redactExtra(redactConnectorText(value));
-  return redacted.length > max ? `${redacted.slice(0, max)}… [truncated]` : redacted;
+  return redacted.length > max ? `${cutText(redacted, max)}… [truncated]` : redacted;
 }
 
 /**
@@ -42,7 +29,7 @@ export function safeText(value: string | null | undefined, max = MAX_FIELD_CHARS
  * and the result parses unless it is cut at `max`.
  */
 // The connector sanitizer's field rule ("clientSecret", "db_password"), applied to keys since values are redacted one by one.
-const SECRET_KEY = /(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)$/i;
+const SECRET_KEY = /(?:token|(?:api|access|private|secret|signing|encryption|master|account|license)[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)$/i;
 
 export function safeJson(value: unknown, max = MAX_FIELD_CHARS): string {
   const redact = (node: unknown): unknown =>

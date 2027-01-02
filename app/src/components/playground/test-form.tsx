@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { z } from "zod";
+import { InlineErrorState } from "@/components/shared/list-states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";  // Ensure this is imported
@@ -139,6 +140,8 @@ interface TestFormProps {
   editorContent: string;
   isRunning: boolean;
   setInitialEditorContent: (content: string) => void;
+  /** Told when title, description, priority, type or tags differ from the saved test. */
+  onDetailsChanged?: (changed: boolean) => void;
   initialFormValues: Partial<{
     title: string;
     description: string | null;
@@ -170,6 +173,7 @@ export function TestForm({
   editorContent,
   isRunning,
   setInitialEditorContent,
+  onDetailsChanged,
   initialFormValues,
   initialEditorContent: initialEditorContentProp,
   testId,
@@ -188,7 +192,6 @@ export function TestForm({
   const openedProjectId = useOpenedProjectId();
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const [formChanged, setFormChanged] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const performanceMode = isPerformanceMode || testCase.type === "performance";
 
@@ -210,7 +213,7 @@ export function TestForm({
 
   // Tag management - use React Query hooks for efficient caching
   const { tags: availableTags, isLoading: isLoadingAvailableTags } = useTags();
-  const { testTags: fetchedTestTags, isLoading: isLoadingTestTags } = useTestTags(testId ?? null);
+  const { testTags: fetchedTestTags, isSuccess: testTagsRead, isFetchedAfterMount: testTagsFresh, isError: testTagsFailed, refetch: refetchTestTags } = useTestTags(testId ?? null);
   const { createTag: createTagMutation, deleteTag: deleteTagMutation } = useTagMutations();
   const saveTestTagsMutation = useSaveTestTags();
 
@@ -271,30 +274,29 @@ export function TestForm({
   // Sync selected tags when test tags are fetched from React Query hook
   const [selectedTags, setSelectedTags] = useState<Tag[]>([]);
   const [initialTags, setInitialTags] = useState<Tag[]>([]);
-  const isLoadingTags = isLoadingAvailableTags || isLoadingTestTags;
 
-  // Track if we've initialized tags to prevent infinite loops
-  const hasInitializedTagsRef = React.useRef(false);
+  // The picker opens only once this visit's fetch has landed: a cached or failed read could miss a tag.
+  const [tagsLoaded, setTagsLoaded] = useState(false);
+  const tagsUnknown = Boolean(testId) && !tagsLoaded;
+  const isLoadingTags = isLoadingAvailableTags || tagsUnknown;
 
   // Update selected/initial tags when test tags are loaded from React Query
   // Only run ONCE when fetchedTestTags first becomes available
   useEffect(() => {
     // Reset flag if testId changes
     if (!testId) {
-      hasInitializedTagsRef.current = false;
+      setTagsLoaded(false);
       setSelectedTags([]);
       setInitialTags([]);
       return;
     }
 
-    // Only initialize once when fetchedTestTags is available AND loading is complete
-    // Using !== undefined to handle tests with zero tags properly
-    if (!hasInitializedTagsRef.current && !isLoadingTestTags && fetchedTestTags !== undefined) {
-      hasInitializedTagsRef.current = true;
+    if (!tagsLoaded && testTagsRead && testTagsFresh) {
+      setTagsLoaded(true);
       setSelectedTags(fetchedTestTags);
       setInitialTags(fetchedTestTags);
     }
-  }, [fetchedTestTags, testId, isLoadingTestTags]);
+  }, [fetchedTestTags, testId, testTagsRead, testTagsFresh, tagsLoaded]);
 
   // Handle tag creation - uses mutation hook with automatic cache invalidation
   const handleCreateTag = async (
@@ -329,7 +331,8 @@ export function TestForm({
     try {
       await saveTestTagsMutation.mutateAsync({
         testId: testIdToSave,
-        tagIds: selectedTags.map((tag) => tag.id),
+        from: initialTags.map((tag) => tag.id),
+        to: selectedTags.map((tag) => tag.id),
       });
       return true;
     } catch (error) {
@@ -380,77 +383,23 @@ export function TestForm({
     [queryClient]
   );
 
-  // Track if form has changes compared to initial values
-  const hasChangesLocal = useCallback(() => {
-    // Check if any form field has changed
-    const initialLocation = initialFormValues.location ?? null;
-    const currentLocation = testCase.location ?? null;
-    const locationChanged =
-      (performanceMode || initialFormValues.type === "performance") &&
-      currentLocation !== initialLocation;
+  // Saved with the test. The k6 location is not, so it enables Update but never counts as unsaved.
+  const detailsChanged =
+    testCase.title !== (initialFormValues.title || "") ||
+    (testCase.description ?? "") !== (initialFormValues.description || "") ||
+    testCase.priority !== (initialFormValues.priority || "medium") ||
+    testCase.type !== (initialFormValues.type || "browser") ||
+    tagsChanged;
+  const locationChanged =
+    (performanceMode || initialFormValues.type === "performance") &&
+    (testCase.location ?? null) !== (initialFormValues.location ?? null);
+  const scriptChanged = editorContent !== initialEditorContentProp;
+  const formChanged = detailsChanged || locationChanged || scriptChanged;
+  const onlyFormFieldsChanged = formChanged && !scriptChanged;
 
-    const formFieldsChanged =
-      testCase.title !== (initialFormValues.title || "") ||
-      testCase.description !== (initialFormValues.description || "") ||
-      testCase.priority !== (initialFormValues.priority || "medium") ||
-      testCase.type !== (initialFormValues.type || "browser") ||
-      locationChanged;
-
-    // Check if editor content has changed
-    const editorChanged = editorContent !== initialEditorContentProp;
-
-    // Check if tags have changed
-    return formFieldsChanged || editorChanged || tagsChanged;
-  }, [
-    testCase,
-    editorContent,
-    initialFormValues,
-    initialEditorContentProp,
-    tagsChanged,
-    performanceMode,
-  ]);
-
-  // Check if ONLY form fields changed (not the script)
-  const onlyFormFieldsChanged = useMemo(() => {
-    const initialLocation = initialFormValues.location ?? null;
-    const currentLocation = testCase.location ?? null;
-    const locationChanged =
-      (performanceMode || initialFormValues.type === "performance") &&
-      currentLocation !== initialLocation;
-
-    const formFieldsChanged =
-      testCase.title !== (initialFormValues.title || "") ||
-      testCase.description !== (initialFormValues.description || "") ||
-      testCase.priority !== (initialFormValues.priority || "medium") ||
-      testCase.type !== (initialFormValues.type || "browser") ||
-      locationChanged;
-
-    // Check if tags have changed
-    // Script has NOT changed
-    const scriptUnchanged = editorContent === initialEditorContentProp;
-
-    // Only form fields changed if: (form or tags changed) AND script is unchanged
-    return (formFieldsChanged || tagsChanged) && scriptUnchanged;
-  }, [
-    testCase,
-    editorContent,
-    initialFormValues,
-    initialEditorContentProp,
-    tagsChanged,
-    performanceMode,
-  ]);
-
-  // Update formChanged state whenever form values change
   useEffect(() => {
-    const hasChanges = hasChangesLocal();
-    setFormChanged(hasChanges);
-  }, [
-    testCase,
-    editorContent,
-    initialFormValues,
-    initialEditorContentProp,
-    hasChangesLocal,
-  ]);
+    onDetailsChanged?.(detailsChanged);
+  }, [detailsChanged, onDetailsChanged]);
 
   // STRICT SAVE CONTROLS: Determine if save/update should be disabled
   const isSaveDisabled = useMemo(() => {
@@ -653,8 +602,8 @@ export function TestForm({
 
             toast.success("Test saved successfully.");
 
-            // Navigate to the tests page with the test ID
-            router.push("/tests/");
+            // The list offers to run the new test on a schedule
+            router.push(`/tests?saved=${result.id}`);
           } else {
             console.error("Failed to save test:", result.error);
             const errorMessage = parseValidationErrors(
@@ -812,7 +761,7 @@ export function TestForm({
               target="_blank"
               rel="noopener noreferrer"
               className="text-muted-foreground hover:text-primary transition-colors shrink-0 flex items-center"
-              title={linkedReq.externalUrl ? "Open External Link" : "Open Requirement Details"}
+              title={linkedReq.externalUrl ? "Open external link" : "Open requirement details"}
             >
               <ExternalLink className={cn("h-4 w-4", ACTION_ICON.open)} />
             </a>
@@ -845,11 +794,13 @@ export function TestForm({
             placeholder="Enter test title"
             className="h-10"
             disabled={isRunning}
+            aria-invalid={Boolean(errors.title)}
+            aria-describedby={errors.title ? "title-error" : undefined}
           />
         </div>
         <div className="flex justify-between items-center">
           {errors.title && (
-            <p className="text-destructive text-xs">{errors.title}</p>
+            <p id="title-error" className="text-destructive text-xs">{errors.title}</p>
           )}
           <p
             className={cn(
@@ -885,10 +836,12 @@ export function TestForm({
             isRunning ? "opacity-70 cursor-not-allowed" : ""
           )}
           disabled={isRunning}
+          aria-invalid={Boolean(errors.description)}
+          aria-describedby={errors.description ? "description-error" : undefined}
         />
         <div className="flex justify-between items-center">
           {errors.description && (
-            <p className="text-destructive text-xs">{errors.description}</p>
+            <p id="description-error" className="text-destructive text-xs">{errors.description}</p>
           )}
           <p
             className={cn(
@@ -920,6 +873,9 @@ export function TestForm({
             disabled={isRunning}
           >
             <SelectTrigger
+              aria-label="Priority"
+              aria-invalid={Boolean(errors.priority)}
+              aria-describedby={errors.priority ? "priority-error" : undefined}
               className={cn(
                 "h-10",
                 isRunning ? "opacity-70 cursor-not-allowed" : ""
@@ -956,7 +912,7 @@ export function TestForm({
             </SelectContent>
           </Select>
           {errors.priority && (
-            <p className="mt-1.5 text-xs text-destructive">{errors.priority}</p>
+            <p id="priority-error" className="mt-1.5 text-xs text-destructive">{errors.priority}</p>
           )}
         </div>
 
@@ -1007,9 +963,7 @@ export function TestForm({
           placeholder="Select or create tags to organize tests..."
           disabled={isRunning || isLoadingTags}
         />
-        {/* {isLoadingTags && (
-          <p className="text-xs text-muted-foreground">Loading tags...</p>
-        )} */}
+        {testTagsFailed && tagsUnknown && <InlineErrorState message="Tags could not be loaded." onRetry={() => void refetchTestTags()} />}
       </div>
 
       <div className="mt-4">
@@ -1157,7 +1111,7 @@ export function TestForm({
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Test</AlertDialogTitle>
+            <AlertDialogTitle>Delete test</AlertDialogTitle>
             <AlertDialogDescription>
               This will permanently delete the test{" "}
               <span className="font-semibold">

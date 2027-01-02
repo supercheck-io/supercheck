@@ -9,6 +9,7 @@ import {
   updateSreService,
   type SreServiceListItem,
 } from "@/actions/sre-services";
+import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { Button } from "@/components/ui/button";
 import {
   FormSheet,
@@ -20,6 +21,7 @@ import {
   FormSheetHeader,
   FormSheetTitle,
 } from "@/components/ui/form-sheet";
+import { OptionalSection } from "@/components/monitors/optional-section";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -31,6 +33,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { UserAvatar } from "@/components/ui/user-cell";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { useSreIncidentAssignees } from "@/hooks/use-sre";
 
 type ServiceFormDialogProps = {
@@ -82,6 +85,7 @@ export function ServiceFormDialog({
   onSaved,
 }: ServiceFormDialogProps) {
   const [isPending, startTransition] = useTransition();
+  const openedProjectId = useOpenedProjectId();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>();
   const [name, setName] = useState(service?.name ?? "");
   const [description, setDescription] = useState(service?.description ?? "");
@@ -100,6 +104,17 @@ export function ServiceFormDialog({
     service?.status === "deprecated" ? "deprecated" : "active"
   );
   const [tags, setTags] = useState(tagsToInput(service?.tags ?? []));
+  // Open from the start when editing a service with a value that is not the form's default. It never closes by itself.
+  const [advancedOpen, setAdvancedOpen] = useState(() =>
+    Boolean(service && (tier !== "3" || status !== "active" || environment || ownerTeam || repoUrl || otelServiceName || slackChannel || description || tags))
+  );
+  const values = JSON.stringify([name, description, tier, environment, ownerTeam, ownerUserId, repoUrl, otelServiceName, slackChannel, status, tags]);
+  const [initialValues] = useState(values);
+  const { close, dialog } = useDiscardDialog(open && values !== initialValues, "This service", () => onOpenChange(false));
+  const errorText = (field: string) => {
+    const error = firstError(fieldErrors, field);
+    return error && <p id={`service-${field}-error`} className="text-xs text-destructive">{error}</p>;
+  };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -121,11 +136,12 @@ export function ServiceFormDialog({
     startTransition(async () => {
       const result = await (service
         ? updateSreService({ id: service.id, ...payload })
-        : createSreService(payload)
+        : createSreService(payload, openedProjectId)
       ).catch(() => ({ success: false as const, error: "Could not save the service. Try again.", fieldErrors: undefined }));
 
       if (!result.success) {
         setFieldErrors(result.fieldErrors);
+        if (Object.keys(result.fieldErrors ?? {}).some((field) => field !== "name" && field !== "ownerUserId")) setAdvancedOpen(true);
         toast.error(result.error);
         return;
       }
@@ -139,81 +155,27 @@ export function ServiceFormDialog({
   };
 
   return (
-    <FormSheet open={open} onOpenChange={onOpenChange}>
+    <FormSheet open={open} onOpenChange={(next) => !next && close()}>
       <FormSheetContent>
         <FormSheetHeader>
           <FormSheetTitle>{service ? "Edit service" : "Add service"}</FormSheetTitle>
           <FormSheetDescription>
-            Define ownership, runtime identity, and routing metadata for SRE investigations.
+            Name a part of your product. The rest is optional.
           </FormSheetDescription>
         </FormSheetHeader>
 
         <FormSheetForm onSubmit={handleSubmit}>
-          <FormSheetBody className="grid content-start gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5 sm:col-span-2">
+          <FormSheetBody className="grid content-start gap-4">
+            <div className="space-y-1.5">
               <Label htmlFor="service-name">Title *</Label>
               <Input
                 id="service-name"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 placeholder="checkout-api"
-                aria-invalid={Boolean(firstError(fieldErrors, "name"))}
+                aria-invalid={Boolean(firstError(fieldErrors, "name"))} aria-describedby={firstError(fieldErrors, "name") ? "service-name-error" : undefined}
               />
-              {firstError(fieldErrors, "name") && (
-                <p className="text-xs text-destructive">{firstError(fieldErrors, "name")}</p>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="service-tier">Tier</Label>
-              <Select value={tier} onValueChange={(value) => setTier(value as typeof tier)}>
-                <SelectTrigger id="service-tier">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {tierOptions.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="service-status">Status</Label>
-              <Select value={status} onValueChange={(value) => setStatus(value as typeof status)}>
-                <SelectTrigger id="service-status">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {statusOptions.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="service-environment">Environment</Label>
-              <Input
-                id="service-environment"
-                value={environment}
-                onChange={(event) => setEnvironment(event.target.value)}
-                placeholder="production"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="service-owner">Owner team</Label>
-              <Input
-                id="service-owner"
-                value={ownerTeam}
-                onChange={(event) => setOwnerTeam(event.target.value)}
-                placeholder="payments-platform"
-              />
+              {errorText("name")}
             </div>
 
             <div className="space-y-1.5">
@@ -222,7 +184,7 @@ export function ServiceFormDialog({
                 value={ownerUserId ?? NO_OWNER}
                 onValueChange={(value) => setOwnerUserId(value === NO_OWNER ? null : value)}
               >
-                <SelectTrigger id="service-owner-user" aria-invalid={Boolean(firstError(fieldErrors, "ownerUserId"))}>
+                <SelectTrigger id="service-owner-user" aria-invalid={Boolean(firstError(fieldErrors, "ownerUserId"))} aria-describedby={firstError(fieldErrors, "ownerUserId") ? "service-ownerUserId-error" : undefined}>
                   <SelectValue placeholder="No owner" />
                 </SelectTrigger>
                 <SelectContent>
@@ -238,66 +200,135 @@ export function ServiceFormDialog({
                   ))}
                 </SelectContent>
               </Select>
-              {firstError(fieldErrors, "ownerUserId") && (
-                <p className="text-xs text-destructive">{firstError(fieldErrors, "ownerUserId")}</p>
-              )}
+              {errorText("ownerUserId")}
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="service-otel">OpenTelemetry service</Label>
-              <Input
-                id="service-otel"
-                value={otelServiceName}
-                onChange={(event) => setOtelServiceName(event.target.value)}
-                placeholder="checkout-api"
-              />
-            </div>
+            <OptionalSection
+              title="Advanced"
+              description="Tier, environment, repository and more"
+              open={advancedOpen}
+              onOpenChange={setAdvancedOpen}
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="service-tier">Tier</Label>
+                  <Select value={tier} onValueChange={(value) => setTier(value as typeof tier)}>
+                    <SelectTrigger id="service-tier">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {tierOptions.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="service-slack">Slack channel</Label>
-              <Input
-                id="service-slack"
-                value={slackChannel}
-                onChange={(event) => setSlackChannel(event.target.value)}
-                placeholder="#payments-alerts"
-              />
-            </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="service-status">Status</Label>
+                  <Select value={status} onValueChange={(value) => setStatus(value as typeof status)}>
+                    <SelectTrigger id="service-status">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {statusOptions.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="service-repo">Repository URL</Label>
-              <Input
-                id="service-repo"
-                value={repoUrl}
-                onChange={(event) => setRepoUrl(event.target.value)}
-                placeholder="https://github.com/acme/checkout-api"
-                aria-invalid={Boolean(firstError(fieldErrors, "repoUrl"))}
-              />
-              {firstError(fieldErrors, "repoUrl") && (
-                <p className="text-xs text-destructive">{firstError(fieldErrors, "repoUrl")}</p>
-              )}
-            </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="service-environment">Environment</Label>
+                  <Input
+                    id="service-environment"
+                    aria-invalid={Boolean(firstError(fieldErrors, "environment"))} aria-describedby={firstError(fieldErrors, "environment") ? "service-environment-error" : undefined}
+                    value={environment}
+                    onChange={(event) => setEnvironment(event.target.value)}
+                    placeholder="production"
+                  />
+                  {errorText("environment")}
+                </div>
 
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="service-tags">Tags</Label>
-              <Input
-                id="service-tags"
-                value={tags}
-                onChange={(event) => setTags(event.target.value)}
-                placeholder="payments, node, postgres"
-              />
-              <p className="text-xs text-muted-foreground">Separate tags with commas.</p>
-            </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="service-owner">Owner team</Label>
+                  <Input
+                    id="service-owner"
+                    aria-invalid={Boolean(firstError(fieldErrors, "ownerTeam"))} aria-describedby={firstError(fieldErrors, "ownerTeam") ? "service-ownerTeam-error" : undefined}
+                    value={ownerTeam}
+                    onChange={(event) => setOwnerTeam(event.target.value)}
+                    placeholder="payments-platform"
+                  />
+                  {errorText("ownerTeam")}
+                </div>
 
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="service-description">Description</Label>
-              <Textarea
-                id="service-description"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                placeholder="What this service owns and what users notice when it fails."
-                rows={3}
-              />
-            </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="service-otel">OpenTelemetry service</Label>
+                  <Input
+                    id="service-otel"
+                    aria-invalid={Boolean(firstError(fieldErrors, "otelServiceName"))} aria-describedby={firstError(fieldErrors, "otelServiceName") ? "service-otelServiceName-error" : undefined}
+                    value={otelServiceName}
+                    onChange={(event) => setOtelServiceName(event.target.value)}
+                    placeholder="checkout-api"
+                  />
+                  {errorText("otelServiceName")}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="service-slack">Slack channel</Label>
+                  <Input
+                    id="service-slack"
+                    aria-invalid={Boolean(firstError(fieldErrors, "slackChannel"))} aria-describedby={firstError(fieldErrors, "slackChannel") ? "service-slackChannel-error" : undefined}
+                    value={slackChannel}
+                    onChange={(event) => setSlackChannel(event.target.value)}
+                    placeholder="#payments-alerts"
+                  />
+                  {errorText("slackChannel")}
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="service-repo">Repository URL</Label>
+                  <Input
+                    id="service-repo"
+                    value={repoUrl}
+                    onChange={(event) => setRepoUrl(event.target.value)}
+                    placeholder="https://github.com/acme/checkout-api"
+                    aria-invalid={Boolean(firstError(fieldErrors, "repoUrl"))} aria-describedby={firstError(fieldErrors, "repoUrl") ? "service-repoUrl-error" : undefined}
+                  />
+                  {errorText("repoUrl")}
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="service-tags">Tags</Label>
+                  <Input
+                    id="service-tags"
+                    aria-invalid={Boolean(firstError(fieldErrors, "tags"))} aria-describedby={firstError(fieldErrors, "tags") ? "service-tags-error" : undefined}
+                    value={tags}
+                    onChange={(event) => setTags(event.target.value)}
+                    placeholder="payments, node, postgres"
+                  />
+                  <p className="text-xs text-muted-foreground">Separate tags with commas.</p>
+                  {errorText("tags")}
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="service-description">Description</Label>
+                  <Textarea
+                    id="service-description"
+                    aria-invalid={Boolean(firstError(fieldErrors, "description"))} aria-describedby={firstError(fieldErrors, "description") ? "service-description-error" : undefined}
+                    value={description}
+                    onChange={(event) => setDescription(event.target.value)}
+                    placeholder="What this service owns and what users notice when it fails."
+                    rows={3}
+                  />
+                  {errorText("description")}
+                </div>
+              </div>
+            </OptionalSection>
           </FormSheetBody>
 
           <FormSheetFooter>
@@ -310,6 +341,7 @@ export function ServiceFormDialog({
             </Button>
           </FormSheetFooter>
         </FormSheetForm>
+        {dialog}
       </FormSheetContent>
     </FormSheet>
   );

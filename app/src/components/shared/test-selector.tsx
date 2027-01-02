@@ -96,7 +96,7 @@ export function resolveSelectedTests(
 export default function TestSelector({
   selectedTests = [],
   onTestsSelected,
-  buttonLabel = "Select Tests",
+  buttonLabel = "Select tests",
   emptyStateMessage = "No tests selected",
   required = true,
   performanceMode = false,
@@ -338,10 +338,10 @@ export default function TestSelector({
     (testTypeFilter
       ? "Select Playwright Test"
       : performanceMode
-        ? "Select Performance Test"
+        ? "Select performance test"
         : useSingleSelection
-          ? "Select Test"
-          : "Select Tests");
+          ? "Select test"
+          : "Select tests");
 
   const dialogDescriptionText =
     dialogDescription ??
@@ -370,8 +370,8 @@ export default function TestSelector({
     ) : undefined;
 
   const selectedTestsTitle = performanceMode
-    ? "Selected Performance Test"
-    : "Selected Tests";
+    ? "Selected performance test"
+    : "Selected tests";
 
   const selectedTestsDescription = performanceMode
     ? `Only one performance test can be attached to k6 ${entityName}.`
@@ -578,16 +578,6 @@ export default function TestSelector({
                         e.stopPropagation();
                         setTestToRemove({ id: test.id, name: test.name });
                         setShowRemoveDialog(true);
-                      }}
-                      onKeyDown={(e) => {
-                        // Only trigger on Space, not Enter
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                        }
-                        if (e.key === " " || e.key === "Spacebar") {
-                          setTestToRemove({ id: test.id, name: test.name });
-                          setShowRemoveDialog(true);
-                        }
                       }}
                       aria-label={`Remove test ${test.name}`}
                     >
@@ -925,7 +915,7 @@ export default function TestSelector({
                     // Nothing to add; with existing tests, confirming an empty set still clears them.
                     disabled={tests.length === 0 && !Object.values(testSelections).some((order) => order > 0)}
                   >
-                    {useSingleSelection ? "Select Test" : "Add Selected Tests"}
+                    {useSingleSelection ? "Select test" : "Add selected tests"}
                   </Button>
                 </DialogFooter>
               </div>
@@ -937,7 +927,7 @@ export default function TestSelector({
         <AlertDialog open={showRemoveDialog} onOpenChange={setShowRemoveDialog}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Remove Test from {entityName}</AlertDialogTitle>
+              <AlertDialogTitle>Remove test from {entityName}</AlertDialogTitle>
               <AlertDialogDescription>
                 Are you sure you want to remove{" "}
                 <span className="font-semibold">

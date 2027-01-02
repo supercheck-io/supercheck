@@ -2,7 +2,7 @@ import { and, eq, gt, sql, type SQL } from "drizzle-orm";
 
 import { jobs, monitorCycles, monitorResults, monitors, runs } from "@/db/schema";
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
-import { runCancelledSql } from "@/lib/run-status-filter";
+import { runSaysNothingSql } from "@/lib/run-status-filter";
 import { db } from "@/utils/db";
 
 // Written as ${monitors}.column: a single-table select drops the table name of a plain column, which is wrong inside a subquery.
@@ -47,8 +47,14 @@ export const jobRecoveryAt = (firedAt: SQL, needed: SQL | number) => sql<string 
     and p.completed_at > greatest(${firedAt}, (
       select max(completed_at) from ${runs}
       where job_id = ${jobs}.id and status in ('failed', 'error')
-        and completed_at > ${firedAt} and not ${runCancelledSql}
+        and completed_at > ${firedAt} and not ${runSaysNothingSql()}
     ))
+    -- A run that started before a newer one failed says nothing about that failure, however late it passes.
+    and not exists (
+      select 1 from ${runs}
+      where job_id = ${jobs}.id and status in ('failed', 'error')
+        and created_at > p.created_at and completed_at <= p.completed_at and not ${runSaysNothingSql()}
+    )
   order by p.completed_at, p.id offset (${needed}::int - 1) limit 1
 )`;
 

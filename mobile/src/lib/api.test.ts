@@ -1,4 +1,4 @@
-import { api, ApiError, ConnectionError } from "@/lib/api";
+import { api, ApiError, ConnectionError, unclear } from "@/lib/api";
 import { endSession, getSession, setPreferences, startSession } from "@/lib/session";
 
 const fetchMock = globalThis.fetch as unknown as jest.Mock;
@@ -23,6 +23,26 @@ it("sends the session, the project and the origin to our own server only", async
   expect(fetchMock.mock.calls[1][1].headers["x-project-id"]).toBe("p2");
 });
 
+it("keeps the session with its own server, and out of a request to any other", async () => {
+  setPreferences({ projectId: "p1" });
+  const own = { ...session, server: "https://sc.example.com" };
+  startSession(own);
+  fetchMock.mockResolvedValue(answer(200, { fine: true }));
+  await api("/api/x");
+  expect(fetchMock.mock.calls[0][0]).toBe("https://sc.example.com/api/x");
+  expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ Cookie: "session_token=abc", Origin: "https://sc.example.com" });
+
+  fetchMock.mockResolvedValue(answer(401, {}));
+  await expect(api("/api/x", { server: "https://other.example.com" })).rejects.toBeInstanceOf(ApiError);
+  const [url, options] = fetchMock.mock.calls[1];
+  expect(url).toBe("https://other.example.com/api/x");
+  expect(options).toMatchObject({ redirect: "error", headers: { Origin: "https://other.example.com" } });
+  expect(options.headers).not.toHaveProperty("Cookie");
+  expect(options.headers).not.toHaveProperty("x-project-id");
+  // Nor can its answer end the session.
+  expect(getSession()).toEqual(own);
+});
+
 it("tells a refusal from a lost connection", async () => {
   fetchMock.mockResolvedValueOnce(answer(409, { error: "Resume it first.", code: "PAUSED" }));
   await expect(api("/api/x")).rejects.toMatchObject({ message: "Resume it first.", status: 409, code: "PAUSED" });
@@ -33,6 +53,13 @@ it("tells a refusal from a lost connection", async () => {
   fetchMock.mockRejectedValueOnce(new TypeError("Network request failed"));
   await expect(api("/api/x")).rejects.toMatchObject({ slow: false, message: "No connection. Check your network and try again." });
   expect(getSession()).toEqual(session);
+});
+
+it("never shows a code of the server as its words", async () => {
+  fetchMock.mockResolvedValueOnce(answer(400, { error: "invalid_grant" }));
+  await expect(api("/api/mobile/auth/token")).rejects.toMatchObject({ status: 400, message: "Something went wrong. Try again." });
+  fetchMock.mockResolvedValueOnce(answer(429, { error: "rate_limited" }));
+  await expect(api("/api/mobile/auth/token")).rejects.toMatchObject({ status: 429, message: "Too many requests. Wait a moment." });
 });
 
 it("says one neutral line when the plan does not allow it, never the server's own words", async () => {
@@ -71,4 +98,9 @@ it("gives up on a server that does not answer, or stops halfway", async () => {
     await request;
   }
   jest.useRealTimers();
+});
+
+it("knows after which answers a change may have been made all the same", () => {
+  expect([new ConnectionError(), new ApiError("", 502), new ApiError("", 200)].every(unclear)).toBe(true);
+  expect([new ApiError("", 409), new ApiError("", 404), new Error("No project"), null].some(unclear)).toBe(false);
 });

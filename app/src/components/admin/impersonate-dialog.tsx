@@ -203,7 +203,7 @@ export function ImpersonateDialog({
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
               <UserCheck className="h-4 w-4 text-primary" />
             </div>
-            <span>Impersonate User</span>
+            <span>Impersonate user</span>
           </DialogTitle>
           <DialogDescription className="pt-1.5 break-words">
             Sign in as <strong className="text-foreground">{userName}</strong>{" "}
@@ -221,7 +221,7 @@ export function ImpersonateDialog({
           >
             <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-500" />
             <AlertTitle className="text-amber-800 dark:text-amber-400">
-              Security Notice
+              Security notice
             </AlertTitle>
             <AlertDescription className="text-amber-700 dark:text-amber-400/80">
               This action is logged. You will see the platform as this user
@@ -356,8 +356,8 @@ export function ImpersonateDialog({
               <>
                 <UserCheck className="mr-2 h-4 w-4" />
                 {organizations.length === 0
-                  ? "Impersonate Anyway"
-                  : "Impersonate User"}
+                  ? "Impersonate anyway"
+                  : "Impersonate user"}
               </>
             )}
           </Button>

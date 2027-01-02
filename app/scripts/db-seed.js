@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 const catalog = require("../src/lib/billing/plan-catalog.json");
 const { getDatabaseSSLConfig } = require("./db-ssl.js");
-const { rethrowLockTimeout } = require("./migration-lock.js");
+const { rethrowLockConflict } = require("./migration-lock.js");
 
 /**
  * Database Seed Script
@@ -144,7 +144,7 @@ async function seedPlanLimits(client, { preserveExisting = true } = {}) {
       END $$;
     `;
   } catch (err) {
-    rethrowLockTimeout(err);
+    rethrowLockConflict(err);
     logError(`Failed to ensure plan_limits uniqueness: ${err.message}`);
     return false;
   }
@@ -211,7 +211,7 @@ async function seedPlanLimits(client, { preserveExisting = true } = {}) {
       `;
       log(`Upserted plan: ${plan.plan}`);
     } catch (err) {
-      rethrowLockTimeout(err);
+      rethrowLockConflict(err);
       logError(`Failed to upsert plan ${plan.plan}: ${err.message}`);
       return false;
     }
@@ -282,7 +282,7 @@ async function seedOveragePricing(client, { preserveExisting = true } = {}) {
       END $$;
     `;
   } catch (err) {
-    rethrowLockTimeout(err);
+    rethrowLockConflict(err);
     logError(`Failed to ensure overage_pricing uniqueness: ${err.message}`);
     return false;
   }
@@ -311,7 +311,7 @@ async function seedOveragePricing(client, { preserveExisting = true } = {}) {
       `;
       log(`Upserted overage pricing: ${pricing.plan}`);
     } catch (err) {
-      rethrowLockTimeout(err);
+      rethrowLockConflict(err);
       logError(
         `Failed to upsert overage pricing ${pricing.plan}: ${err.message}`
       );

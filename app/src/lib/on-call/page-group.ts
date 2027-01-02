@@ -305,6 +305,8 @@ export function openPages(page: Person, root: string | undefined, claimed: Deliv
     ORDER BY i.severity, i.incident_number, d.created_at DESC`);
 }
 
+const thisRound = (id: SQL) => sql`EXISTS (SELECT 1 FROM on_call_deliveries td JOIN on_call_runs tr ON tr.id = td.run_id WHERE td.id = ${id} AND (td.position IS NULL OR td.position >= tr.first_position))`;
+
 export type OtherIncident = { id: string; /** Acknowledge this one, not a later outage. */ runId: string; number: number; title: string };
 
 /** Other incidents this person was paged for together with this one and that still need an answer from them: not one they passed on. */
@@ -312,7 +314,8 @@ export async function otherIncidents(person: Omit<Person, "method">, runId: stri
   const rows = await db.execute<OtherIncident>(sql`WITH ${grouped(person)}
     SELECT i.id, run.id AS "runId", i.incident_number AS number, i.title FROM on_call_runs run JOIN sre_incidents i ON i.id = run.incident_id
     WHERE run.id <> ${runId}::uuid AND ${runStillNeeded(sql`run.id`)} AND NOT ${passedOnNow(sql`run.id`, sql`${person.userId}::uuid`)} AND run.id IN (SELECT o.run_id FROM mine o JOIN mine g ON g.root = o.root AND g.method = o.method
-      WHERE g.run_id = ${runId}::uuid AND o.status IN ('pending', 'sent', 'failed') AND (o.ring_at IS NULL OR o.ring_at < 'infinity'))
+      -- Paging can begin again and then reach others: a page of an earlier round groups nothing any more, and a group that began in one is not the group of the new round.
+      WHERE g.run_id = ${runId}::uuid AND ${thisRound(sql`o.id`)} AND ${thisRound(sql`g.id`)} AND (o.first = g.first OR (${thisRound(sql`o.first`)} AND ${thisRound(sql`g.first`)})) AND o.status IN ('pending', 'sent', 'failed') AND (o.ring_at IS NULL OR o.ring_at < 'infinity'))
     ORDER BY i.severity, i.incident_number LIMIT 49`);
   return [...rows];
 }

@@ -20,7 +20,8 @@ import { resolveTagIds, setAssignedTags } from '../utils/tag-assignment.js'
 import { withStepTargets } from '../utils/escalation-steps.js'
 import { compactLocationConfig } from '../utils/location-config.js'
 import { buildLocalResources, fetchRemoteResources, getApiEndpoint } from '../utils/resources.js'
-import { managedKinds } from '../config/schema.js'
+import { managedKinds, testPatterns, type SupercheckConfig } from '../config/schema.js'
+import { testFilesById } from '../utils/discovery.js'
 import { confirmPrompt } from '../utils/prompt.js'
 import { finishWrite } from '../utils/interrupt.js'
 import { withSpinner } from '../utils/spinner.js'
@@ -30,7 +31,7 @@ import { normalizeTestRef } from '../utils/slug.js'
 import pc from '../utils/colors.js'
 import { waitForRun } from '../utils/wait.js'
 import { parseIntStrict } from '../utils/number.js'
-import { applyStatusPage, OLD_SERVER_STATUS_PAGE_MESSAGE, validateStatusPageDefinition } from '../utils/status-pages.js'
+import { applyStatusPage, assertComponentsClear, OLD_SERVER_STATUS_PAGE_MESSAGE, validateStatusPageDefinition } from '../utils/status-pages.js'
 import { findTag } from '../utils/tag-assignment.js'
 import { monitorAlertDefaults, warningDefault } from '../utils/alert-config.js'
 import { PAGERDUTY_URL, pagerDutyBodyTemplate, routingKeyFromEnv } from '../utils/pagerduty.js'
@@ -144,6 +145,9 @@ export function assertReferencesResolvable(
     for (const [type, ref] of linksOf(change.type, definition)) check(`${change.type}/${change.name}`, type, ref, stored)
     if (change.type === 'statusPage') {
       validateStatusPageDefinition(definition, change.name, change.remote?.raw ?? null)
+      const current = change.remote?.raw.components
+      // An unchanged page writes nothing, and after a deploy made a component again its old ID is normal.
+      if (change.action !== 'no-change' && Array.isArray(definition.components) && Array.isArray(current)) assertComponentsClear(definition.components, current, change.name)
       if (Array.isArray(definition.components)) {
         for (const component of definition.components as Array<{ monitors?: unknown[] }>) {
           for (const ref of component.monitors ?? []) check(`statusPage/${change.name}`, 'monitor', String(ref))
@@ -227,6 +231,21 @@ export async function preflightDeploy(
   if (tagged.some((c) => c.type === 'monitor') && remoteMonitorIds[0]) await probe(`/api/monitors/${encodeURIComponent(remoteMonitorIds[0])}/tags`, UPGRADE_MONITOR_TAGS)
 }
 
+/** Why tests must not be deleted: a test is deleted only when its file is gone, and a file that was not used is not gone. */
+function keptTestProblems(changes: ResourceChange[], state: Pick<ReturnType<typeof managedState>, 'resolve' | 'testFile'>, config: SupercheckConfig, cwd: string): string[] {
+  const deleted = changes.filter((change) => change.action === 'delete' && change.type === 'test')
+  if (deleted.length === 0) return []
+  const { files, unreadable } = testFilesById(cwd, testPatterns(config))
+  // A file can still have the ID of a test that a deploy created again.
+  const fileOf = new Map([...files].map(([id, file]) => [state.resolve('test', id).toLowerCase(), file]))
+  const problems = deleted.flatMap(({ id, name }) => {
+    const file = fileOf.get(id!.toLowerCase()) ?? state.testFile(id!, cwd)
+    return file ? [`test/${name}: would be deleted, but its file ${file} is still there. The file is empty, unreadable, in a folder that is not searched (such as build or vendor), or not matched by tests.*.testMatch. Fix that to keep the test, or delete the file to delete the test.`] : []
+  })
+  if (problems.length < deleted.length) problems.push(...unreadable.map((folder) => `${deleted.length - problems.length} test(s) would be deleted, but the folder ${folder} cannot be read, so their files may still be there. Fix its permissions and try again.`))
+  return problems
+}
+
 /**
  * Everything about a deploy that can be checked before its first write, so a mistake in the config never leaves it half
  * applied. `diff` and `deploy --dry-run` (`preview`) run it too; only a real deploy needs every secret value to be set.
@@ -235,13 +254,14 @@ export async function checkPlan(
   client: import('../api/client.js').ApiClient,
   changes: ResourceChange[],
   remote: RemoteResource[],
-  state: Pick<ReturnType<typeof managedState>, 'resolve'>,
-  { preview }: { preview: boolean },
+  state: Pick<ReturnType<typeof managedState>, 'resolve' | 'testFile'>,
+  { preview, config, cwd }: { preview: boolean; config: SupercheckConfig; cwd: string },
 ): Promise<void> {
   const actionable = changes.filter((change) => change.action !== 'no-change')
   if (actionable.length === 0) return
   const picksLocations = actionable.some((change) => change.type === 'monitor' && change.local && selectedLocations(change.local.definition))
   const problems = changeProblems(changes, remote, picksLocations ? await fetchLocationCodes(client, '/api/locations/available') : undefined)
+  problems.push(...keptTestProblems(actionable, state, config, cwd))
   for (const change of actionable) {
     const missing = change.action !== 'delete' && change.local ? missingValue(change.local, change.action === 'update') : null
     if (missing && preview) change.notes = [...(change.notes ?? []), missing]
@@ -375,6 +395,8 @@ async function applyChange(
       if ((change.type === 'job' || change.type === 'requirement') && Array.isArray(rawBody.tests)) {
         rawBody.tests = rawBody.tests.map((ref) => opts.state.resolve('test', String(ref)))
       }
+      // The file holds the title on one line. Sending it unchanged would remove the line breaks of a title saved through the API.
+      if (change.type === 'test' && change.action === 'update' && rawBody.title === change.remote?.raw.title) delete rawBody.title
       if (change.type === 'escalationPolicy') rawBody.steps = withStepTargets(rawBody, (type, ref) => opts.state.resolve(type, ref))
       if (change.type === 'monitor' && rawBody.type === 'synthetic_test' && rawBody.config && typeof rawBody.config === 'object') {
         const config = { ...rawBody.config as Record<string, unknown> }
@@ -574,7 +596,7 @@ export const deployCommand = new Command('deploy')
         return
       }
 
-      await checkPlan(client, changes, remoteResources, state, { preview: options.dryRun === true })
+      await checkPlan(client, changes, remoteResources, state, { preview: options.dryRun === true, config, cwd })
       if (getOutputFormat() !== 'json') formatChangePlan(changes, keptRemote)
       const secrets = reportSecretsNotCompared(changes)
       const deletions = actionable.filter((change) => change.action === 'delete')
@@ -646,14 +668,25 @@ export const deployCommand = new Command('deploy')
         }
         return rank.indexOf(a.type) - rank.indexOf(b.type)
       })
+      const firstDelete = ordered.find((change) => change.action === 'delete')
       const results: Record<string, unknown>[] = []
+      const deniedSchedules = new Map<unknown, string>()
       for (const change of ordered) {
         const actionLabel = change.action === 'create' ? '+' : change.action === 'update' ? '~' : '-'
         const color = change.action === 'create' ? pc.green : change.action === 'update' ? pc.yellow : pc.red
 
         // Up to its result line: a stopped deploy that lost an ID or a one-time ping URL could not be repeated.
         const stop = await finishWrite(async () => {
-          const { schedulePermissionDenied, ...result } = await applyChange(client, change, { state, deleteMissing: options.delete === true })
+          // Checked again before anything is deleted, and before each test: files can come back while the prompt waits or the other changes are applied.
+          const kept = change === firstDelete ? keptTestProblems(ordered, state, config, cwd) : keptTestProblems([change], state, config, cwd)
+          // Saved anyway, the policy would page the people that the config has just replaced.
+          const pagesDenied = change.type === 'escalationPolicy' && change.action !== 'delete' && (change.local!.definition.steps as { targetId?: unknown }[]).map((step) => deniedSchedules.get(step.targetId)).find(Boolean)
+          const { schedulePermissionDenied, ...result }: Awaited<ReturnType<typeof applyChange>> = kept.length > 0
+            ? { success: false, error: `${change === firstDelete ? 'Nothing was deleted. ' : ''}${kept.join(' ')}` }
+            : pagesDenied
+              ? { success: false, error: `Not changed: it pages schedule "${pagesDenied}", which could not be updated.` }
+              : await applyChange(client, change, { state, deleteMissing: options.delete === true })
+          if (schedulePermissionDenied && change.action === 'update') deniedSchedules.set(change.id ?? change.remote!.id, change.name)
           // The one-time ping URL never goes into machine output (CI logs); table mode prints it once below.
           const recorded: Record<string, unknown> = { action: change.action, type: change.type, name: change.name, id: result.id ?? change.id, ...result }
           delete recorded.pingUrl

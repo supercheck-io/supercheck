@@ -14,6 +14,7 @@ import {
   looksLikeStructuredQuery,
   type KnowledgeConnectorOptions,
 } from "./knowledge-shared";
+import { answerList, expectAnswer } from "./provider-core";
 
 const FIELDS =
   "summary,status,priority,issuetype,labels,created,updated,description";
@@ -68,15 +69,15 @@ export class JiraConnector extends KnowledgeConnector {
     };
   }
 
-  protected validationRequest() {
+  protected async validationRequest() {
     const { endpoint, headers, mode } = this.auth();
     const version = mode === "cloud" ? 3 : 2;
-    return knowledgeRequest({
+    return expectAnswer("jiraUser", await knowledgeRequest({
       provider: "Jira",
       url: `${endpoint}/rest/api/${version}/myself`,
       headers,
       timeoutMs: this.timeoutMs(),
-    });
+    }));
   }
 
   /** Plain text is searched as text; anything that looks like JQL is passed through as-is. */
@@ -89,6 +90,11 @@ export class JiraConnector extends KnowledgeConnector {
     );
     // Relative offsets avoid the site-timezone ambiguity of absolute JQL dates.
     const clauses = [`updated >= "-${minutes}m"`];
+    // On creation, not update: a ticket edited after the window can still be related.
+    const sinceEnd = Math.floor(
+      (Date.now() - params.timeWindow.end.getTime()) / 60_000,
+    );
+    if (sinceEnd > 0) clauses.push(`created <= "-${sinceEnd}m"`);
     if (query !== "*")
       clauses.unshift(`text ~ "${escapeQuotedQueryText(query)}"`);
     return `${clauses.join(" AND ")} ORDER BY updated DESC`;
@@ -108,15 +114,13 @@ export class JiraConnector extends KnowledgeConnector {
     url.searchParams.set("maxResults", String(limit + 1));
     url.searchParams.set("fields", FIELDS);
 
-    const payload = (await knowledgeRequest({
+    const payload = await knowledgeRequest({
       provider: "Jira",
       url: url.toString(),
       headers,
       timeoutMs: this.timeoutMs(params),
-    })) as { issues?: unknown };
-    const issues = Array.isArray(payload.issues)
-      ? (payload.issues as JiraIssue[])
-      : [];
+    });
+    const issues = answerList(payload, "issues") as JiraIssue[];
 
     return this.capped(issues, limit)
       .filter(

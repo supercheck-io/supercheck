@@ -276,9 +276,12 @@ export function withEncodedSecretsBlob(
 
 /** Shorter values would mangle unrelated output (e.g. "1", "true"), so they are not redacted in reports. */
 export const MIN_REPORT_SECRET_LENGTH = 6;
-const TEXT_REPORT_EXT = new Set(['.html', '.json', '.txt', '.md', '.xml']);
+// By name, so that one in an older encoding, which does not look like text, is masked too.
+const TEXT_REPORT_EXT = new Set(
+  '.html .json .txt .md .xml .csv .tsv .yaml .yml .log'.split(' '),
+);
 
-// Larger text files are skipped (with a warning) instead of read whole into memory.
+// A larger text file is not read whole into memory: a note is stored in its place.
 const MAX_SCRUB_FILE_BYTES = 20 * 1024 * 1024;
 // index.html can embed the whole Playwright report zip, so it gets a higher cap before failing closed.
 const MAX_SCRUB_REPORT_HTML_BYTES = 100 * 1024 * 1024;
@@ -324,6 +327,7 @@ export function secretRedactionVariants(
     out.add(url.replace(/%2F/g, '/')); // a URL path
     out.add(new URLSearchParams([['', value]]).toString().slice(1)); // a query string: "+" for a space
     out.add(JSON.stringify(value).slice(1, -1));
+    out.add(value.replace(/"/g, '""')); // a quoted CSV field
     out.add(
       value
         .replace(/&/g, '&amp;')
@@ -586,8 +590,32 @@ export function scrubReportHtml(html: string, variants: string[]): string {
   );
 }
 
+/** Playwright names an attachment after its content type (.csv, .yaml, .dat), so a name does not tell whether it is text. */
+async function looksLikeText(file: string): Promise<boolean> {
+  const handle = await fs.open(file, 'r');
+  try {
+    const { buffer, bytesRead } = await handle.read(
+      Buffer.alloc(8192),
+      0,
+      8192,
+      0,
+    );
+    const start = buffer.subarray(0, bytesRead);
+    if (start.includes(0)) return false;
+    try {
+      // `stream`: a character cut off at the end of the sample is not an error.
+      new TextDecoder('utf-8', { fatal: true }).decode(start, { stream: true });
+      return true;
+    } catch {
+      return false;
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
- * Rewrites text-like report files in place with secret values replaced.
+ * Rewrites text report files in place with secret values replaced. One that is too large to check is replaced by a note.
  * Binary artifacts (trace.zip, screenshots, videos) are not scrubbed.
  */
 export async function scrubSecretsFromReportDir(
@@ -602,10 +630,15 @@ export async function scrubSecretsFromReportDir(
       if (entry.isDirectory()) await walk(full);
       else if (
         entry.isFile() &&
-        TEXT_REPORT_EXT.has(path.extname(entry.name).toLowerCase())
+        (TEXT_REPORT_EXT.has(path.extname(entry.name).toLowerCase()) ||
+          // The report's own scripts and styles stay as they are; attachments are all in `data`.
+          ((path.basename(current) === 'data' ||
+            !['.js', '.css'].includes(path.extname(entry.name))) &&
+            (await looksLikeText(full))))
       ) {
         const limit =
-          entry.name === 'index.html'
+          // report.html is the name under which the app opens a k6 dashboard; index.html is its copy.
+          entry.name === 'index.html' || entry.name === 'report.html'
             ? MAX_SCRUB_REPORT_HTML_BYTES
             : MAX_SCRUB_FILE_BYTES;
         if ((await fs.stat(full)).size > limit) {
@@ -615,8 +648,12 @@ export async function scrubSecretsFromReportDir(
             (await fs.readFile(full)).includes(MARKER)
           )
             throw new Error('Report index.html is too large to scrub');
-          console.warn(
-            `Skipping secret scrub of oversized report file: ${entry.name}`,
+          const note = `This file is larger than ${limit / 1024 / 1024} MB, so it was not stored: it could not be checked for secret values.`;
+          await fs.writeFile(
+            full,
+            path.extname(entry.name).toLowerCase() === '.json'
+              ? JSON.stringify({ error: note })
+              : note,
           );
           continue;
         }

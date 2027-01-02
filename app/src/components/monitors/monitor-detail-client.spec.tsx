@@ -10,6 +10,7 @@ jest.mock("./heartbeat-format", () => {
 
 const invalidateQueries = jest.fn();
 jest.mock("./monitor-tags-field", () => ({ MonitorTagList: () => null }));
+jest.mock("./monitor-when-it-fails", () => ({ MonitorWhenItFails: (props: object) => <div data-testid="when-it-fails-line">{JSON.stringify(props)}</div> }));
 jest.mock("@/components/sre/incidents/new-incident-action", () => ({ NewIncidentAction: () => <button>Declare incident</button> }));
 jest.mock("@/components/maintenance/maintenance-windows-panel", () => ({
   MonitorMaintenanceBar: () => null,
@@ -327,6 +328,23 @@ it("flags the locations the worker found silent, and nothing otherwise", () => {
   unmount();
   render(<MonitorDetailClient monitor={{ ...(monitor as object), config: {}, recentResults: [] } as never} />);
   expect(screen.queryByTestId("stale-locations")).toBeNull();
+});
+
+it("says when a running monitor has had no recent check, instead of naming each silent location", () => {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const silent = {
+    ...(monitor as object), type: "http_request", status: "up", enabled: true, frequencyMinutes: 5, createdAt: ago(10_000), lastCheckedAt: ago(180), recentResults: [],
+    config: { locationConfig: { enabled: true, locations: ["eu-central", "asia-pacific"] }, staleLocations: { "asia-pacific": ago(180) } },
+  };
+  const { unmount } = render(<MonitorDetailClient monitor={silent as never} />);
+  expect(screen.getByTestId("missing-checks")).toHaveTextContent("No recent check. Last one 3h ago.");
+  expect(screen.queryByTestId("stale-locations")).toBeNull();
+  unmount();
+  for (const over of [{ lastCheckedAt: ago(2) }, { status: "paused" }]) {
+    const view = render(<MonitorDetailClient monitor={{ ...silent, ...over } as never} />);
+    expect(screen.queryByTestId("missing-checks")).toBeNull();
+    view.unmount();
+  }
 });
 
 it("hides a stale entry for a location that was removed from the config", () => {
@@ -742,17 +760,19 @@ describe("detail header and results table", () => {
   });
   const row = (id: string) => ({ id, monitorId: "m1", checkedAt: new Date().toISOString(), isUp: true, responseTimeMs: 40, location: null, details: null });
 
-  it("truncates a long name and target with the full text in the title instead of cutting at 40 characters", () => {
+  it("wraps a long name and truncates a long target, with the full text in the title instead of cutting at 40 characters", () => {
     const name = "Checkout API production health check for the EU fulfillment region and partner integrations";
     const target = "https://checkout-api.example.test/v2/health/deep?include=db,cache,queue,partners";
     render(<MonitorDetailClient monitor={{ ...(monitor as object), name, target, url: target } as never} />);
     const title = screen.getByTestId("monitor-detail-name");
     expect(title).toHaveTextContent(name);
-    expect(title).toHaveClass("truncate");
+    expect(title).toHaveClass("line-clamp-2");
     expect(title).toHaveAttribute("title", name);
     expect(screen.getByTestId("monitor-detail-target")).toHaveClass("truncate");
     expect(screen.getByTestId("monitor-detail-target")).toHaveAttribute("title", target);
     expect(screen.getByTestId("monitor-detail-actions")).toHaveClass("lg:flex-nowrap");
+    // A name that does not fit beside the actions gets its own line.
+    expect(screen.getByTestId("monitor-detail-header").firstElementChild).not.toHaveClass("lg:flex-nowrap");
   });
 
   it("never queries maintenance windows in the notification view, which has no project context", () => {
@@ -985,7 +1005,7 @@ describe("time range", () => {
     expect(screen.getByTestId("monitor-stat-last-checked")).toHaveTextContent(/\d+s ago/);
     unmount();
     render(<MonitorDetailClient monitor={{ ...base, status: "down", lastStatusChangeAt: new Date().toISOString() } as never} />);
-    expect(screen.getByTestId("monitor-stat-status-hint")).toHaveTextContent(/^since \d{2}:\d{2}$/);
+    expect(screen.getByTestId("monitor-stat-status-hint")).toHaveTextContent(/^since \d{1,2}:\d{2} [AP]M$/);
   });
 
   it("titles the response chart by what the monitor type measures", () => {
@@ -1135,5 +1155,26 @@ describe("Check now and the open incident", () => {
     show({ openIncidents: null });
     expect(screen.queryByRole("button", { name: "Declare incident" })).toBeNull();
     expect(screen.queryByTestId("monitor-open-incident")).toBeNull();
+  });
+});
+
+describe("the When it fails line", () => {
+  it.each(["website", "http_request", "ping_host", "port_check", "synthetic_test", "heartbeat", "mcp_server"])("is the last thing in the header card of a %s monitor", (type) => {
+    render(<MonitorDetailClient monitor={{ ...(monitor as object), type } as never} />);
+    expect(screen.getByTestId("monitor-detail-header").lastElementChild).toBe(screen.getByTestId("when-it-fails-line"));
+  });
+
+  it("is not in the notification view, which has no project context", () => {
+    render(<MonitorDetailClient monitor={monitor} isNotificationView />);
+    expect(screen.queryByTestId("when-it-fails-line")).toBeNull();
+  });
+
+  it("leaves out incidents for someone who may not see them", () => {
+    const line = (openIncidents?: unknown) => render(<MonitorDetailClient monitor={{ ...(monitor as object), openIncidents } as never} />);
+    const { unmount } = line(null);
+    expect(screen.getByTestId("when-it-fails-line")).toHaveTextContent('"mayViewIncidents":false');
+    unmount();
+    line([]);
+    expect(screen.getByTestId("when-it-fails-line")).toHaveTextContent('"mayViewIncidents":true');
   });
 });

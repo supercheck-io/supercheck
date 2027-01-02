@@ -109,3 +109,42 @@ it("marks a partial KQL answer, which Azure sends with HTTP 200, as incomplete",
   expect((await run({ ...table, error: { code: "PartialError", message: "There were some errors when processing your query." } })).truncated).toBe(true);
   expect((await run(table)).truncated).toBe(false);
 });
+
+it("does not hide a metric that failed inside an HTTP 200 answer", async () => {
+  const ok = { name: { value: "Requests" }, errorCode: "Success", timeseries: [{ data: [{ timeStamp: "2026-10-27T11:00:00Z", total: 1 }] }] };
+  const failed = { name: { value: "Http5xx" }, errorCode: "InvalidSamplingType", errorMessage: "Sampling type is not found.", timeseries: [] };
+  const run = (value: unknown[]) => searchAzure(makeContext(mockHttp((req) => (hostOf(req.url) === "login.microsoftonline.com" ? token : { json: { value } })).http, cred), params(`metrics: resource=${RESOURCE} names=Requests,Http5xx agg=Total`));
+  expect(await run([ok])).toMatchObject({ records: [expect.anything()], truncated: false });
+  expect(await run([ok, failed])).toMatchObject({ records: [expect.anything()], truncated: true });
+  await expect(run([failed])).rejects.toThrow("Azure Monitor rejected the query: Sampling type is not found.");
+});
+
+it("summarizes a 150,000-point metric series without overflowing the call stack", async () => {
+  const data = Array.from({ length: 150_000 }, (_, i) => ({ total: i === 149_999 ? 71 : 0 }));
+  const { http } = mockHttp([
+    { json: { access_token: "az-token", expires_in: 3599 } },
+    { json: { value: [{ name: { value: "Http5xx" }, timeseries: [{ data }] }] } },
+  ]);
+  const result = await searchAzure(
+    makeContext(http, { tenantId: "99999999-9999-9999-9999-999999999999", clientId: "88888888-8888-8888-8888-888888888888", secret: "huge-series" }),
+    params("metrics: resource=/subscriptions/44444444-4444-4444-4444-444444444444/resourceGroups/rg1/providers/Microsoft.Web/sites/shop names=Http5xx agg=Total interval=PT1M"),
+  );
+  expect(result.records[0].summary).toContain("Total latest 71 min 0 max 71 · 150000 points");
+});
+
+it("counts every point of a long series, the newest included", async () => {
+  const data = Array.from({ length: 1440 }, (_, i) => ({
+    timeStamp: new Date(Date.UTC(2026, 9, 26, 12, i)).toISOString(),
+    total: i === 1439 ? 71 : 0,
+  }));
+  const { http } = mockHttp([
+    { json: { access_token: "az-token", expires_in: 3599 } },
+    { json: { value: [{ name: { value: "Http5xx" }, timeseries: [{ data }] }] } },
+  ]);
+  const result = await searchAzure(
+    makeContext(http, { tenantId: "99999999-9999-9999-9999-999999999999", clientId: "88888888-8888-8888-8888-888888888888", secret: "long-series" }),
+    params("metrics: resource=/subscriptions/44444444-4444-4444-4444-444444444444/resourceGroups/rg1/providers/Microsoft.Web/sites/shop names=Http5xx agg=Total interval=PT1M"),
+  );
+  expect(result.records[0].summary).toContain("Total latest 71 min 0 max 71 · 1440 points");
+  expect(result.records[0].observedAt).toBe(data[1439].timeStamp);
+});

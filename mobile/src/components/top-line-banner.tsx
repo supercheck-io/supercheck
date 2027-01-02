@@ -33,7 +33,7 @@ export function TopLineBanner({ line, now, userId, buttons, onOpen }: { line: To
       </View>
       {onOpen ? (
         <Pressable accessibilityRole="button" accessibilityLabel={`Open ${sentence(line.title, now)}`} onPress={onOpen} style={({ pressed }) => [styles.open, pressed && styles.pressed]}>
-          <Txt kind="title" style={styles.title}>{sentence(line.title, now)}</Txt>
+          <Txt kind="title" numberOfLines={3} style={styles.title}>{sentence(line.title, now)}</Txt>
           <ChevronRight size={22} color={colors[text]} />
         </Pressable>
       ) : <Txt kind="title" accessibilityRole="header">{sentence(line.title, now)}</Txt>}

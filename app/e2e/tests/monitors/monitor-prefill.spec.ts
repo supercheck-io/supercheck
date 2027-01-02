@@ -12,6 +12,8 @@ test.describe('Monitor create pre-fill from the free tools @monitors', () => {
     );
     const form = page.locator('form');
     await expect(form.getByLabel('Target')).toHaveValue(url);
+    await expect(form.getByTestId('monitor-advanced-toggle')).toContainText('HEAD');
+    await form.getByTestId('monitor-advanced-toggle').click();
     await expect(form.getByLabel('Title')).toHaveValue('example.com');
     await expect(form.getByText('HEAD', { exact: true }).first()).toBeVisible();
   });
@@ -29,6 +31,6 @@ test.describe('Monitor create pre-fill from the free tools @monitors', () => {
 
   test('ignores a non-http URL and leaves the field empty @medium @negative', async ({ projectAdminPage: page }) => {
     await page.goto(`/monitors/create?type=website&url=${encodeURIComponent('javascript:alert(1)')}&name=x`);
-    await expect(page.locator('form').getByLabel('Target')).toHaveValue('');
+    await expect(page.locator('form').getByLabel('Website address')).toHaveValue('');
   });
 });

@@ -41,7 +41,7 @@ export async function resolveConnectorCredential(input: {
 
   if (!row) return null;
   if (row.expiresAt && row.expiresAt.getTime() <= Date.now()) {
-    throw new Error("Connector credential has expired; rotate it before running an investigation");
+    throw new Error("Integration credential has expired; rotate it before running an investigation");
   }
 
   return {

@@ -31,6 +31,7 @@ import {
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { useFitPagination } from "@/hooks/use-fit-page-size";
 import { DataTableToolbar } from "./data-table-toolbar";
+import { openRowOnKey } from "@/components/sre/data-table/data-table";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import { cn } from "@/lib/utils";
 import { fillColumnClass, fillColumnStyle } from "@/components/ui/table-fill";
@@ -45,6 +46,8 @@ interface DataTableProps<TData, TValue> {
     data: TData[];
     isLoading?: boolean;
     onRowClick?: (row: Row<TData>) => void;
+    /** Text the search field starts with. */
+    initialSearch?: string;
     meta?: {
         onDeleteRequirement?: (id: string) => void;
         onEditRequirement?: (id: string) => void;
@@ -85,6 +88,7 @@ export function DataTable<TData, TValue>({
     data,
     isLoading,
     onRowClick,
+    initialSearch = "",
     meta,
 }: DataTableProps<TData, TValue>) {
     const { canCreateRequirement } = useRequirementPermissions();
@@ -99,7 +103,7 @@ export function DataTable<TData, TValue>({
         []
     );
     const [sorting, setSorting] = React.useState<SortingState>([]);
-    const [globalFilter, setGlobalFilter] = React.useState("");
+    const [globalFilter, setGlobalFilter] = React.useState(initialSearch);
     const [mounted, setMounted] = React.useState(false);
     const { bodyRef, pagination, onPaginationChange } = useFitPagination(data.length);
 
@@ -285,7 +289,9 @@ export function DataTable<TData, TValue>({
                                         key={row.id}
                                         data-state={row.getIsSelected() && "selected"}
                                         className={cn("h-[53px]", onRowClick && "cursor-pointer")}
+                                        tabIndex={onRowClick ? 0 : undefined}
                                         onClick={() => onRowClick?.(row)}
+                                        onKeyDown={(event) => onRowClick && openRowOnKey(event, () => onRowClick(row))}
                                     >
                                         {row.getVisibleCells().map((cell) => (
                                             <TableCell key={cell.id} style={fillColumnStyle(cell)} className={cn("py-2.5", fillColumnClass(cell.column))}>

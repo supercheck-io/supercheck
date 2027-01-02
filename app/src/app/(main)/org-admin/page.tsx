@@ -53,7 +53,6 @@ import { toast } from "sonner";
 import { AuditLogsTable } from "@/components/admin/audit-logs-table";
 import { CliTokensTable } from "@/components/admin/cli-tokens-table";
 import { MembersTable } from "@/components/org-admin/members-table";
-import { OnCallTab } from "@/components/org-admin/on-call-tab";
 import { ProjectsTable } from "@/components/org-admin/projects-table";
 import type { Project } from "@/components/org-admin/project-columns";
 import { ProjectLocationsDialog } from "@/components/org-admin/project-locations-dialog";
@@ -278,7 +277,6 @@ function OrgAdminDashboardContent() {
             "projects",
             "members",
             "cli-tokens",
-            "on-call",
             "audit",
             "integrations",
             "private-agents",
@@ -288,7 +286,6 @@ function OrgAdminDashboardContent() {
             "projects",
             "members",
             "cli-tokens",
-            "on-call",
             "audit",
             "integrations",
             "private-agents",
@@ -302,7 +299,6 @@ function OrgAdminDashboardContent() {
         { value: "projects", label: "Projects", icon: FolderOpen },
         { value: "members", label: "Members", icon: Users },
         { value: "cli-tokens", label: "CLI Tokens", icon: Terminal },
-        { value: "on-call", label: NAV.onCall.title, icon: NAV.onCall.icon },
         { value: "audit", label: "Audit", icon: UserSearch },
         { value: "integrations", label: "Integrations", icon: Cable },
         { value: "private-agents", label: "Private Agents", icon: RadioTower },
@@ -1093,7 +1089,7 @@ function OrgAdminDashboardContent() {
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <FolderOpen className="h-5 w-5" />
-                  Create New Project
+                  Create project
                 </DialogTitle>
                 <DialogDescription>
                   Create a new project in your organization. Both name and
@@ -1148,7 +1144,7 @@ function OrgAdminDashboardContent() {
                       Creating...
                     </>
                   ) : (
-                    "Create Project"
+                    "Create project"
                   )}
                 </Button>
                 {canCreateProjects(normalizeRole(currentUserRole)) && (
@@ -1177,7 +1173,7 @@ function OrgAdminDashboardContent() {
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <FolderOpen className="h-5 w-5" />
-                  Edit Project
+                  Edit project
                 </DialogTitle>
                 <DialogDescription>
                   Update your project details. Both name and description are
@@ -1232,7 +1228,7 @@ function OrgAdminDashboardContent() {
                       Updating...
                     </>
                   ) : (
-                    "Update Project"
+                    "Update project"
                   )}
                 </Button>
               </DialogFooter>
@@ -1397,7 +1393,6 @@ function OrgAdminDashboardContent() {
           )}
         </TabsContent>
 
-        <TabsContent value="on-call" className="mt-0"><OnCallTab /></TabsContent>
 
         <TabsContent value="audit" className="mt-0 space-y-4">
           <AuditLogsTable />
@@ -1449,7 +1444,7 @@ function OrgAdminDashboardContent() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Building2 className="h-5 w-5" />
-              Rename Organization
+              Rename organization
             </DialogTitle>
             <DialogDescription>
               Update your organization&apos;s display name. This change is

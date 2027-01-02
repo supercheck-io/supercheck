@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 
 it.each(["abc", "0"])("treats %p as not found without querying the database", async (id) => {
-  await expect(generateMetadata(params(id))).resolves.toEqual({ title: "Monitor Not Found | Supercheck" });
+  await expect(generateMetadata(params(id))).resolves.toEqual({ title: "Monitor not found | Supercheck" });
   await expect(MonitorDetailsPage(params(id))).rejects.toThrow("NEXT_NOT_FOUND");
   expect(mockNotFound).toHaveBeenCalled();
   expect(mockSelect).not.toHaveBeenCalled();

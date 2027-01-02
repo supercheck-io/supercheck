@@ -56,13 +56,15 @@ export default function VerifyEmailPage() {
 }
 
 function VerifyEmailPageContent() {
-  const { isCloudHosted, isFetched, error: configError } = useAppConfig();
+  const { isCloudHosted, isGithubEnabled, isGoogleEnabled, isAppleEnabled, isFetched, error: configError } = useAppConfig();
+  const showSocialAuth = isGithubEnabled || isGoogleEnabled || isAppleEnabled || !isFetched || !!configError;
   const legal = isFetched && !configError && isCloudHosted ? <AuthLegal /> : undefined;
   const searchParams = useSearchParams();
   const inviteToken = parseInviteToken(searchParams.get("invite"));
   // Only a sign-up is answered with the existing-account email; a sign-in bounced here is not.
   const cameFromSignUp = searchParams.get("from") === "signup";
   const [email, setEmail] = useState("");
+  const [notSent, setNotSent] = useState(searchParams.get("sent") === "no");
   const [isResending, setIsResending] = useState(false);
   const [resendSuccess, setResendSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,9 +75,8 @@ function VerifyEmailPageContent() {
     const emailParam = searchParams.get("email");
     if (emailParam) {
       setEmail(emailParam);
-      // Check if there's an existing cooldown
-      const remaining = getRemainingCooldown(emailParam);
-      setCooldownRemaining(remaining);
+      // A cooldown left from an earlier send must not block the retry of one that failed.
+      setCooldownRemaining(searchParams.get("sent") === "no" ? 0 : getRemainingCooldown(emailParam));
     }
   }, [searchParams]);
 
@@ -97,7 +98,7 @@ function VerifyEmailPageContent() {
     if (!email) return;
 
     // Check cooldown before sending
-    const remaining = getRemainingCooldown(email);
+    const remaining = notSent ? 0 : getRemainingCooldown(email);
     if (remaining > 0) {
       setCooldownRemaining(remaining);
       setError(
@@ -125,30 +126,35 @@ function VerifyEmailPageContent() {
         setLastSentTime(email);
         setCooldownRemaining(RESEND_COOLDOWN_MS);
         setResendSuccess(true);
+        setNotSent(false);
+        // A reload must not say again that nothing was sent.
+        const url = new URL(window.location.href);
+        url.searchParams.delete("sent");
+        window.history.replaceState(window.history.state, "", url);
       }
     } catch {
       setError("Failed to resend verification email. Please try again.");
     } finally {
       setIsResending(false);
     }
-  }, [email, inviteToken]);
+  }, [email, inviteToken, notSent]);
 
   return (
     <AuthCard footer={legal}>
       <FieldGroup>
         <AuthHeader
-          status="info"
-          title="Check your email"
+          status={notSent ? "error" : "info"}
+          title={notSent ? "Email not sent" : "Check your email"}
           description={
             <>
-              We&apos;ve sent a verification link to{" "}
-              {email ? <span className="font-medium text-foreground">{email}</span> : "your email address"}. Click the
-              link to verify your account and complete signup.
+              {notSent ? "Your account was created, but we could not send the verification link to" : "We've sent a verification link to"}{" "}
+              {email ? <span className="font-medium text-foreground">{email}</span> : "your email address"}.{" "}
+              {notSent ? "Send it again to finish signing up." : "Click the link to verify your account and complete signup."}
             </>
           }
         />
 
-        {inviteToken && cameFromSignUp && (
+        {inviteToken && cameFromSignUp && !notSent && (
           <AuthCallout variant="info">
             If you already have an account, you&apos;ll also get an email shortly with a way to sign in.
           </AuthCallout>
@@ -177,16 +183,18 @@ function VerifyEmailPageContent() {
                 Resend in {formatCooldownTime(cooldownRemaining)}
               </>
             ) : (
-              "Resend verification email"
+              notSent ? "Send verification email" : "Resend verification email"
             )}
           </Button>
         </Field>
 
-        <p className="text-center text-xs text-muted-foreground">
-          Didn&apos;t receive the email? Check your spam folder or click resend.
-        </p>
+        {!notSent && (
+          <p className="text-center text-xs text-muted-foreground">
+            Didn&apos;t receive the email? Check your spam folder or click resend.
+          </p>
+        )}
 
-        {inviteToken && (
+        {inviteToken && showSocialAuth && (
           <>
             <FieldSeparator>Or continue with</FieldSeparator>
             <SocialAuthButtons callbackUrl={`/invite/${inviteToken}`} />

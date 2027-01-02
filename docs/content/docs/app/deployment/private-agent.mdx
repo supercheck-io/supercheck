@@ -12,7 +12,7 @@ Connect private services to AI SRE investigations through an outbound-only, read
 
 | Requirement | Details |
 |-------------|---------|
-| Permission | Organization owner or admin. The server requires the connector-configure permission; an org-wide agent also needs organization-level rights. **Settings → Organization** is not shown to other roles |
+| Permission | Organization owner or admin. The server requires the integration-configure permission; an org-wide agent also needs organization-level rights. **Settings → Organization** is not shown to other roles |
 | Host | Docker Engine with Compose v2 that can reach Supercheck and your provider endpoints |
 | Network | Outbound HTTPS to the Supercheck API, with no browser challenge in front. No inbound ports for remote agents; colocated agents use the private Docker network |
 
@@ -50,14 +50,14 @@ In your Cloud or self-hosted dashboard, select the project and open **Settings �
     ```bash
     mkdir -p ~/supercheck-private-agent
     cd ~/supercheck-private-agent
-    curl -fsSL -o docker-compose-private-agent.yml https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.1/deploy/docker/docker-compose-private-agent.yml
+    curl -fsSL -o docker-compose-private-agent.yml https://raw.githubusercontent.com/supercheck-io/supercheck/v1.9.0/deploy/docker/docker-compose-private-agent.yml
     ```
 
     ```dotenv
     SUPERCHECK_API_URL=https://your-supercheck-instance.example
     PRIVATE_AGENT_ID=your-agent-id
     PRIVATE_AGENT_TOKEN=your-registration-token
-    SUPERCHECK_VERSION=1.8.1
+    SUPERCHECK_VERSION=1.9.0
     ```
 
     ```bash
@@ -72,7 +72,7 @@ In your Cloud or self-hosted dashboard, select the project and open **Settings �
 
 ### Connect a provider
 
-When the agent shows **connected**, add a connector in the same project's **Settings → Organization → Integrations**, select **Private Agent** and choose this agent. Enter a container-reachable provider endpoint and a read-only credential, then validate and test a known-result query. See [Connectors](/docs/app/investigate/connectors). Then link the connector's service to an incident and run an investigation with **Include live sources**, or use [Copilot](/docs/app/investigate/copilot).
+When the agent shows **connected**, add an integration in the same project's **Settings → Organization → Integrations**, select **Private Agent** and choose this agent. Enter a container-reachable provider endpoint and a read-only credential, then validate and test a known-result query. See [Integrations](/docs/app/investigate/connectors). Then link the integration's service to an incident and run an investigation with **Include live sources**, or use [Copilot](/docs/app/investigate/copilot).
 
 </Step>
 </Steps>

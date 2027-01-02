@@ -283,12 +283,13 @@ export function ExecutionsDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-4xl max-h-[80vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-xl">Parallel Executions</DialogTitle>
+            <DialogTitle className="text-xl">Parallel executions</DialogTitle>
           </DialogHeader>
 
           {loading ? (
-            <div className="flex items-center justify-center py-12">
+            <div role="status" className="flex items-center justify-center py-12">
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+              <span className="sr-only">Loading...</span>
             </div>
           ) : (
             <Tabs
@@ -329,6 +330,7 @@ export function ExecutionsDialog({
                     <PaginationContent>
                       <PaginationItem>
                         <PaginationPrevious
+                          aria-disabled={currentPage === 1}
                           onClick={() =>
                             setCurrentPage((p) => Math.max(1, p - 1))
                           }
@@ -354,6 +356,7 @@ export function ExecutionsDialog({
 
                       <PaginationItem>
                         <PaginationNext
+                          aria-disabled={currentPage === totalPages}
                           onClick={() =>
                             setCurrentPage((p) => Math.min(totalPages, p + 1))
                           }
@@ -380,7 +383,7 @@ export function ExecutionsDialog({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Cancel Execution?</AlertDialogTitle>
+            <AlertDialogTitle>Cancel execution?</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to cancel this execution? This action cannot
               be undone and the run will be marked as cancelled.
@@ -388,7 +391,7 @@ export function ExecutionsDialog({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={(e) => e.stopPropagation()}>
-              Continue Running
+              Continue running
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => {
@@ -397,7 +400,7 @@ export function ExecutionsDialog({
               }}
               className="bg-destructive hover:bg-destructive/90"
             >
-              Cancel Execution
+              Cancel execution
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

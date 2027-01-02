@@ -14,14 +14,18 @@ let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(), isAuthError: jest.fn(() => false) }));
 jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
+let mockBearer = "";
+jest.mock("next/headers", () => ({ headers: async () => new Headers({ authorization: `Bearer ${mockBearer}` }) }));
 let mockPolar = false;
 jest.mock("@/lib/feature-flags", () => ({ ...jest.requireActual("@/lib/feature-flags"), isPolarEnabled: () => mockPolar }));
 jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/security/same-origin", () => ({ ...jest.requireActual("@/lib/security/same-origin"), requireSessionSameOrigin: () => null }));
 jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }) }));
+import { lockAccessForKeyIssuance, issueCliApiKey, issueCliApiKeyAtomically, lockParentKeyShared } from "@/lib/auth/cli-key-service";
 import { requireUserAuthContext } from "@/lib/auth-context";
 import { DELETE as leaveProject, PUT as setProjectRole } from "@/app/api/projects/[id]/members/route";
+import { onCallTick } from "@/lib/on-call/engine";
 import { GET as preview } from "./on-call/route";
 import { DELETE, PUT } from "./route";
 
@@ -91,6 +95,32 @@ it("keeps a lower role set for the deleted project", async () => {
   await mockDatabase.update(schema.projectMembers).set({ role: "project_viewer" }).where(eq(schema.projectMembers.projectId, deleted));
   expect(await change("project_editor", [second])).toBe(200);
   expect(await assignments()).toEqual({ [second]: "project_editor", [deleted]: "project_viewer" });
+});
+
+it("keeps a lower role set for a project when an admin only adds another project", async () => {
+  // Set through the public API: PUT /api/projects/{id}/members. The member dialog then sends the unchanged organization role.
+  const lowered = await setProjectRole(
+    new NextRequest(`http://localhost/api/projects/${first}/members`, { method: "PUT", body: JSON.stringify({ userId: memberId, role: "project_viewer" }) }),
+    { params: Promise.resolve({ id: first }) },
+  );
+  expect(lowered.status).toBe(200);
+  expect((await assignments())[first]).toBe("project_viewer");
+  expect(await change("project_admin", [first, second])).toBe(200);
+  expect(await assignments()).toMatchObject({ [first]: "project_viewer", [second]: "project_admin" });
+});
+
+it("keeps a lower role when the project id is sent in upper case", async () => {
+  await mockDatabase.update(schema.projectMembers).set({ role: "project_viewer" }).where(eq(schema.projectMembers.projectId, first));
+  expect(await change("project_admin", [first.toUpperCase()])).toBe(200);
+  expect((await assignments())[first]).toBe("project_viewer");
+});
+
+it("gives a demoted organization admin the chosen role in projects they created", async () => {
+  // Creating a project adds its creator as project editor, whatever their organization role.
+  await mockDatabase.update(schema.member).set({ role: "org_admin" }).where(eq(schema.member.userId, memberId));
+  await mockDatabase.update(schema.projectMembers).set({ role: "project_editor" }).where(eq(schema.projectMembers.userId, memberId));
+  expect(await change("project_admin", [first])).toBe(200);
+  expect(await assignments()).toEqual({ [first]: "project_admin", [deleted]: "project_editor" });
 });
 
 it("saves when a selected project is restored while the change runs", async () => {
@@ -167,6 +197,22 @@ describe.each([
     expect(waiting).toBe(1);
     expect(await memberships()).toEqual([{ organizationId, role }]);
     expect(await assignments()).toEqual(kept);
+  });
+
+  it("refuses an admin who is suspended before the change is written", async () => {
+    await signInAs("org_admin");
+    const { userId } = await jest.mocked(requireUserAuthContext)();
+    const before = [await memberships(), await assignments()];
+    let request!: Promise<number>;
+    let waiting = 0;
+    await client.begin(async (tx) => {
+      await tx`UPDATE "user" SET banned = true WHERE id = ${userId}`;
+      let answered = false;
+      request = act().finally(() => { answered = true; });
+      while (!waiting && !answered) [{ waiting }] = await client<[{ waiting: number }]>`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    });
+    expect(await request).toBe(403);
+    expect([await memberships(), await assignments()]).toEqual(before);
   });
 });
 
@@ -284,10 +330,15 @@ describe("a member on call", () => {
     ["a role for every project", "role=org_admin", () => save("org_admin")],
   ])("stays on call without a word with %s", async (_name, query, act) => {
     const id = await schedule("Primary", [memberId], [first]);
+    await mockDatabase.update(schema.onCallSchedules).set({ nextCheckAt: new Date() });
+    await onCallTick();
+    const told = await notices();
+    expect(told).toEqual([expect.objectContaining({ kind: "shift", userId: memberId, scheduleId: id })]);
     expect((await ask(query.replace("FIRST", first))).offCall).toEqual([]);
     expect(await act()).toEqual([]);
-    expect(await notices()).toEqual([]);
-    expect(await dueNow(id)).toBe(false);
+    // The timer looks again, and has nothing new to say.
+    await onCallTick();
+    expect(await notices()).toEqual(told);
   });
 
   it("says nothing about a person on no schedule, or on one that pages nobody", async () => {
@@ -414,3 +465,138 @@ describe("a member on call", () => {
     expect((await ask()).status).toBe(403);
   });
 });
+
+it.each([["change", () => change("project_editor", [first])], ["removal", () => remove()]])(
+  "refuses a %s by an admin who is demoted while it runs", async (_name, act) => {
+    const [admin] = await mockDatabase.insert(schema.user).values({ name: "Admin", email: "admin@example.com" }).returning();
+    await mockDatabase.insert(schema.member).values({ userId: admin.id, organizationId, role: "org_admin", createdAt: new Date() });
+    jest.mocked(requireUserAuthContext).mockResolvedValue({ userId: admin.id, organizationId, projectId: null, isCliAuth: false });
+    let running: Promise<number> | undefined;
+    await mockDatabase.transaction(async (tx) => {
+      await tx.update(schema.member).set({ role: "project_viewer" }).where(eq(schema.member.userId, admin.id));
+      running = act();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    expect(await running).toBe(403);
+    expect(await mockDatabase.select({ role: schema.member.role }).from(schema.member).where(eq(schema.member.userId, memberId))).toEqual([{ role: "project_admin" }]);
+  });
+
+describe("keys of a removed member", () => {
+  const mint = async (organization: string, projectId: string, name: string, parentKeyId?: string) => {
+    const issued = await issueCliApiKeyAtomically({ userId: memberId, organizationId: organization, projectId, name, parentKeyId });
+    if (!issued.ok) throw new Error(issued.reason);
+    return issued.key;
+  };
+  /** The real check every API route runs on a CLI token. */
+  const signIn = (token: string) => {
+    mockBearer = token;
+    return jest.requireActual<typeof import("@/lib/auth-context")>("@/lib/auth-context").requireAuthContext();
+  };
+  const keyNames = async () => (await mockDatabase.select({ name: schema.apikey.name }).from(schema.apikey)).map((key) => key.name).sort();
+  const rejoin = async () => {
+    await mockDatabase.insert(schema.member).values({ userId: memberId, organizationId, role: "project_admin", createdAt: new Date() });
+    await mockDatabase.insert(schema.projectMembers).values({ userId: memberId, projectId: first, role: "project_admin" });
+  };
+
+  it("refuses a CLI token from before the removal after the person joins again", async () => {
+    const { plaintext } = await mint(organizationId, first, "laptop");
+    await expect(signIn(plaintext)).resolves.toMatchObject({ userId: memberId, organizationId });
+
+    expect(await remove()).toBe(200);
+    await rejoin();
+
+    await expect(signIn(plaintext)).rejects.toThrow("Invalid or expired CLI token");
+    // The name is free again, and a new token works.
+    await expect(signIn((await mint(organizationId, first, "laptop")).plaintext)).resolves.toMatchObject({ userId: memberId });
+  });
+
+  it("keeps tokens of other organizations, other people's tokens and recorder keys", async () => {
+    const [elsewhere] = await mockDatabase.insert(schema.organization).values({ name: "Other", createdAt: new Date() }).returning();
+    const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: elsewhere.id, name: "Elsewhere" }).returning();
+    const [{ userId: owner }] = await mockDatabase.select().from(schema.member).where(eq(schema.member.role, "org_owner"));
+    await mint(organizationId, first, "first project");
+    await mint(organizationId, deleted, "deleted project");
+    await mockDatabase.insert(schema.member).values({ userId: memberId, organizationId: elsewhere.id, role: "project_viewer", createdAt: new Date() });
+    await mint(elsewhere.id, project.id, "elsewhere");
+    const dates = { createdAt: new Date(), updatedAt: new Date() };
+    await mockDatabase.insert(schema.apikey).values([
+      { name: "owner", key: "owner", referenceId: owner, projectId: first, ...dates },
+      // A recorder key has no project: it reaches every organization the person is in.
+      { name: "recorder", key: "recorder", prefix: "ext", referenceId: memberId, metadata: { organizationId }, ...dates },
+    ]);
+
+    expect(await remove()).toBe(200);
+
+    expect(await keyNames()).toEqual(["elsewhere", "owner", "recorder"]);
+  });
+
+  it.each(["token", "trigger key"])("ends a %s that one of their tokens is creating during the removal", async (kind) => {
+    const parent = await mint(organizationId, first, "parent");
+    const [job] = await mockDatabase.insert(schema.jobs).values({ organizationId, projectId: first, name: "Job" }).returning();
+    let removal: Promise<number> | undefined;
+    await mockDatabase.transaction(async (tx) => {
+      if (kind === "token") {
+        await issueCliApiKey(tx, { userId: memberId, organizationId, projectId: first, name: "child", parentKeyId: parent.id });
+      } else {
+        await lockParentKeyShared(tx, parent.id);
+        await tx.insert(schema.apikey).values({ name: "child", key: "child", referenceId: memberId, jobId: job.id, metadata: { parentKeyId: parent.id }, createdAt: new Date(), updatedAt: new Date() });
+      }
+      removal = remove();
+      await waitForLockWait();
+    });
+    expect(await removal).toBe(200);
+    expect(await mockDatabase.select({ name: schema.apikey.name }).from(schema.apikey).where(eq(schema.apikey.enabled, true))).toEqual([]);
+  });
+
+  it("ends a key created from the browser during the removal, and refuses one after it", async () => {
+    let removal: Promise<number> | undefined;
+    await mockDatabase.transaction(async (tx) => {
+      expect(await lockAccessForKeyIssuance(tx, memberId, organizationId, first)).toBe(true);
+      await issueCliApiKey(tx, { userId: memberId, organizationId, projectId: first, name: "late" });
+      removal = remove();
+      await waitForLockWait();
+    });
+    expect(await removal).toBe(200);
+    expect(await keyNames()).toEqual([]);
+    await expect(issueCliApiKeyAtomically({ userId: memberId, organizationId, projectId: first, name: "later" })).resolves.toEqual({ ok: false, reason: "access_ended" });
+  });
+
+  it("ends connected AI apps of this organization, so a new invitation does not reconnect them", async () => {
+    const [elsewhere] = await mockDatabase.insert(schema.organization).values({ name: "Other", createdAt: new Date() }).returning();
+    const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: elsewhere.id, name: "Elsewhere" }).returning();
+    await mockDatabase.insert(schema.projectMembers).values({ userId: memberId, projectId: project.id, role: "project_viewer" });
+    const [{ userId: owner }] = await mockDatabase.select().from(schema.member).where(eq(schema.member.role, "org_owner"));
+    const dates = { createdAt: new Date(), updatedAt: new Date() };
+    await mockDatabase.insert(schema.oauthClient).values({ clientId: "app", name: "App", redirectUris: ["https://app.example/callback"], ...dates } as never);
+    for (const [userId, projectId] of [[memberId, first], [memberId, deleted], [memberId, project.id], [owner, first]]) {
+      await mockDatabase.insert(schema.oauthConsent).values({ userId, clientId: "app", referenceId: projectId, scopes: ["mcp:read"], ...dates } as never);
+      await mockDatabase.insert(schema.oauthRefreshToken).values({ token: `${userId}${projectId}`, userId, clientId: "app", referenceId: projectId, scopes: ["mcp:read"], expiresAt: new Date(Date.now() + 86_400_000), createdAt: new Date() } as never);
+    }
+
+    expect(await remove()).toBe(200);
+    await rejoin();
+
+    const kept = [`${memberId} ${project.id}`, `${owner} ${first}`].sort();
+    for (const table of [schema.oauthConsent, schema.oauthRefreshToken]) {
+      const rows = await mockDatabase.select({ userId: table.userId, referenceId: table.referenceId }).from(table);
+      expect(rows.map((row) => `${row.userId} ${row.referenceId}`).sort()).toEqual(kept);
+    }
+  });
+
+  it("ends a command line sign-in that was approved but has not fetched its token", async () => {
+    const grant = { deviceCodeHash: "a", userCodeHash: "a", clientId: "cli", status: "approved" as const, expiresAt: new Date(Date.now() + 600_000), approvedUserId: memberId, approvedProjectId: first };
+    await mockDatabase.insert(schema.deviceAuthorizations).values([grant, { ...grant, deviceCodeHash: "b", userCodeHash: "b", status: "consumed" as const }]);
+    expect(await remove()).toBe(200);
+    expect(await mockDatabase.select({ status: schema.deviceAuthorizations.status }).from(schema.deviceAuthorizations)).toEqual([{ status: "consumed" }]);
+  });
+});
+
+/** Until another connection of this database waits for a lock. */
+async function waitForLockWait() {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const [{ waiting }] = await client<{ waiting: number }[]>`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    if (waiting > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error("Nothing waited for a lock");
+}

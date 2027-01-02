@@ -14,10 +14,10 @@ const RANGE_OPTIONS = { dateStyle: "medium", timeStyle: "short" } as const;
 /** "Nov 21, 2026, 1:00 – 2:30 AM": start to end in `timeZone`, the date written once when both fall on the same day. */
 export function formatWindowRange(start: Date, end: Date, timeZone: string): string {
   try {
-    return new Intl.DateTimeFormat(undefined, { ...RANGE_OPTIONS, timeZone }).formatRange(start, end);
+    return new Intl.DateTimeFormat("en-US", { ...RANGE_OPTIONS, timeZone }).formatRange(start, end);
   } catch {
     // An unknown zone name (stored before validation) falls back to the viewer's zone.
-    return new Intl.DateTimeFormat(undefined, RANGE_OPTIONS).formatRange(start, end);
+    return new Intl.DateTimeFormat("en-US", RANGE_OPTIONS).formatRange(start, end);
   }
 }
 

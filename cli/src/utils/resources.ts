@@ -1,8 +1,8 @@
 import { getApiClient } from '../api/client.js'
-import { discoverFiles, readFileContent } from './discovery.js'
+import { discoverFiles, hasUnsupportedGlob, readFileContent } from './discovery.js'
 import { logger } from './logger.js'
 import { ApiRequestError, CLIError, ExitCode } from './errors.js'
-import { extractUuidFromFilename, headerKind, readScriptMetadata, stripTitleMetadata } from './slug.js'
+import { extractUuidFromFilename, headerKind, readScriptMetadata, singleLine, stripTitleMetadata } from './slug.js'
 import { decodeStoredTestScript, sanitizeTestScript } from './script.js'
 import type { LocalResource, RemoteResource } from './reconcile.js'
 import { testPatterns, type SupercheckConfig } from '../config/schema.js'
@@ -141,9 +141,16 @@ export function buildLocalResources(config: SupercheckConfig, cwd: string): Loca
     })
   }
 
-  const files = discoverFiles(cwd, testPatterns(config))
+  const patterns = testPatterns(config)
+  const files = discoverFiles(cwd, patterns)
+  for (const [type, pattern] of Object.entries(patterns)) {
+    if (hasUnsupportedGlob(pattern) && !files.some((file) => file.type === type)) {
+      logger.warn(`tests.${type}.testMatch "${pattern}" matches no files. It must be a path relative to the project, and only *, **, ? and {a,b} are special.`)
+    }
+  }
   for (const file of files) {
     const script = readFileContent(file.absolutePath)
+    if (script === '') logger.warn(`Skipped empty test file: ${file.relativePath}`)
     if (script) {
       // Parse UUID from filename — supports both formats:
       //   slug.uuid.pw.ts (new)  and  uuid.pw.ts (legacy)
@@ -348,6 +355,9 @@ function normalizeRemoteRaw(type: string, raw: Record<string, unknown>): Record<
     if (normalized.type === 'performance') normalized.testType = 'k6'
     else if (normalized.type === 'agent' || normalized.type === 'api' || normalized.type === 'database' || normalized.type === 'custom') normalized.testType = normalized.type
     else normalized.testType = 'playwright'
+
+    // A title saved through the API can have line breaks, which the `@title` line cannot hold.
+    if (typeof normalized.title === 'string') normalized.title = singleLine(normalized.title)
 
     // Remove original 'type' field to avoid field mismatch in diff
     delete normalized.type

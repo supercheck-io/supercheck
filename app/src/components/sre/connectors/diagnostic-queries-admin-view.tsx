@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { DIAGNOSTIC_QUERY_LIMITS } from "@/lib/sre/connectors/diagnostic-query-limits";
+import { DIAGNOSTIC_RECIPE_LIMITS } from "@/lib/sre/connectors/diagnostic-query-limits";
 import { Loader2, Plus, SquareLibrary } from "lucide-react";
 import { toast } from "sonner";
 
@@ -84,7 +84,7 @@ function parseJsonObject(value: string, label: string) {
 
 /** The first field-level message names the problem; the action's own error is only a summary. */
 const FIELD_LABELS: Record<string, string> = {
-  connectorId: "Connector",
+  connectorId: "Integration",
   name: "Title",
   queryType: "Query type",
   template: "Template",
@@ -127,9 +127,9 @@ export function DiagnosticQueriesAdminView({
     template: "",
     parameterSchema: "{}",
     allowlist: '{\n  "metrics": []\n}',
-    maxRows: String(DIAGNOSTIC_QUERY_LIMITS.maxRows),
-    maxBytes: String(DIAGNOSTIC_QUERY_LIMITS.maxBytes),
-    maxSeconds: "10",
+    maxRows: String(DIAGNOSTIC_RECIPE_LIMITS.maxRows),
+    maxBytes: String(DIAGNOSTIC_RECIPE_LIMITS.maxBytes),
+    maxSeconds: String(DIAGNOSTIC_RECIPE_LIMITS.maxSeconds),
   });
 
   const selectedConnector = availableConnectors.find(
@@ -152,7 +152,7 @@ export function DiagnosticQueriesAdminView({
   const createQuery = () => {
     // The button stays enabled so a missing field says which one; a disabled button gave no feedback at all.
     if (!selectedConnector) {
-      toast.error("Choose a connector for the query");
+      toast.error("Choose an integration for the query");
       return;
     }
     if (!form.name.trim()) {
@@ -276,8 +276,8 @@ export function DiagnosticQueriesAdminView({
       {availableConnectors.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           <p>
-            Add or enable an evidence connector to create saved queries. They
-            are scoped to one connector and stay read-only.
+            Add or enable an evidence integration to create saved queries. They
+            are scoped to one integration and stay read-only.
           </p>
           <SreSetupGuideDialog status={setupStatus} />
         </div>
@@ -338,15 +338,15 @@ export function DiagnosticQueriesAdminView({
           <div className="grid gap-4 px-6 py-5">
             <div className="grid gap-4 lg:grid-cols-12">
               <div className="grid gap-2 lg:col-span-6">
-                <Label>Connector</Label>
+                <Label>Integration</Label>
                 <Select
                   value={form.connectorId}
                   onValueChange={(value) =>
                     setForm((current) => ({ ...current, connectorId: value }))
                   }
                 >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Choose connector" />
+                  <SelectTrigger aria-label="Integration">
+                    <SelectValue placeholder="Choose integration" />
                   </SelectTrigger>
                   <SelectContent>
                     {availableConnectors.map((connector) => (
@@ -359,7 +359,7 @@ export function DiagnosticQueriesAdminView({
               </div>
               <div className="grid gap-2 lg:col-span-6">
                 <Label>Title</Label>
-                <Input
+                <Input aria-label="Title"
                   value={form.name}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -376,7 +376,7 @@ export function DiagnosticQueriesAdminView({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-medium">Query templates</p>
                   <p className="text-xs text-muted-foreground">
-                    Optional starting points for this connector.
+                    Optional starting points for this integration.
                   </p>
                 </div>
                 <div className="mt-3 grid gap-2 md:grid-cols-3">
@@ -410,7 +410,7 @@ export function DiagnosticQueriesAdminView({
                     setForm((current) => ({ ...current, queryType: value }))
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Type">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -424,10 +424,10 @@ export function DiagnosticQueriesAdminView({
               </div>
               <div className="grid gap-2">
                 <Label>Rows</Label>
-                <Input
+                <Input aria-label="Rows"
                   type="number"
                   min={1}
-                  max={DIAGNOSTIC_QUERY_LIMITS.maxRows}
+                  max={DIAGNOSTIC_RECIPE_LIMITS.maxRows}
                   value={form.maxRows}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -439,10 +439,10 @@ export function DiagnosticQueriesAdminView({
               </div>
               <div className="grid gap-2">
                 <Label>Bytes</Label>
-                <Input
+                <Input aria-label="Bytes"
                   type="number"
                   min={1024}
-                  max={DIAGNOSTIC_QUERY_LIMITS.maxBytes}
+                  max={DIAGNOSTIC_RECIPE_LIMITS.maxBytes}
                   value={form.maxBytes}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -454,10 +454,10 @@ export function DiagnosticQueriesAdminView({
               </div>
               <div className="grid gap-2">
                 <Label>Seconds</Label>
-                <Input
+                <Input aria-label="Seconds"
                   type="number"
                   min={1}
-                  max={DIAGNOSTIC_QUERY_LIMITS.maxSeconds}
+                  max={DIAGNOSTIC_RECIPE_LIMITS.maxSeconds}
                   value={form.maxSeconds}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -470,7 +470,7 @@ export function DiagnosticQueriesAdminView({
             </div>
             <div className="grid gap-2">
               <Label>Template</Label>
-              <Textarea
+              <Textarea aria-label="Template"
                 value={form.template}
                 onChange={(event) =>
                   setForm((current) => ({
@@ -485,7 +485,7 @@ export function DiagnosticQueriesAdminView({
             <div className="grid gap-3 md:grid-cols-2">
               <div className="grid gap-2">
                 <Label>Parameter schema JSON</Label>
-                <Textarea
+                <Textarea aria-label="Parameter schema JSON"
                   value={form.parameterSchema}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -499,7 +499,7 @@ export function DiagnosticQueriesAdminView({
               </div>
               <div className="grid gap-2">
                 <Label>Allowlist JSON</Label>
-                <Textarea
+                <Textarea aria-label="Allowlist JSON"
                   value={form.allowlist}
                   onChange={(event) =>
                     setForm((current) => ({

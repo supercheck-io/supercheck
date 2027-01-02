@@ -122,7 +122,10 @@ export function monitorResultDetailsForRead<T extends object | null | undefined>
   if (!details || !headers || typeof headers !== "object" || Array.isArray(headers)) return details;
   const redacted: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(headers)) {
-    redacted[name] = SENSITIVE_RESPONSE_HEADER.test(name) ? "[REDACTED]" : value;
+    redacted[name] = SENSITIVE_RESPONSE_HEADER.test(name)
+      ? "[REDACTED]"
+      : // Results stored before the worker did this: a login redirect carries its code in the query or fragment.
+        /^(?:location|refresh)$/i.test(name) ? String(value).replace(/\/\/[^/?#\s]*@/, "//").replace(/([?#])[^]*$/, "$1[REDACTED]") : value;
   }
   return { ...details, responseHeaders: redacted };
 }

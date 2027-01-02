@@ -24,6 +24,8 @@ export function formatCopilotError(error: unknown) {
     // Fall back to the raw runtime message below.
   }
 
+  // The AI SDK repeats the unreadable answer in its message, for example a proxy's error page.
+  if (/^(JSON parsing failed|Type validation failed)/.test(trimmed)) return "Copilot sent an answer that could not be read. Try again.";
   return trimmed || "Copilot chat failed";
 }
 
@@ -44,8 +46,9 @@ export function getQuickRepliesForAssistantText(
   const numericValues =
     numericContent.match(/(?:^|[^\p{L}\p{N}_])[-+]?\d+(?:\.\d+)?%?/gu) ?? [];
   // Only Copilot's own lookups failing (Markdown emphasis removed first): an answer that reports failed runs or down monitors is not a failed check.
+  // The user's own product can have an integration that failed, so that word needs a lookup after it.
   const reportsFailedCheck =
-    /could not complete the read-only check|\bthe (?:read-only )?check could not run\b|\b(?:connector|tool|copilot|query|search|lookup|evidence|loki|grafana|datadog|prometheus)\s+(?:(?:search|query|lookup|request|call|check|tool)\s+)?(?:has\s+|was\s+|is\s+)?(?:errored|failed|timed out|unavailable|blocked|not available|could not run)\b|(?:error|failure)\s+(?:occurred|while|during)/i.test(
+    /could not complete the read-only check|\bthe (?:read-only )?check could not run\b|\b(?:connector|integration(?=\s+(?:search|query|lookup|request|call|check)\b)|tool|copilot|query|search|lookup|evidence|loki|grafana|datadog|prometheus)\s+(?:(?:search|query|lookup|request|call|check|tool)\s+)?(?:has\s+|was\s+|is\s+)?(?:errored|failed|timed out|unavailable|blocked|not available|could not run)\b|(?:error|failure)\s+(?:occurred|while|during)/i.test(
       content.replace(/[*_`~]/g, ""),
     );
 
@@ -58,10 +61,10 @@ export function getQuickRepliesForAssistantText(
           "Retry the read-only check. If it still fails, summarize the likely dependency or permission blocker.",
       },
       {
-        label: "Try without connectors",
+        label: "Try without integrations",
         intent: "check",
         prompt:
-          "Continue without live connectors using conversation text and any available saved evidence.",
+          "Continue without live integrations using conversation text and any available saved evidence.",
         disableLiveConnectors: true,
       },
     );

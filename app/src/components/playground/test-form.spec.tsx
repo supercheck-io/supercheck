@@ -21,7 +21,7 @@ jest.mock("@/hooks/use-dashboard", () => ({ DASHBOARD_QUERY_KEY: ["dashboard"] }
 const mockNoTags: never[] = [];
 jest.mock("@/hooks/use-tags", () => ({
   useTags: () => ({ tags: mockNoTags, isLoading: false }),
-  useTestTags: () => ({ testTags: mockNoTags, isLoading: false }),
+  useTestTags: () => ({ testTags: mockNoTags, isSuccess: true, isFetchedAfterMount: true }),
   useTagMutations: () => ({ createTag: { mutateAsync: jest.fn() }, deleteTag: { mutateAsync: jest.fn() } }),
   useSaveTestTags: () => ({ mutateAsync: saveTagsMutateAsync }),
 }));
@@ -35,24 +35,27 @@ jest.mock("@/components/ui/tag-selector", () => ({
 
 const testCase = { title: "T", description: "D", priority: "medium" as const, type: "browser" as const, script: "x" };
 
+const form = (props: Partial<React.ComponentProps<typeof TestForm>> = {}) => (
+  <TestForm
+    testCase={testCase}
+    setTestCase={jest.fn()}
+    errors={{}}
+    validateForm={() => true}
+    editorContent="script"
+    isRunning={false}
+    setInitialEditorContent={jest.fn()}
+    initialFormValues={testCase}
+    initialEditorContent="script"
+    testId="t1"
+    isCurrentScriptValidated
+    isCurrentScriptReadyToSave
+    testExecutionStatus="passed"
+    {...props}
+  />
+);
+
 function renderForm() {
-  const utils = render(
-    <TestForm
-      testCase={testCase}
-      setTestCase={jest.fn()}
-      errors={{}}
-      validateForm={() => true}
-      editorContent="script"
-      isRunning={false}
-      setInitialEditorContent={jest.fn()}
-      initialFormValues={testCase}
-      initialEditorContent="script"
-      testId="t1"
-      isCurrentScriptValidated
-      isCurrentScriptReadyToSave
-      testExecutionStatus="passed"
-    />
-  );
+  const utils = render(form());
   fireEvent.click(screen.getByText("pick tag"));
   return utils;
 }
@@ -68,6 +71,13 @@ it("invalidates the single-test cache after saving", async () => {
   fireEvent.submit(container.querySelector("form")!);
   await waitFor(() => expect(push).toHaveBeenCalledWith("/tests/"));
   expect(invalidateQueries).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["test", "t1"] }));
+});
+
+it("opens the list with the new test named after the first save", async () => {
+  saveTest.mockResolvedValue({ success: true, id: "new1" });
+  const { container } = render(form({ testId: null }));
+  fireEvent.submit(container.querySelector("form")!);
+  await waitFor(() => expect(push).toHaveBeenCalledWith("/tests?saved=new1"));
 });
 
 it("does not report success or leave the form when saving tags fails", async () => {
@@ -131,4 +141,25 @@ describe("compactStamp", () => {
     expect(compactStamp(new Date(2025, 0, 3, 9, 0), now)).toBe("Jan 3, 2025, 9:00 AM");
     expect(compactStamp("not a date", now)).toBe("Invalid date");
   });
+});
+
+it.each([
+  ["title", { title: "New" }],
+  ["description", { description: "New" }],
+  ["priority", { priority: "high" as const }],
+])("reports an unsaved %s, so leaving can ask first", (_field, change) => {
+  const onDetailsChanged = jest.fn();
+  const view = render(form({ onDetailsChanged }));
+  expect(onDetailsChanged).toHaveBeenLastCalledWith(false);
+  view.rerender(form({ onDetailsChanged, testCase: { ...testCase, ...change } }));
+  expect(onDetailsChanged).toHaveBeenLastCalledWith(true);
+});
+
+it("reports unsaved tags, but not a k6 location, which is never saved", () => {
+  const onDetailsChanged = jest.fn();
+  const k6 = { ...testCase, type: "performance" as const, location: "global" };
+  render(form({ onDetailsChanged, testCase: { ...k6, location: "eu" }, initialFormValues: k6, performanceLocation: "eu" }));
+  expect(onDetailsChanged).toHaveBeenLastCalledWith(false);
+  fireEvent.click(screen.getByText("pick tag"));
+  expect(onDetailsChanged).toHaveBeenLastCalledWith(true);
 });

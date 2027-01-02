@@ -240,6 +240,14 @@ describe("organization deletion", () => {
     expect(Date.now() - new Date(row.state.anchorAt).getTime()).toBeLessThan(60_000);
   });
 
+  it("cancel is refused for an owner who has left meanwhile, so no active organization is left without members", async () => {
+    const seeded = await seedOrg();
+    await requestOrganizationDeletion({ organizationId: seeded.orgId, actorUserId: seeded.ownerId, guard: { ownerUserId: seeded.ownerId } });
+    await client`DELETE FROM member WHERE organization_id = ${seeded.orgId}`;
+    await expect(cancelOrganizationDeletion({ organizationId: seeded.orgId, actorUserId: seeded.ownerId })).rejects.toMatchObject({ status: 403 });
+    expect((await orgRow(seeded.orgId)).deletion_requested_at).not.toBeNull();
+  });
+
   it("cancel is refused once the window is over or the purge has started", async () => {
     const seeded = await seedOrg();
     await requestOrganizationDeletion({ organizationId: seeded.orgId, actorUserId: seeded.ownerId, guard: { ownerUserId: seeded.ownerId } });
@@ -526,6 +534,60 @@ describe("project deletion", () => {
     expect(await count("alert_history", "project_id", projectId)).toBe(0); // the project's alert history goes with it
     expect(await count("alert_history", "project_id", seeded.projectId)).toBe(1); // a sibling project keeps its own
     expect(await client`SELECT 1 FROM organization WHERE id = ${seeded.orgId}`).toHaveLength(1);
+  });
+
+  it("clears a long incident and agent history in batches, resumes after a failure between them, and leaves a sibling project alone", async () => {
+    const seeded = await seedOrg({ projects: 2 });
+    const [keep, gone] = seeded.projectIds;
+    const org = seeded.orgId;
+    for (const project of [keep, gone]) {
+      const [agent] = await client`INSERT INTO private_agents (id, organization_id, project_id, name) VALUES (uuidv7(), ${org}, ${project}, 'agent') RETURNING id`;
+      const n = project === gone ? 1200 : 3;
+      const offset = project === gone ? 100 : 0;
+      await client`INSERT INTO sre_incidents (id, organization_id, project_id, incident_number, title, severity, status) SELECT uuidv7(), ${org}, ${project}, ${offset}::int + g, 'i', 'sev3', 'resolved' FROM generate_series(1, ${n}) g`;
+      await client`INSERT INTO sre_investigation_runs (id, organization_id, project_id, incident_id, agent_type, status, model_id) SELECT uuidv7(), organization_id, project_id, id, 'triage', 'completed', 'm' FROM sre_incidents WHERE project_id = ${project}`;
+      await client`UPDATE sre_incidents i SET triage_investigation_run_id = r.id FROM sre_investigation_runs r WHERE r.incident_id = i.id AND i.project_id = ${project}`;
+      await client`INSERT INTO sre_evidence_items (id, organization_id, project_id, incident_id, investigation_run_id, source_type, source_uri, title, evidence_type) SELECT uuidv7(), organization_id, project_id, incident_id, id, 'native', 'x', 't', 'log' FROM sre_investigation_runs WHERE project_id = ${project}`;
+      await client`INSERT INTO sre_incident_timeline_events (id, incident_id, event_type, event_data, actor_type, evidence_item_id) SELECT uuidv7(), incident_id, 'note', '{}', 'system', id FROM sre_evidence_items WHERE project_id = ${project}`;
+      await client`INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, steps, repeat_count, status) SELECT uuidv7(), organization_id, project_id, id, now(), '[]', 0, 'resolved' FROM sre_incidents WHERE project_id = ${project}`;
+      await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, run_id, user_id, method, status) SELECT uuidv7(), organization_id, project_id, 'page', id, ${seeded.ownerId}, 'email', 'sent' FROM on_call_runs WHERE project_id = ${project}`;
+      await client`INSERT INTO private_agent_jobs (id, organization_id, project_id, private_agent_id, job_class, status, authorized_by, policy_decision_hash, job_spec_hash, idempotency_key, job_spec) SELECT uuidv7(), ${org}, ${project}, ${agent.id}, 'sre_connector_query', 'completed', 'x', 'h', 'h', ${project} || g, '{}' FROM generate_series(1, ${n}) g`;
+      await client`INSERT INTO private_agent_heartbeats (id, organization_id, project_id, private_agent_id, status, agent_version, protocol_version) SELECT uuidv7(), ${org}, ${project}, ${agent.id}, 'online', '1', '1' FROM generate_series(1, ${n}) g`;
+      await client`INSERT INTO mobile_alerts (id, user_id, project_id, kind, event, target_id, title, body, dedupe_key) SELECT uuidv7(), ${seeded.ownerId}, ${project}, 'incident', 'created', id, 't', 'b', id::text FROM sre_incidents WHERE project_id = ${project}`;
+    }
+    const tables = ["on_call_deliveries", "sre_evidence_items", "sre_investigation_runs", "sre_incidents", "private_agent_jobs", "private_agent_heartbeats", "mobile_alerts"];
+    const left = async (project: string) => Object.fromEntries(await Promise.all(tables.map(async (table) => [table, await count(table, "project_id", project)])));
+    const sibling = () => client`SELECT i.incident_number, i.triage_investigation_run_id IS NOT NULL AS triaged, e.incident_id IS NOT NULL AS evidence, t.evidence_item_id IS NOT NULL AS timeline
+      FROM sre_incidents i JOIN sre_evidence_items e ON e.incident_id = i.id JOIN sre_incident_timeline_events t ON t.incident_id = i.id WHERE i.project_id = ${keep} ORDER BY 1`;
+    const siblingBefore = { rows: await left(keep), links: await sibling() };
+    await softDeleteProject({ projectId: gone, actorUserId: seeded.ownerId });
+    await client`UPDATE projects SET purge_after = now() - interval '1 second' WHERE id = ${gone}`;
+
+    // The database refuses the second batch of incidents.
+    await client.unsafe(`CREATE FUNCTION refuse_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF (SELECT count(*) FROM sre_incidents WHERE project_id = OLD.project_id) <= 700 THEN RAISE EXCEPTION 'refused'; END IF; RETURN OLD; END $$;
+      CREATE TRIGGER refuse_delete BEFORE DELETE ON sre_incidents FOR EACH ROW EXECUTE FUNCTION refuse_delete()`);
+    try {
+      for (let i = 0; i < 60; i++) {
+        const row = await deletionRow("project", gone);
+        if (row.last_error) break;
+        await client`UPDATE deletion_jobs SET next_attempt_at = now() WHERE id = ${row.id}`;
+        await runDeletion(row.id);
+      }
+    } finally {
+      await client.unsafe("DROP TRIGGER refuse_delete ON sre_incidents; DROP FUNCTION refuse_delete()");
+    }
+    expect((await deletionRow("project", gone)).last_error).toBeTruthy();
+    const halfway = await left(gone);
+    expect(halfway).toMatchObject({ sre_evidence_items: 0, sre_investigation_runs: 0, sre_incidents: 700, private_agent_jobs: 1200 });
+
+    expect((await drive("project", gone)).state).toBe("completed");
+    expect(await client`SELECT 1 FROM projects WHERE id = ${gone}`).toHaveLength(0);
+    expect(await left(gone)).toEqual(Object.fromEntries(tables.map((table) => [table, 0])));
+    expect({ rows: await left(keep), links: await sibling() }).toEqual(siblingBefore);
+    // Counted in batches, so the last delete had nothing of these left to cascade to.
+    expect(mockAudit.mock.calls.map(([event]) => event).find((event) => event.action === "project_purged").metadata.counts)
+      .toMatchObject(Object.fromEntries(tables.map((table) => [table, 1200])));
   });
 
   it("restore is refused once the organization is pending deletion", async () => {

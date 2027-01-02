@@ -5,7 +5,13 @@ import { JobCreationWizard } from "./job-creation-wizard";
 import { JobCreationWizardK6 } from "./job-creation-wizard-k6";
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
-jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1" }));
+jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1", useProjectContext: () => ({ currentProject: { userRole: "project_editor" } }) }));
+jest.mock("@/hooks/use-alerts", () => ({ useNotificationProviders: () => ({ providers: [{ id: "c1", name: "Team mail", isEnabled: true }], isLoading: false, error: null, invalidate: jest.fn() }) }));
+jest.mock("@/hooks/use-rbac-permissions", () => ({ useJobPermissions: () => ({ canCreateJob: true }) }));
+jest.mock("@/hooks/use-on-call", () => ({ useWhoIsPaged: () => ({}) }));
+jest.mock("@/hooks/use-tests", () => ({ useTest: () => ({ isLoading: false, error: null }) }));
+jest.mock("@/hooks/use-tags", () => ({ useTestTags: () => ({ testTags: [], isLoading: false }) }));
+jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: null }) }));
 const mockRouter = { push: jest.fn(), replace: jest.fn() };
 const mockParams = new URLSearchParams();
 jest.mock("next/navigation", () => ({ useRouter: () => mockRouter, useSearchParams: () => mockParams }));
@@ -45,17 +51,24 @@ describe.each([
     render(<Wizard />);
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Nightly" } });
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Runs every night" } });
-    fireEvent.click(screen.getByRole("button", { name: "Next: Alert Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next: alert settings" }));
     fireEvent.click(await screen.findByRole("button", { name: "Back" }));
 
     expect(screen.getByLabelText("Title")).toHaveValue("Nightly");
     expect(screen.getByLabelText("Description")).toHaveValue("Runs every night");
     expect(screen.getByTestId("tests")).toHaveTextContent("Checkout");
 
-    fireEvent.click(screen.getByRole("button", { name: "Next: Alert Settings" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Create Job" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next: alert settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create job" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ name: "Nightly", alertConfig, tests: [{ id: "t1" }] });
+  });
+
+  it("moves on without a description, which the edit form and API do not require either", async () => {
+    render(<Wizard />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Nightly" } });
+    fireEvent.click(screen.getByRole("button", { name: "Next: alert settings" }));
+    expect(await screen.findByRole("button", { name: "Back" })).toBeInTheDocument();
   });
 
   it("hydrates without a mismatch when the browser has a saved draft", async () => {

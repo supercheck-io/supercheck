@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { DASHBOARD_QUERY_KEY } from "@/hooks/use-dashboard";
 import { MONITORS_QUERY_KEY, MONITOR_QUERY_KEY } from "@/hooks/use-monitors";
+import { MONITOR_WHEN_IT_FAILS_KEY } from "@/hooks/use-monitor-when-it-fails";
 import { MONITOR_HISTORY_KEY, MONITOR_PERMISSIONS_KEY, MONITOR_RESULTS_KEY, MONITOR_STATS_KEY } from "@/hooks/use-monitor-details";
 import { hasPermission } from "@/lib/rbac/client-permissions";
 import type { Role } from "@/lib/rbac/permissions-client";
@@ -8,12 +9,6 @@ import type { Role } from "@/lib/rbac/permissions-client";
 /** Pause/resume goes through the monitor update endpoint, so it needs the same permission as editing. */
 export function canToggleMonitors(role: Role | null | undefined): boolean {
   return role ? hasPermission(role, "monitor", "update") : false;
-}
-
-/** Status a paused monitor returns to: its last known result, or pending until the next check. */
-export function getResumeStatus(lastResultIsUp?: boolean | null): "up" | "down" | "pending" {
-  if (lastResultIsUp === undefined || lastResultIsUp === null) return "pending";
-  return lastResultIsUp ? "up" : "down";
 }
 
 /** Refresh every cache a monitor write can change: list, single monitor, stats, results, dashboard. */
@@ -26,12 +21,13 @@ export function invalidateMonitorCaches(queryClient: QueryClient, monitorId?: st
   void queryClient.invalidateQueries({ queryKey: [...MONITOR_STATS_KEY, monitorId], ...opts });
   void queryClient.invalidateQueries({ queryKey: [...MONITOR_RESULTS_KEY, monitorId], ...opts });
   void queryClient.invalidateQueries({ queryKey: [...MONITOR_HISTORY_KEY, monitorId], ...opts });
+  void queryClient.invalidateQueries({ queryKey: [...MONITOR_WHEN_IT_FAILS_KEY, monitorId], ...opts });
 }
 
 /** After a delete: refresh the list, but drop (not refetch) the monitor's own queries, which would 404. */
 export function invalidateDeletedMonitorCaches(queryClient: QueryClient, monitorId: string) {
   invalidateMonitorCaches(queryClient);
-  for (const key of [MONITOR_QUERY_KEY, MONITOR_STATS_KEY, MONITOR_RESULTS_KEY, MONITOR_HISTORY_KEY, MONITOR_PERMISSIONS_KEY]) {
+  for (const key of [MONITOR_QUERY_KEY, MONITOR_STATS_KEY, MONITOR_RESULTS_KEY, MONITOR_HISTORY_KEY, MONITOR_PERMISSIONS_KEY, MONITOR_WHEN_IT_FAILS_KEY]) {
     void queryClient.cancelQueries({ queryKey: [...key, monitorId] });
     queryClient.removeQueries({ queryKey: [...key, monitorId] });
   }

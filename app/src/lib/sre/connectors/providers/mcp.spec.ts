@@ -38,7 +38,7 @@ const entry = { name: "get_errors", description: "Read errors", inputSchema: sch
 describe("MCP allowlist enforcement", () => {
   it("rejects tools that are not allowlisted, even when discovered", () => {
     const result = resolveMcpToolCall(configWith([entry]), "delete_everything", {});
-    expect(result).toEqual({ ok: false, error: "Tool is not on the connector allowlist" });
+    expect(result).toEqual({ ok: false, error: "Tool is not on the integration allowlist" });
     expect(resolveMcpToolCall({ mcp: { discovered } }, "get_errors", { namespace: "a" }).ok).toBe(false);
     expect(resolveMcpToolCall({}, "get_errors", {}).ok).toBe(false);
   });

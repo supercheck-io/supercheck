@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronsUpDown, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { createManualSreIncident, type CreateManualSreIncidentResult, type SreIncidentListItem } from "@/actions/sre-incidents";
-import { getSreServices } from "@/actions/sre-services";
+import { InlineErrorState } from "@/components/shared/list-states";
+import { useSreServicePicker } from "@/hooks/use-sre-service-picker";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -20,11 +21,12 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useAllMonitors } from "@/hooks/use-all-monitors";
 import { getOpenIncidentsQueryKey } from "@/hooks/use-open-incidents";
-import { useProjectContext } from "@/hooks/use-project-context";
+import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import { useSreIncidentAssignees } from "@/hooks/use-sre";
 import { useStatusPageDetail, useStatusPages } from "@/hooks/use-status-pages";
 import { checkRolePermissionsClient } from "@/lib/rbac/permissions-client";
 import { getSreIncidentAnalyticsQueryKey, getSreIncidentsQueryKey } from "@/lib/sre/query-keys";
+import { createUuid } from "@/lib/uuid";
 
 const NONE = "none";
 type Impact = "none" | "minor" | "major" | "critical";
@@ -47,6 +49,7 @@ export function DeclareIncidentDialog({
   const router = useRouter();
   const queryClient = useQueryClient();
   const { projectId, currentProject } = useProjectContext();
+  const openedProjectId = useOpenedProjectId();
   const canPostPublicly = Boolean(currentProject?.userRole && checkRolePermissionsClient(currentProject.userRole, { status_page: ["update"] }));
 
   const [title, setTitle] = useState("");
@@ -63,14 +66,11 @@ export function DeclareIncidentDialog({
   const [message, setMessage] = useState("");
   const [notifySubscribers, setNotifySubscribers] = useState(false);
   const [monitorPickerOpen, setMonitorPickerOpen] = useState(false);
+  // Sending the same draft again keeps its id, so a lost answer never opens a second incident; a changed draft is a new report.
+  const sent = useRef<{ draft: string; id: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const services = useQuery({
-    queryKey: ["sre-services", "picker", projectId],
-    queryFn: () => getSreServices(),
-    enabled: open && Boolean(projectId),
-    staleTime: 60_000,
-  });
+  const services = useSreServicePicker(open);
   // Every monitor, not one page: the API caps a page at 100.
   const monitors = useAllMonitors(open);
   const assignees = useSreIncidentAssignees(open);
@@ -97,6 +97,7 @@ export function DeclareIncidentDialog({
   const monitorName = (id: string) => monitorItems.find((item) => item.id === id)?.name ?? "Monitor";
 
   const reset = () => {
+    sent.current = null;
     setTitle("");
     setTitleMissing(false);
     setSeverity("sev3");
@@ -129,7 +130,7 @@ export function DeclareIncidentDialog({
       return;
     }
     startTransition(async () => {
-      const result = await createManualSreIncident({
+      const input = {
         title: trimmed,
         severity,
         summary: summary.trim() || null,
@@ -140,7 +141,10 @@ export function DeclareIncidentDialog({
           postPublicly && statusPageId
             ? { statusPageId, componentIds, impact, message: message.trim() || undefined, notifySubscribers }
             : null,
-      }).catch((): CreateManualSreIncidentResult => ({ success: false, error: "Could not reach the server. Your draft is kept; try again." }));
+      };
+      const draft = JSON.stringify(input);
+      if (sent.current?.draft !== draft) sent.current = { draft, id: createUuid() };
+      const result = await createManualSreIncident({ ...input, requestId: sent.current.id }, openedProjectId).catch((): CreateManualSreIncidentResult => ({ success: false, error: "Could not reach the server. Your draft is kept; try again." }));
       if (!result.success) {
         toast.error(result.fieldErrors?.title?.[0] ?? result.error);
         return;
@@ -217,6 +221,7 @@ export function DeclareIncidentDialog({
                     .map((service) => <SelectItem key={service.id} value={service.id}>{service.name}</SelectItem>)}
                 </SelectContent>
               </Select>
+              {services.error && !services.data && <InlineErrorState message="Services could not be loaded." onRetry={() => void services.refetch()} />}
             </div>
           </div>
           <div className="space-y-2">
@@ -278,6 +283,7 @@ export function DeclareIncidentDialog({
               </div>
               {postPublicly && (
                 <>
+                  <p className="text-xs text-muted-foreground">Visitors see the incident title and the public message. Initial notes stay private.</p>
                   <div className="space-y-2">
                     <Label htmlFor="manual-incident-status-page">Status page</Label>
                     <Select value={statusPageId ?? undefined} onValueChange={(value) => { setStatusPageId(value); setComponentIds([]); }}>

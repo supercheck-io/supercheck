@@ -3,8 +3,6 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
 import type { FirstMonitor, FirstSteps } from "@/lib/first-run/types";
 import { cn } from "@/lib/utils";
@@ -60,32 +58,13 @@ function WatchedSite({ monitor }: { monitor: FirstMonitor }) {
   );
 }
 
-/** Opens the picture from the end of setup again. */
-function PictureLink() {
+function Picture() {
   return (
-    <section aria-labelledby="picture" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-5">
-      <div>
-        <h2 id="picture" className="text-sm font-semibold">
-          How Supercheck works
-        </h2>
-        <p className="text-sm text-muted-foreground">Check, incident, page, fix, status page.</p>
-      </div>
-      <Dialog>
-        <DialogTrigger asChild>
-          <Button size="sm" variant="outline">
-            See the picture
-          </Button>
-        </DialogTrigger>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>What happens when something breaks</DialogTitle>
-            <DialogDescription>From the first failed check to telling your users.</DialogDescription>
-          </DialogHeader>
-          <div className="py-4">
-            <HowItWorks />
-          </div>
-        </DialogContent>
-      </Dialog>
+    <section aria-labelledby="picture" className="space-y-4 rounded-xl border p-5">
+      <h2 id="picture" className="text-base font-semibold">
+        How Supercheck works
+      </h2>
+      <HowItWorks />
     </section>
   );
 }
@@ -112,7 +91,7 @@ export function FirstStepsPanel({ projectId, steps }: { projectId: string; steps
         <NextSteps key={projectId} projectId={projectId} steps={steps} />
         <div className="space-y-4">
           {steps.monitor && <WatchedSite monitor={steps.monitor} />}
-          <PictureLink />
+          <Picture />
         </div>
       </div>
       <ExploreMore />

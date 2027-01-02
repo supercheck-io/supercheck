@@ -206,7 +206,8 @@ export default function HomeScreen() {
       {posting ? (
         <PostStatusSheet
           page={posting}
-          updateOf={posting.incident}
+          query={home}
+          updateOf={data?.statusPages?.find((page) => page.id === posting.id)?.incident ?? null}
           incident={open.find((incident) => incident.id === topId) ?? open[0] ?? null}
           onClose={() => setPosting(null)}
         />

@@ -123,6 +123,15 @@ describe('a renamed test file', () => {
     rmSync(join(dir, old))
     expect(state.apply(local, tests, dir)[0].id).toBe(a)
   })
+  it('is not guessed when the new file is another type of test', () => {
+    const typed = (testType?: string) => [{ ...file('playwright/sign-in.pw.ts', 'Login'), definition: { title: 'Login', ...(testType ? { testType } : {}) } }]
+    const stored = (testType: string) => [{ ...remote(a, 'Login'), raw: { title: 'Login', testType } }]
+    const idOf = (local?: string, test = 'playwright') => managedState(client, context, owned()).apply(typed(local), stored(test))[0].id
+    expect(idOf('api')).toBeUndefined()
+    expect(idOf('k6')).toBeUndefined()
+    expect(idOf('playwright', 'api')).toBeUndefined()
+    expect([idOf('playwright'), idOf('api', 'api'), idOf(undefined, 'api')]).toEqual([a, a, a])
+  })
   it('is not guessed when the state file owns two such tests', () => {
     const path = owned()
     managedState(client, context, path).record('test', 'playwright/login-2.pw.ts', b)

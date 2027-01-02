@@ -95,6 +95,7 @@ beforeEach(async () => {
 
 const tick = (id: string, attemptsMade = 0) =>
   ({ id, attemptsMade, data: { jobId, projectId, organizationId } }) as Parameters<typeof processScheduledJob>[0];
+const statusOf = async () => (await mockDatabase.select({ status: schema.jobs.status }).from(schema.jobs).where(eq(schema.jobs.id, jobId)))[0].status;
 const runsOf = () => mockDatabase.select().from(schema.runs).where(eq(schema.runs.jobId, jobId));
 const finishAll = () => mockDatabase.update(schema.runs).set({ status: "passed" } as never).where(eq(schema.runs.jobId, jobId));
 
@@ -188,10 +189,13 @@ describe("a run that fails before it reaches a worker owes its job alert", () =>
     ["a k6 job cannot be enqueued", true, () => { prepared([perf])(); (addK6JobToQueue as jest.Mock).mockRejectedValueOnce(new Error("boom")); }],
   ])("when %s", async (_name, k6, arrange) => {
     if (k6) await useK6();
+    await mockDatabase.update(schema.jobs).set({ status: "passed" }).where(eq(schema.jobs.id, jobId));
     arrange();
     await processScheduledJob(tick("repeat:h:1"));
     const [run] = await runsOf();
     expect(run.status).toBe("failed");
+    // The jobs list shows the job's own status: a passed job must not stay green.
+    expect(await statusOf()).toBe("failed");
     // The run keeps its own metadata next to the alert, which is due at once.
     expect(run.metadata).toMatchObject({
       scheduleTickKey: "repeat:h:1:0",
@@ -202,8 +206,11 @@ describe("a run that fails before it reaches a worker owes its job alert", () =>
 
   it("owes nothing when the plan's allowance is used up, or when the user cancelled the run", async () => {
     const { ExecutionWorkloadError } = jest.requireActual("@/lib/execution/execution-policy");
+    await mockDatabase.insert(schema.runs).values({ jobId, projectId: (await mockDatabase.query.jobs.findFirst({ where: eq(schema.jobs.id, jobId) }))!.projectId, status: "passed", createdAt: new Date(Date.now() - 60_000), completedAt: new Date(Date.now() - 30_000), metadata: { scheduleTickKey: "earlier" } });
     (addJobToQueue as jest.Mock).mockRejectedValueOnce(new ExecutionWorkloadError("Trial browser execution quota exhausted", 402));
     await processScheduledJob(tick("repeat:h:4"));
+    // Nothing ran: the run is blocked and the job keeps its last result.
+    expect(await statusOf()).toBe("passed");
     (addJobToQueue as jest.Mock).mockImplementationOnce(async ({ runId }: { runId: string }) => {
       await mockDatabase.update(schema.runs).set({ errorDetails: "Cancellation requested by user" }).where(eq(schema.runs.id, runId));
       throw new Error("boom");
@@ -214,7 +221,8 @@ describe("a run that fails before it reaches a worker owes its job alert", () =>
     (addJobToQueue as jest.Mock).mockRejectedValueOnce(new ExecutionQueueError("capacity_unavailable", "x", Object.assign(new Error("x"), { cause: new ExecutionWorkloadError("used up", 402) })));
     await processScheduledJob(tick("repeat:h:6"));
     const runs = await runsOf();
-    expect(runs.map((r) => r.status)).toEqual(["failed", "failed", "failed"]);
+    expect(Object.fromEntries(runs.map((r) => [(r.metadata as { scheduleTickKey: string }).scheduleTickKey, r.status])))
+      .toEqual({ earlier: "passed", "repeat:h:4:0": "blocked", "repeat:h:5:0": "failed", "repeat:h:6:0": "blocked" });
     for (const run of runs) expect(run.metadata).not.toHaveProperty("pendingJobAlert");
   });
 

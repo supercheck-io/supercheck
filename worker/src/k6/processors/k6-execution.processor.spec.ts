@@ -747,6 +747,8 @@ describe('k6 container-start metering', () => {
 
     await expect(processor.process(queued)).resolves.toMatchObject({
       success: false,
+      // Without it the app announces a failed run.
+      error: 'Cancellation requested by user',
     });
 
     expect(dbService.isJobDeleting).toHaveBeenCalledWith('job-1');

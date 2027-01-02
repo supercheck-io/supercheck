@@ -15,6 +15,11 @@ import {
   elasticsearchNewestFirst,
   isPartialAnswer,
   sentryWindowQuery,
+  answerList,
+  expectAnswer,
+  logTime,
+  tempoTraceHasError,
+  UNEXPECTED_ANSWER,
 } from "./providers/provider-core";
 import { ConfluenceConnector } from "./providers/confluence";
 import { JiraConnector } from "./providers/jira";
@@ -79,6 +84,14 @@ async function fetchJson({
     redirect: "error",
   });
 
+  // GitHub answers 403, not 429, when a token is over its rate limit.
+  if (
+    response.status === 403 &&
+    (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after"))
+  ) {
+    throw new Error("rate limit reached (HTTP 403)");
+  }
+
   if (response.status === 401 || response.status === 403) {
     throw new Error(`credentials rejected with HTTP ${response.status}`);
   }
@@ -90,7 +103,7 @@ async function fetchJson({
   if (response.status === 400 || response.status === 422) {
     // The backend parsed and refused the query: fixable by the agent, not a connector outage.
     throw new ConnectorQueryRejectedError(
-      `request rejected with HTTP ${response.status}; check the query syntax for this connector type`,
+      `request rejected with HTTP ${response.status}; check the query syntax for this integration type`,
       response.status,
     );
   }
@@ -356,11 +369,6 @@ function tempoAttributeValue(value: unknown) {
   );
 }
 
-function tempoTraceHasError(trace: unknown) {
-  const serialized = JSON.stringify(trace).toLowerCase();
-  return serialized.includes('"status"') && serialized.includes("error");
-}
-
 function durationSummary(durationMs: unknown) {
   if (typeof durationMs !== "number" || !Number.isFinite(durationMs))
     return null;
@@ -474,7 +482,7 @@ abstract class BaseDirectConnector implements Connector {
       const message =
         error instanceof ConnectorQueryRejectedError && error.httpStatus
           ? `request failed with HTTP ${error.httpStatus}`
-          : describeConnectionError(error, "Connector validation failed");
+          : describeConnectionError(error, "Integration validation failed");
       const lowerMessage = message.toLowerCase();
       return {
         status:
@@ -571,7 +579,7 @@ export class GitHubConnector extends BaseDirectConnector {
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
       headers: { "X-GitHub-Api-Version": "2022-11-28" },
-    });
+    }).then((payload) => expectAnswer("githubRateLimit", payload));
   }
 
   async search(
@@ -590,9 +598,7 @@ export class GitHubConnector extends BaseDirectConnector {
       },
     });
 
-    const items = Array.isArray((payload as { items?: unknown[] }).items)
-      ? (payload as { items: unknown[] }).items
-      : [];
+    const items = answerList(payload, "items");
     const inWindow = items.filter((item) => {
       const commit = item as {
         commit?: {
@@ -699,7 +705,7 @@ export class GitLabConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/user`,
       timeoutMs: this.timeoutMs(),
       headers: { "PRIVATE-TOKEN": token },
-    });
+    }).then((payload) => expectAnswer("gitlabUser", payload));
   }
 
   async search(
@@ -710,7 +716,7 @@ export class GitLabConnector extends BaseDirectConnector {
     const project = projectMatch?.[1]?.trim();
 
     if (!projectMatch || !project) {
-      throw new Error("GitLab queries require project:<project-id-or-path>");
+      throw new ConnectorQueryRejectedError("GitLab queries require project:<project-id-or-path>");
     }
 
     const search = params.query.replace(projectMatch[0], " ").trim();
@@ -730,7 +736,7 @@ export class GitLabConnector extends BaseDirectConnector {
       timeoutMs: this.timeoutMs(params),
       headers: { "PRIVATE-TOKEN": token },
     });
-    const commits = Array.isArray(payload) ? payload : [];
+    const commits = answerList(payload);
 
     return this.capped(commits, params.budget.maxRows, commits.length >= 100).map((item) => {
       const commit = item as {
@@ -819,7 +825,7 @@ export class PagerDutyConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/incidents?limit=1&total=false`,
       timeoutMs: this.timeoutMs(),
       headers: this.headers(),
-    });
+    }).then((payload) => answerList(payload, "incidents"));
   }
 
   async search(
@@ -857,11 +863,7 @@ export class PagerDutyConnector extends BaseDirectConnector {
       timeoutMs: this.timeoutMs(params),
       headers: this.headers(),
     });
-    const incidents = Array.isArray(
-      (payload as { incidents?: unknown[] }).incidents,
-    )
-      ? (payload as { incidents: unknown[] }).incidents
-      : [];
+    const incidents = answerList(payload, "incidents");
     const terms = params.query
       .toLowerCase()
       .split(/\s+/)
@@ -1013,7 +1015,7 @@ export class PrometheusConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/api/v1/query_range?query=${encodeURIComponent("vector(1)")}&start=${now}&end=${now}&step=60`,
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
-    });
+    }).then((payload) => expectAnswer("statusSuccess", payload));
   }
 
   async search(
@@ -1039,6 +1041,7 @@ export class PrometheusConnector extends BaseDirectConnector {
       secret: this.secret(),
       timeoutMs: this.timeoutMs(params),
     });
+    expectAnswer("dataResult", payload);
     const result =
       (payload as { data?: { result?: unknown[] } }).data?.result ?? [];
 
@@ -1117,7 +1120,7 @@ export class GrafanaConnector extends BaseDirectConnector {
       url: url.toString(),
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
-    });
+    }).then((payload) => expectAnswer("list", payload));
   }
 
   async search(
@@ -1136,6 +1139,7 @@ export class GrafanaConnector extends BaseDirectConnector {
       secret: this.secret(),
       timeoutMs: this.timeoutMs(params),
     });
+    expectAnswer("list", payload);
     const dashboards = Array.isArray(payload) ? payload : [];
 
     return this.capped(dashboards, limit).map((dashboard) => {
@@ -1198,7 +1202,7 @@ export class KubernetesConnector extends BaseDirectConnector {
       id: this.id,
       type: this.type,
       displayName: "Kubernetes",
-      description: "Read-only Kubernetes pods and events from the cluster API.",
+      description: "Read-only state, readiness and restarts of Kubernetes pods from the cluster API.",
       surfaces: this.surfaces,
       evidenceTypes: this.evidenceTypes,
       requires: this.requires,
@@ -1212,7 +1216,7 @@ export class KubernetesConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/version`,
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
-    });
+    }).then((payload) => expectAnswer("kubernetesVersion", payload));
   }
 
   async search(
@@ -1227,12 +1231,12 @@ export class KubernetesConnector extends BaseDirectConnector {
         : null;
     if (!namespace) {
       throw new Error(
-        "Kubernetes connector searches require an explicit namespace",
+        "Kubernetes integration searches require an explicit namespace",
       );
     }
     if (!isValidKubernetesLabelSelector(params.query)) {
       throw new Error(
-        "Kubernetes connector query must be a valid label selector or *",
+        "Kubernetes integration query must be a valid label selector or *",
       );
     }
     const labelSelector =
@@ -1252,6 +1256,7 @@ export class KubernetesConnector extends BaseDirectConnector {
       secret: this.secret(),
       timeoutMs: this.timeoutMs(params),
     });
+    expectAnswer("kubernetesList", payload);
     const pods = Array.isArray((payload as { items?: unknown[] }).items)
       ? (payload as { items: unknown[] }).items
       : [];
@@ -1382,7 +1387,7 @@ export class SentryConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/issues/?limit=1`,
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
-    });
+    }).then((payload) => answerList(payload));
   }
 
   async search(
@@ -1401,7 +1406,7 @@ export class SentryConnector extends BaseDirectConnector {
       secret: this.secret(),
       timeoutMs: this.timeoutMs(params),
     });
-    const issues = Array.isArray(payload) ? payload : [];
+    const issues = answerList(payload);
 
     return this.capped(issues, limit).map((issue) => {
       const item = issue as {
@@ -1432,7 +1437,7 @@ export class SentryConnector extends BaseDirectConnector {
           item.shortId,
           item.culprit,
           item.status,
-          item.count ? `${item.count} event(s)` : null,
+          item.count ? `${item.count} event(s) since first seen` : null,
         ]
           .filter(Boolean)
           .join(" · "),
@@ -1490,7 +1495,7 @@ export class DatadogConnector extends BaseDirectConnector {
     const applicationKey = this.applicationKey();
     if (!apiKey || !applicationKey) {
       throw new Error(
-        "credentials rejected: Datadog connector requires apiKey and applicationKey credentials",
+        "credentials rejected: Datadog integration requires apiKey and applicationKey credentials",
       );
     }
 
@@ -1504,7 +1509,7 @@ export class DatadogConnector extends BaseDirectConnector {
     try {
       return await fetchJson({ url, timeoutMs, headers: this.datadogHeaders() });
     } catch (error) {
-      if (error instanceof Error && error.message.includes("HTTP 403")) {
+      if (error instanceof Error && error.message.includes("credentials rejected with HTTP 403")) {
         throw new Error(
           "credentials rejected with HTTP 403: check the API and application keys, and that the endpoint matches your Datadog site (api.datadoghq.com for US, api.datadoghq.eu for EU)",
         );
@@ -1517,9 +1522,12 @@ export class DatadogConnector extends BaseDirectConnector {
     if (!this.endpointUrl) throw new Error("Datadog endpoint URL is required");
     // /api/v1/validate checks only the API key; the events read used by search needs both keys.
     const end = Math.floor(Date.now() / 1000);
-    return this.datadogFetch(
-      `${this.endpointUrl}/api/v1/events?start=${end - 60}&end=${end}`,
-      this.timeoutMs(),
+    return answerList(
+      await this.datadogFetch(
+        `${this.endpointUrl}/api/v1/events?start=${end - 60}&end=${end}`,
+        this.timeoutMs(),
+      ),
+      "events",
     );
   }
 
@@ -1549,9 +1557,7 @@ export class DatadogConnector extends BaseDirectConnector {
     }
 
     const payload = await this.datadogFetch(url.toString(), this.timeoutMs(params));
-    const events = Array.isArray((payload as { events?: unknown[] }).events)
-      ? (payload as { events: unknown[] }).events
-      : [];
+    const events = answerList(payload, "events");
 
     return this.capped(events, params.budget.maxRows).map((event) => {
       const item = event as {
@@ -1634,7 +1640,7 @@ export class LokiConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/loki/api/v1/labels`,
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
-    });
+    }).then((payload) => expectAnswer("statusSuccess", payload));
   }
 
   async search(
@@ -1672,6 +1678,7 @@ export class LokiConnector extends BaseDirectConnector {
         return fetchJson({ url: url.toString(), secret: this.secret(), timeoutMs });
       },
     );
+    expectAnswer("dataResult", payload);
     const streams = Array.isArray(
       (payload as { data?: { result?: unknown[] } }).data?.result,
     )
@@ -1805,7 +1812,7 @@ export class ElasticsearchConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/_cluster/health`,
       headers: elasticsearchAuthHeaders(this.secret()),
       timeoutMs: this.timeoutMs(),
-    });
+    }).then((payload) => expectAnswer("elasticsearchHealth", payload));
   }
 
   async search(
@@ -1848,6 +1855,7 @@ export class ElasticsearchConnector extends BaseDirectConnector {
         return fetchJson({ url: url.toString(), headers: elasticsearchAuthHeaders(this.secret()), timeoutMs });
       },
     );
+    expectAnswer("elasticsearchHits", payload);
     const hits = Array.isArray(
       (payload as { hits?: { hits?: unknown[] } }).hits?.hits,
     )
@@ -1873,14 +1881,15 @@ export class ElasticsearchConnector extends BaseDirectConnector {
         "application",
       ]);
       const level = sourceString(source, ["log.level", "level", "severity"]);
-      const timestamp = sourceString(source, [
-        "@timestamp",
-        "timestamp",
-        "time",
-      ]);
-      const observedAt = timestamp
-        ? new Date(timestamp)
-        : params.timeWindow.end;
+      const observedAt = logTime(
+        sourceString(source, [
+          timestampField,
+          "@timestamp",
+          "timestamp",
+          "time",
+        ]),
+        params.timeWindow.end,
+      );
       const titleLine =
         clipRedacted(message, 160) || item._id || "Elasticsearch log document";
       const sourceUri = `${this.endpointUrl}/${encodeURIComponent(item._index ?? index ?? "_all")}/_doc/${encodeURIComponent(item._id ?? titleLine)}`;
@@ -1903,9 +1912,7 @@ export class ElasticsearchConnector extends BaseDirectConnector {
         rawContent: JSON.stringify(source),
         evidenceType: "log",
         metadata: {
-          timestamp: Number.isNaN(observedAt.getTime())
-            ? params.timeWindow.end
-            : observedAt,
+          timestamp: observedAt,
           severity: level ?? severityFromLogLine(message),
           tags: ["elasticsearch", item._index, service].filter(
             (value): value is string => Boolean(value),
@@ -1957,7 +1964,7 @@ export class TempoConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/api/search?limit=1`,
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
-    });
+    }).then((payload) => expectAnswer("tempoSearch", payload));
   }
 
   async search(
@@ -1997,6 +2004,7 @@ export class TempoConnector extends BaseDirectConnector {
       secret: this.secret(),
       timeoutMs: this.timeoutMs(params),
     });
+    expectAnswer("tempoSearch", payload);
     const traces = Array.isArray((payload as { traces?: unknown[] }).traces)
       ? (payload as { traces: unknown[] }).traces
       : [];
@@ -2024,7 +2032,7 @@ export class TempoConnector extends BaseDirectConnector {
           Array.isArray(spanSet.spans) ? spanSet.spans : [],
         ),
       ];
-      const spanAttributes = spans
+      const allAttributes = spans
         .flatMap((span) => {
           if (!span || typeof span !== "object" || Array.isArray(span))
             return [];
@@ -2044,8 +2052,9 @@ export class TempoConnector extends BaseDirectConnector {
               return key && value ? `${key}=${value}` : null;
             })
             .filter((attribute): attribute is string => Boolean(attribute));
-        })
-        .slice(0, 12);
+        });
+      const spanAttributes = allAttributes.slice(0, 12);
+      const hasError = tempoTraceHasError(trace, allAttributes);
       const duration = durationSummary(item.durationMs);
 
       return {
@@ -2057,6 +2066,10 @@ export class TempoConnector extends BaseDirectConnector {
           traceId,
           duration ? `duration ${duration}` : null,
           serviceNames.length ? `services ${serviceNames.join(", ")}` : null,
+          hasError ? "error" : null,
+          spanAttributes.length
+            ? `attributes ${spanAttributes.join(", ")}`
+            : null,
         ]
           .filter(Boolean)
           .join(" · "),
@@ -2075,7 +2088,7 @@ export class TempoConnector extends BaseDirectConnector {
             item.startTimeUnixNano,
             params.timeWindow.end,
           ),
-          severity: tempoTraceHasError(trace) ? "error" : undefined,
+          severity: hasError ? "error" : undefined,
           tags: [
             "tempo",
             "trace",
@@ -2167,7 +2180,7 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
     const secretAccessKey = this.secret();
     if (!accessKeyId || !secretAccessKey) {
       throw new Error(
-        "AWS CloudWatch connector requires apiKey/accessKeyId and secret/secretAccessKey credentials",
+        "AWS CloudWatch integration requires apiKey/accessKeyId and secret/secretAccessKey credentials",
       );
     }
 
@@ -2264,7 +2277,12 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
       throw new Error(`request failed with HTTP ${response.status}`);
     }
 
-    return response.text();
+    const xml = await response.text();
+    // A sign-in page or proxy also answers 200, and would read as "no alarms".
+    if (!xml.includes(`<${parameters.Action}Response`)) {
+      throw new Error(UNEXPECTED_ANSWER);
+    }
+    return xml;
   }
 
   private parseQuery(query: string): CloudWatchQueryShape {
@@ -2548,7 +2566,7 @@ export function createDirectConnector(
         });
       }
       throw new Error(
-        `Direct connector search is not implemented for ${options.type}`,
+        `Direct integration search is not implemented for ${options.type}`,
       );
   }
 }

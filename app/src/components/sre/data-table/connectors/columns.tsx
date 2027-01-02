@@ -81,8 +81,8 @@ function connectorCapabilityBadge(connectorType: SreConnectorListItem["type"]) {
 export const columns: ColumnDef<SreConnectorListItem>[] = [
   {
     accessorKey: "id",
-    meta: { label: "Connector ID" },
-    header: () => "Connector ID",
+    meta: { label: "Integration ID" },
+    header: () => "Integration ID",
     cell: ({ row }) => (
       <div className="w-[90px]">
         <UUIDField value={row.original.id} maxLength={8} />
@@ -283,7 +283,7 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
                 onClick={() => onValidate?.(connector)}
                 disabled={meta?.isValidating}
               >
-                Validate connector
+                Validate integration
               </DropdownMenuItem>
               {connector.latestPrivateAgentJob && (
                 <DropdownMenuItem
@@ -304,14 +304,14 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
                   variant="destructive"
                   onClick={() => onDisable?.(connector)}
                 >
-                  Disable connector
+                  Disable integration
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem
                 variant="destructive"
                 onClick={() => onDelete?.(connector)}
               >
-                Delete connector
+                Delete integration
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

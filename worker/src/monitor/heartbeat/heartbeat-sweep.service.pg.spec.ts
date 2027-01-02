@@ -361,6 +361,31 @@ suite('heartbeat sweep (PostgreSQL)', () => {
     expect(monitor.heartbeatState).not.toHaveProperty('lastMissedAt');
   });
 
+  it('sends no "Recovered" when another worker has set the heartbeat down again by then', async () => {
+    const id = await seedHeartbeat({ pingAgoMin: 80 });
+    await newSweep().sweep();
+    sent.length = 0;
+    await ping(id);
+    triage.enqueueSourceRecovery.mockImplementationOnce(async () => {
+      await client`UPDATE monitors SET status = 'down' WHERE id = ${id}`;
+      await db.insert(schema.monitorResults).values({
+        monitorId: id,
+        location: 'local',
+        checkedAt: new Date(Date.now() + 1000),
+        status: 'down',
+        isUp: false,
+        consecutiveFailureCount: 1,
+      });
+      return true;
+    });
+    await newSweep().sweep();
+    expect(triage.enqueueSourceRecovery).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([]);
+    expect((await monitorRow(id)).heartbeatState).not.toHaveProperty(
+      'alertRetry',
+    );
+  });
+
   describe('when no channel accepts the alert', () => {
     const leaseRunsOut = (id: string) =>
       setState(id, { leaseUntil: new Date(Date.now() - 1000).toISOString() });
@@ -522,25 +547,23 @@ suite('heartbeat sweep (PostgreSQL)', () => {
     };
 
     it.each([
-      ['overtaken by a ping', true, 'up'],
-      ['that is the newest ping', false, 'pending'],
-    ])(
-      'forgets a /fail from before a pause %s',
-      async (_name, overtaken, status) => {
-        const id = await seedHeartbeat({ pingAgoMin: 5 });
-        await ping(id, 'fail');
-        if (overtaken) await ping(id);
-        channelsDown = true;
-        await newSweep().sweep();
-        channelsDown = false;
-        const stored = (await results(id)).length;
-        await pauseAndResume(id);
-        await newSweep().sweep();
-        expect(sent).toEqual([]);
-        expect((await monitorRow(id)).status).toBe(status);
-        expect(await results(id)).toHaveLength(stored);
-      },
-    );
+      ['overtaken by a ping', true],
+      ['that is the newest ping', false],
+    ])('forgets a /fail from before a pause %s', async (_name, overtaken) => {
+      const id = await seedHeartbeat({ pingAgoMin: 5 });
+      await ping(id, 'fail');
+      if (overtaken) await ping(id);
+      channelsDown = true;
+      await newSweep().sweep();
+      channelsDown = false;
+      const stored = (await results(id)).length;
+      await pauseAndResume(id);
+      await newSweep().sweep();
+      expect(sent).toEqual([]);
+      // It waits for a ping sent after the resume.
+      expect((await monitorRow(id)).status).toBe('pending');
+      expect(await results(id)).toHaveLength(stored);
+    });
 
     it('still says that an outage announced before a pause is over', async () => {
       const id = await seedHeartbeat({ pingAgoMin: 5 });
@@ -980,12 +1003,15 @@ suite('heartbeat sweep (PostgreSQL)', () => {
     expect(sent).toContain(`monitor_failure:${customProvider}`);
   });
 
-  it('alerts a /fail that is the first signal of a pending heartbeat', async () => {
+  it('alerts a /fail that is the first signal of a pending heartbeat, and its recovery', async () => {
     const id = await seedHeartbeat();
     await ping(id, 'fail');
     await newSweep().sweep();
     expect((await monitorRow(id)).status).toBe('down');
     expect(sent).toContain(`monitor_failure:${customProvider}`);
+    await ping(id);
+    await newSweep().sweep();
+    expect(sent).toContain(`monitor_recovery:${customProvider}`);
   });
 
   it('a worker whose lease expired mid-batch and was retaken records nothing', async () => {

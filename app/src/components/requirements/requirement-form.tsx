@@ -57,7 +57,7 @@ import React from "react";
 import { httpUrlSchema } from "@/lib/requirements/http-url-schema";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { canCreateRequirements, canCreateTags, canDeleteTags, canDeleteRequirements, canEditRequirements } from "@/lib/rbac/client-permissions";
-import { useProjectContext } from "@/hooks/use-project-context";
+import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import { useSession } from "@/utils/auth-client";
 import { REQUIREMENTS_PATH } from "@/lib/requirements/url";
 import { ACTION_ICON } from "@/lib/action-icons";
@@ -117,6 +117,7 @@ export function RequirementForm({
 
     // Get user context for RBAC (matching test-form.tsx pattern)
     const { currentProject } = useProjectContext();
+    const openedProjectId = useOpenedProjectId();
     const { data: session } = useSession();
     const userRole = currentProject?.userRole;
     const userId = session?.user?.id;
@@ -141,31 +142,32 @@ export function RequirementForm({
 
     // Tag management - using proper hooks like test form
     const { tags: availableTags, isLoading: isLoadingAvailableTags } = useTags();
-    const { requirementTags: fetchedTags, isLoading: isLoadingFetchedTags } = useRequirementTags(requirementId ?? null);
+    const { requirementTags: fetchedTags, isSuccess: tagsRead, isFetchedAfterMount: tagsFresh, isError: tagsFailed, refetch: refetchTags } = useRequirementTags(requirementId ?? null);
     const { createTag, deleteTag } = useTagMutations();
     const saveRequirementTagsMutation = useSaveRequirementTags();
-    const isLoadingTags = isLoadingAvailableTags || isLoadingFetchedTags;
 
     // Track selected tags as proper Tag objects (like test form)
     const [selectedTags, setSelectedTags] = React.useState<Tag[]>([]);
     const [initialTags, setInitialTags] = React.useState<Tag[]>([]);
-    const hasInitializedTagsRef = React.useRef(false);
+    // The picker opens only once this visit's fetch has landed: a cached or failed read could miss a tag.
+    const [tagsLoaded, setTagsLoaded] = React.useState(false);
+    const tagsUnknown = Boolean(requirementId) && !tagsLoaded;
+    const isLoadingTags = isLoadingAvailableTags || tagsUnknown;
 
     // Initialize selected tags when fetched from API (edit mode)
     React.useEffect(() => {
         if (!requirementId) {
-            hasInitializedTagsRef.current = false;
+            setTagsLoaded(false);
             setSelectedTags([]);
             setInitialTags([]);
             return;
         }
-        // Wait for loading to complete before initializing
-        if (!hasInitializedTagsRef.current && !isLoadingFetchedTags && fetchedTags !== undefined) {
-            hasInitializedTagsRef.current = true;
+        if (!tagsLoaded && tagsRead && tagsFresh) {
+            setTagsLoaded(true);
             setSelectedTags(fetchedTags);
             setInitialTags(fetchedTags);
         }
-    }, [fetchedTags, requirementId, isLoadingFetchedTags]);
+    }, [fetchedTags, requirementId, tagsRead, tagsFresh, tagsLoaded]);
 
     const tagsChanged = React.useMemo(() => {
         if (!initialTags || initialTags.length === 0) {
@@ -217,7 +219,8 @@ export function RequirementForm({
         try {
             await saveRequirementTagsMutation.mutateAsync({
                 requirementId: targetId,
-                tagIds: selectedTags.map((tag) => tag.id),
+                from: initialTags.map((tag) => tag.id),
+                to: selectedTags.map((tag) => tag.id),
             });
             return true;
         } catch (error) {
@@ -314,7 +317,7 @@ export function RequirementForm({
             let targetId = requirementId;
 
             if (mode === "create") {
-                const result = await createRequirement(cleanedData as CreateRequirementInput);
+                const result = await createRequirement(cleanedData as CreateRequirementInput, openedProjectId);
                 if (!result.success) {
                     throw new Error(result.error || "Failed to create requirement");
                 }
@@ -375,7 +378,7 @@ export function RequirementForm({
                         description:
                             mode === "create"
                                 ? "Open it, fix what failed, and save again."
-                                : "Click Save Changes again to retry the tags.",
+                                : "Click Save changes again to retry the tags.",
                     }
                 );
                 // Open the saved requirement so a retry does not create a duplicate.
@@ -438,7 +441,7 @@ export function RequirementForm({
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-6">
                     <div>
                         <CardTitle>
-                            {mode === "create" ? "Create New Requirement" : "Edit Requirement"}
+                            {mode === "create" ? "Create requirement" : "Edit requirement"}
                         </CardTitle>
                         <CardDescription className="mt-2">
                             {mode === "create"
@@ -536,7 +539,7 @@ export function RequirementForm({
                                         {/* External Links */}
                                         <div className="space-y-4 p-4 border rounded-lg bg-muted/20">
                                             <div>
-                                                <h4 className="font-medium text-sm">External Link</h4>
+                                                <h4 className="font-medium text-sm">External link</h4>
                                                 <p className="text-xs text-muted-foreground mt-1">
                                                     Link to specific tickets or issues in other systems
                                                 </p>
@@ -623,7 +626,7 @@ export function RequirementForm({
                                     <TestSelector
                                         selectedTests={selectedTests}
                                         onTestsSelected={setSelectedTests}
-                                        buttonLabel="Link Tests"
+                                        buttonLabel="Link tests"
                                         emptyStateMessage="No tests linked"
                                         required={false}
                                         hideExecutionOrder={true}
@@ -716,6 +719,11 @@ export function RequirementForm({
                                 >
                                     Cancel
                                 </Button>
+                                {tagsFailed && tagsUnknown && (
+                                    <Button type="button" variant="ghost" onClick={() => void refetchTags()}>
+                                        Could not load tags. Retry
+                                    </Button>
+                                )}
                                 {linkedTestsFailed && !linkedTestsReady && (
                                     <Button type="button" variant="ghost" onClick={() => void refetchLinkedTests()}>
                                         Could not load linked tests. Retry
@@ -737,8 +745,8 @@ export function RequirementForm({
                                         : !linkedTestsReady && !linkedTestsFailed
                                             ? "Loading linked tests..."
                                         : mode === "create"
-                                            ? "Create Requirement"
-                                            : "Save Changes"}
+                                            ? "Create requirement"
+                                            : "Save changes"}
                                 </Button>
                             </div>
                         </form>

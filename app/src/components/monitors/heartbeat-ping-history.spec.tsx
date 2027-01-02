@@ -85,16 +85,16 @@ describe("HeartbeatPingHistory", () => {
   it("shows the viewer's zone like the date filter, with the monitor's zone on hover", async () => {
     render(<HeartbeatPingHistory {...props} results={[row("a", true)]} total={1} timeZone="America/New_York" />);
     const cell = within(screen.getByTestId("heartbeat-ping-row")).getAllByRole("cell")[0];
-    expect(cell).toHaveTextContent(format(new Date("2026-11-13T02:04:00.000Z"), "MMM d, HH:mm:ss"));
-    fireEvent.focus(within(cell).getByText(format(new Date("2026-11-13T02:04:00.000Z"), "MMM d, HH:mm:ss")));
+    expect(cell).toHaveTextContent(format(new Date("2026-11-13T02:04:00.000Z"), "MMM d, h:mm:ss a"));
+    fireEvent.focus(within(cell).getByText(format(new Date("2026-11-13T02:04:00.000Z"), "MMM d, h:mm:ss a")));
     // 02:04 UTC on Nov 13 is 21:04 EST on Nov 12.
-    expect((await screen.findAllByText("Nov 12, 2026, 21:04:00 EST")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Nov 12, 2026, 9:04:00 PM EST")).length).toBeGreaterThan(0);
   });
 
   it("keeps the browser zone when no monitor zone is set", () => {
     render(<HeartbeatPingHistory {...props} results={[row("a", true)]} total={1} />);
     expect(within(screen.getByTestId("heartbeat-ping-row")).getAllByRole("cell")[0])
-      .toHaveTextContent(format(new Date("2026-11-13T02:04:00.000Z"), "MMM d, HH:mm:ss"));
+      .toHaveTextContent(format(new Date("2026-11-13T02:04:00.000Z"), "MMM d, h:mm:ss a"));
   });
 });
 

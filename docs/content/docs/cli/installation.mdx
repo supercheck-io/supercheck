@@ -37,10 +37,13 @@ supercheck health
 supercheck login
 ```
 
-Approve the code in your browser. Or create a token under **Settings → Organization → CLI Tokens → Create token** (shown once):
+Approve the code in your browser. For a self-hosted install, add `--url https://<your-domain>`; browser sign-in there needs [`DEVICE_AUTH_ENABLED=true`](/docs/app/deployment/self-hosted#cli-and-recorder). Or create a token under **Settings → Organization → CLI Tokens → Create token** (shown once):
 
 ```bash
 supercheck login --token sck_live_a1b2c3d4...
+
+# Self-hosted
+supercheck login --url https://<your-domain> --token sck_live_a1b2c3d4...
 ```
 
 In CI/CD, skip login and export the token:
@@ -79,7 +82,7 @@ my-project/
 
 `init` also:
 
-- creates `package.json` if missing, `tsconfig.supercheck.json` and example tests, and updates `.gitignore`;
+- creates `package.json` if missing, `tsconfig.supercheck.json` and example tests, and updates `.gitignore` if you have one;
 - installs `@supercheck/cli`, `typescript`, `@types/node`, `@playwright/test` and `@types/k6` as dev dependencies;
 - downloads Playwright **chromium** and warns if **k6** is missing.
 
@@ -92,7 +95,7 @@ With `--skip-examples` it writes no examples and skips `@playwright/test` and ch
 | `@playwright/test` and chromium | Browser and API tests | Handled by `supercheck init`, or `npm install --save-dev @playwright/test && npx playwright install chromium` |
 | k6 | Performance tests | macOS `brew install k6`; Linux `sudo snap install k6`; Windows `choco install k6` or `winget install k6` ([more options](https://grafana.com/docs/k6/latest/set-up/install-k6/)) |
 
-Check everything with `supercheck doctor`.
+Check everything with `supercheck doctor`. It exits `3` without k6 while your config has a `k6` section, which `init` writes.
 
 ## Docker
 

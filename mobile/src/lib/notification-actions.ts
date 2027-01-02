@@ -1,7 +1,7 @@
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, unclear } from "@/lib/api";
 import { queryClient } from "@/lib/query-client";
 import { getSession } from "@/lib/session";
 
@@ -45,13 +45,14 @@ export async function acknowledgeFromNotification(response: ActionResponse): Pro
     await queryClient.invalidateQueries();
   } catch (error) {
     handled.delete(key);
-    // Refused: the incident is not what this phone still shows.
-    if (error instanceof ApiError) void queryClient.invalidateQueries();
+    // Refused, or done without an answer: the incident is not what this phone still shows.
+    void queryClient.invalidateQueries();
+    const lost = unclear(error);
     const asked = content.categoryIdentifier === "still_working";
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: asked ? "Your answer was not saved" : "Not acknowledged",
-        body: `${error instanceof ApiError ? error.message.replace(/\.?$/, ".") : "This phone has no connection."} Open the incident and try again.`,
+        title: lost ? (asked ? "Your answer may not be saved" : "May not be acknowledged") : asked ? "Your answer was not saved" : "Not acknowledged",
+        body: lost ? "We could not confirm that this went through. Open the incident to check." : `${error instanceof ApiError ? error.message.replace(/\.?$/, ".") : "Something went wrong."} Open the incident and try again.`,
         data: content.data ?? {},
         sound: "default",
         categoryIdentifier: asked ? "still_working" : "incident",

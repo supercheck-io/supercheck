@@ -18,7 +18,7 @@
 import { generateText } from "ai";
 import { aiRateLimiter } from "@/lib/ai/ai-rate-limiter";
 import { z } from "zod";
-import { requireProjectContext } from "@/lib/project-context";
+import { PROJECT_MISMATCH_MESSAGE, requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { db } from "@/utils/db";
@@ -533,8 +533,9 @@ async function extractWithAI(
     // Step 8: Validate and sanitize each requirement
     const requirementSchema = z.object({
       title: z.string().min(5).max(500),
-      description: z.string().max(2000).optional(),
-      priority: z.enum(["low", "medium", "high"]).optional(),
+      // A missing or odd detail must not drop the requirement itself.
+      description: z.string().transform((text) => text.slice(0, 2000)).optional().catch(undefined),
+      priority: z.enum(["low", "medium", "high"]).optional().catch(undefined),
     });
 
     const validated: ExtractedRequirement[] = [];
@@ -579,10 +580,12 @@ async function extractWithAI(
  * Extract requirements from uploaded document using AI
  */
 export async function extractRequirementsFromDocument(
-  formData: FormData
+  formData: FormData,
+  expectedProjectId?: string
 ): Promise<ExtractResult> {
   try {
     const { userId, project, organizationId, orgPendingDeletion } = await requireProjectContext();
+    if (expectedProjectId && expectedProjectId !== project.id) return { success: false, error: PROJECT_MISMATCH_MESSAGE };
 
     // Check create permission (optimized - reuses context from requireProjectContext)
     const canCreate = checkPermissionWithContext("requirement", "create", {

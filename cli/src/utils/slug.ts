@@ -73,14 +73,14 @@ export function extractUuidFromFilename(filename: string): string | undefined {
 export const normalizeTestRef = (ref: string): string => posix.normalize(ref.replace(/\\/g, '/')).replace(/^_supercheck_\//, '')
 
 /** Local-only annotations injected by `supercheck pull`; stripped before diff and deploy. */
-const METADATA_KEYS = 'title|priority|tags|type'
+// `@type {import('x').Y}` is a JSDoc type expression, not our annotation. A title may start with a brace.
+const METADATA_KEYS = 'title|priority|tags|type(?!\\s*\\{)'
 type MetadataKey = 'title' | 'priority' | 'tags' | 'type'
 
-// `@type {import('x').Y}` is a JSDoc type expression, not our annotation.
-const LINE_ENTRY = new RegExp(`^\\s*\\/\\/\\s*@(${METADATA_KEYS})\\s+(?!\\s*\\{)(\\S.*?)\\s*$`)
+const LINE_ENTRY = new RegExp(`^\\s*\\/\\/\\s*@(${METADATA_KEYS})\\s+(\\S.*?)\\s*$`)
 // An empty title line is still a header line: it names nothing, but the annotations below it count.
 const EMPTY_TITLE_LINE = /^\s*\/\/\s*@title\s*$/
-const DOC_ENTRY = new RegExp(`^(\\s*\\*\\s*)@(${METADATA_KEYS})\\s+(?!\\s*\\{)(.*?)\\s*(\\*\\/)?\\s*$`)
+const DOC_ENTRY = new RegExp(`^(\\s*\\*\\s*)@(${METADATA_KEYS})\\s+(.*?)\\s*(\\*\\/)?\\s*$`)
 
 const DOC_TYPE_WORD = /^(?:browser|api|database|custom|agent|performance|playwright|k6)$/i
 
@@ -177,16 +177,20 @@ export function readScriptMetadata(script: string, key: MetadataKey): string | u
   return undefined
 }
 
+/** A value as an annotation can hold it. */
+export const singleLine = (value: string): string => value.replace(/[\r\n\u2028\u2029]+/g, ' ').trim()
+
 /**
  * Sets a header annotation: updates an existing one, adds to a multi-line JSDoc header or to the leading
  * `// @key` run, or otherwise prepends `// @key value` plus a blank line.
  */
 export function setScriptMetadata(script: string, key: MetadataKey, value: string): string {
-  // Server-supplied values must stay on one line and cannot close a JSDoc block.
-  value = value.replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\*\//g, '* /').trim()
   const cr = script.includes('\r\n') ? '\r' : ''
   const lines = script.split('\n')
   const header = findHeader(lines)
+  // Server-supplied values must stay on one line and cannot close a JSDoc block.
+  value = singleLine(value)
+  if (header.kind === 'jsdoc') value = value.replace(/\*\//g, '* /')
   for (let index = header.first; index <= header.last; index++) {
     const entry = entryAt(header, lines[index], index)
     if (entry?.key !== key) continue

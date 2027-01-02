@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRight, LoaderCircle, type LucideIcon } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useProjectContext } from "@/hooks/use-project-context";
@@ -134,8 +134,11 @@ export function NavMain({
     if (holdsCurrentPage) setUserOpen(null);
   }
   const open = userOpen ?? (holdsCurrentPage || defaultOpen);
+  const list = useRef<HTMLUListElement>(null);
+  // On a low window the last groups are below the edge, and with them the page someone is on.
+  useEffect(() => { list.current?.querySelector('[data-active="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [pathname]);
   const menu = (
-      <SidebarMenu>
+      <SidebarMenu ref={list}>
         {items.map((item) => (
           <Collapsible
             key={item.title}

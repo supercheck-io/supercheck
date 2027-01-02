@@ -65,6 +65,7 @@ describe('a config the API would refuse', () => {
     ['unknown location', monitor({ config: { locationConfig: { locations: ['eu', 'mars'] } } }), 'Unknown location code: mars. Available: eu, us'],
     ['requirement tag', { type: 'requirement', name: 'R', definition: { title: 'R', tags: ['a b'] } }, 'tag "a b"'],
     ['Slack webhook', provider('slack', { webhookUrl: 'http://hooks.slack.com/services/T0/B0/secret' }), 'config.webhookUrl must be an https:// URL'],
+    ['Discord webhook without its token', provider('discord', { discordWebhookUrl: 'https://discord.com/api/webhooks/123' }), 'config.discordWebhookUrl must be a webhook address'],
     ['email address', provider('email', { emails: 'nobody' }), 'config.emails must be valid email addresses'],
     ['unset item in an email list', provider('email', { emails: ['ops@example.com', undefined] }), 'config.emails must be valid email addresses'],
     ['notification provider name', monitor({ alertConfig: { enabled: true, notificationProviders: ['Slak'] } }), 'monitor/M: Unresolved notificationProvider reference "Slak"'],
@@ -78,6 +79,11 @@ describe('a config the API would refuse', () => {
     ['timeout over the limit', monitor({ frequencyMinutes: 60, config: { timeoutSeconds: 301 } }), 'monitor/M: config.timeoutSeconds (301s) must be at most 300 seconds'],
     ['same test twice in a job', job({ tests: ['playwright/home.pw.ts', '_supercheck_/playwright/home.pw.ts'] }), 'job/J: test "_supercheck_/playwright/home.pw.ts" is listed twice'],
     ['same test ID twice in a job', job({ tests: [GONE, `home.${GONE.toUpperCase()}.pw.ts`] }), 'is listed twice'],
+    ['ping target with a protocol', monitor({ type: 'ping_host', target: 'https://example.com' }), 'monitor/M: target must be a hostname or IP address'],
+    ['port target with a port', monitor({ type: 'port_check', target: 'example.com:443', config: { port: 443, protocol: 'tcp' } }), 'monitor/M: target must be a hostname or IP address'],
+    ['credentials in a URL', monitor({ target: 'https://user:B0%2Fsecret@example.com' }), 'monitor/M: target must not include a username or password'],
+    ['synthetic monitor without a test', monitor({ type: 'synthetic_test', target: undefined }), 'monitor/M: config.testId is required'],
+    ['MCP monitor without its settings', monitor({ type: 'mcp_server' }), 'monitor/M: config.mcp is required'],
     ['synthetic test path', monitor({ type: 'synthetic_test', target: undefined, config: { testId: '_supercheck_/playwright/hme.pw.ts' } }), 'monitor/M: Unresolved test reference'],
   ])('%s: diff, dry run and deploy all stop before any write', async (_name, item, message) => {
     local = [test, item]
@@ -88,7 +94,7 @@ describe('a config the API would refuse', () => {
       expect([error!.message, ...(error!.details?.problems ?? [])].join('\n')).toContain(message)
     }
     expect(write).not.toHaveBeenCalled()
-    expect(JSON.stringify([errors, outputs])).not.toContain('B0/secret')
+    expect(JSON.stringify([errors, outputs])).not.toMatch(/B0(\/|%2F)secret/)
   })
 
   const alerts = (alertConfig: Record<string, unknown>) => ({ alertConfig: { enabled: true, ...alertConfig } })
@@ -97,7 +103,12 @@ describe('a config the API would refuse', () => {
   it.each<[string, Record<string, unknown>, Record<string, unknown>, string]>([
     ['an old port check without a protocol', PORT, { ...PORT, description: 'new' }, 'config.protocol must be tcp or udp'],
     ['an old interval that is sent again', { frequencyMinutes: 5000 }, { frequencyMinutes: 5000, description: 'new' }, 'frequencyMinutes must be'],
-    ['one wrong interval for another', { type: 'synthetic_test', target: '', frequencyMinutes: 1 }, { type: 'synthetic_test', target: '', frequencyMinutes: 2 }, 'no more often than every 5 minutes'],
+    ['an old target that changes to another wrong one', { type: 'ping_host', target: '999.1.1.1' }, { type: 'ping_host', target: '999.1.1.2' }, 'target ends in a number'],
+    ['an old target that is not a host, which the server checks on every update', { type: 'ping_host', target: 'my_host' }, { type: 'ping_host', target: 'my_host', description: 'new' }, 'target must be a hostname or IP address'],
+    ['other credentials in the URL', { target: 'https://u:old@example.com' }, { target: 'https://u:new@example.com' }, 'target must not include a username or password'],
+    ['a synthetic monitor whose new config drops the test', { type: 'synthetic_test', target: R1, config: { testId: R1 } }, { type: 'synthetic_test', target: undefined, config: {} }, 'config.testId is required'],
+    ['an MCP monitor whose new config drops the login', { type: 'mcp_server', config: { mcp: { auth: { type: 'none' } } } }, { type: 'mcp_server', config: { timeoutSeconds: 10 } }, 'config.mcp is required'],
+    ['one wrong interval for another', { type: 'synthetic_test', target: '', config: { testId: R1 }, frequencyMinutes: 1 }, { type: 'synthetic_test', target: '', config: { testId: R1 }, frequencyMinutes: 2 }, 'no more often than every 5 minutes'],
     ['one wrong threshold for another', located(0), located(200), 'threshold must be an integer from 1 to 100'],
     ['failure alerts off without a channel', alerts({}), alerts({ alertOnFailure: false }), 'alertConfig needs a notification provider'],
     ['a check that becomes a heartbeat', {}, { type: 'heartbeat', target: undefined }, 'type cannot change from http_request to heartbeat'],
@@ -119,6 +130,20 @@ describe('a config the API would refuse', () => {
     local = [{ id: R1, ...job({ jobType: 'playwright', tests: [R1] }) }]
     await expect(deploy('--force')).rejects.toMatchObject({ details: { problems: ['job/J: jobType cannot change from k6 to playwright. Create a new job instead'] } })
     expect(write).not.toHaveBeenCalled()
+  })
+
+  it('validates a deployed monitor offline: a value the server may keep is a warning', () => {
+    const check = (definition: Record<string, unknown>, deployed: boolean) => offlineProblems({ type: 'monitor', name: 'M', definition: { name: 'M', ...definition } }, deployed)
+    for (const definition of [{ type: 'ping_host', target: '999.1.1.1' }, { type: 'ping_host', target: 'my_host' }, { type: 'website', target: 'https://u:s3cret@example.com' }, { type: 'mcp_server', target: 'https://mcp.example.com', config: { mcp: { auth: { type: 'none' } }, timeoutSeconds: 400 } }]) {
+      expect(check(definition, false)).toEqual({ problems: [expect.any(String)], warnings: [] })
+      expect(check(definition, true)).toEqual({ problems: [], warnings: [expect.any(String)] })
+      expect(JSON.stringify(check(definition, true))).not.toContain('s3cret')
+    }
+    for (const definition of [{ type: 'synthetic_test' }, { type: 'mcp_server', target: 'https://mcp.example.com' }]) {
+      expect(check(definition, false).problems).toHaveLength(1)
+      expect(check(definition, true)).toEqual({ problems: [], warnings: [] })
+      expect(check({ ...definition, config: {} }, true).problems).toHaveLength(1)
+    }
   })
 
   it('lists every problem at once', async () => {
@@ -248,7 +273,12 @@ describe('a config the API accepts', () => {
   })
 
   it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
-    ['an unchanged synthetic interval', { type: 'synthetic_test', target: '', frequencyMinutes: 1 }, { type: 'synthetic_test', target: '', frequencyMinutes: 1 }],
+    ['an unchanged synthetic interval', { type: 'synthetic_test', target: '', config: { testId: R1 }, frequencyMinutes: 1 }, { type: 'synthetic_test', target: '', config: { testId: R1 }, frequencyMinutes: 1 }],
+    ['an unchanged numeric host', { type: 'ping_host', target: '999.1.1.1' }, { type: 'ping_host', target: '999.1.1.1' }],
+    ['unchanged credentials in the URL', { target: 'https://u:p@example.com' }, { target: 'https://u:p@example.com' }],
+    ['credentials that a read-only token cannot compare', { target: 'https://REDACTED@example.com/' }, { target: 'https://u:p@example.com' }],
+    ['the test of a synthetic monitor that the update leaves out', { type: 'synthetic_test', target: R1, config: { testId: R1 } }, { type: 'synthetic_test', target: undefined }],
+    ['an MCP login that a read-only token sees in part', { type: 'mcp_server', config: { mcp: { auth: { type: 'bearer' } } } }, { type: 'mcp_server' }],
     ['an unchanged location threshold', { config: { locationConfig: { enabled: true, threshold: 0 } } }, { config: { locationConfig: { enabled: true, threshold: 0 } } }],
     ['fields the update leaves out', { frequencyMinutes: 5000, config: { method: 'TRACE' }, alertConfig: { failureThreshold: 500 } }, {}],
     ['failure alerts that deploy switches on again', { alertConfig: { enabled: true, alertOnFailure: false, notificationProviders: [] } }, { alertConfig: { enabled: true } }],

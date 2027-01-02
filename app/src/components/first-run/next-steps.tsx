@@ -4,17 +4,20 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, Loader2 } from "lucide-react";
+import { Check, Loader2, UserPlus } from "lucide-react";
 
 import { firstStatusPage } from "@/actions/first-status-page";
 import { publishStatusPage } from "@/actions/publish-status-page";
+import { AddressField } from "@/components/status-pages/address-field";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
+import { IconChip } from "@/components/ui/icon-chip";
 import { Progress } from "@/components/ui/progress";
+import { useAppConfig } from "@/hooks/use-app-config";
 import { STATUS_PAGES_QUERY_KEY } from "@/hooks/use-status-pages";
 import type { FirstSteps } from "@/lib/first-run/types";
 import { PROJECT_HEADER } from "@/lib/project-header";
-import { cn } from "@/lib/utils";
+import { NAV } from "@/lib/nav-areas";
 import { FIRST_STEPS_QUERY_KEY, stepProgress } from "./use-first-steps";
 
 type StepProps<K extends keyof FirstSteps> = { projectId: string; step: NonNullable<FirstSteps[K]>; refresh: () => void };
@@ -54,7 +57,7 @@ function AlertStep({ projectId, step, refresh }: StepProps<"alert">) {
         <p>Make sure an alert reaches you before you need one. Add where alerts should go first.</p>
         <Actions>
           <Button size="sm" asChild>
-            <Link href="/notifications">Add an alert channel</Link>
+            <Link href="/notifications">Add a notification channel</Link>
           </Button>
         </Actions>
       </>
@@ -115,10 +118,29 @@ function OnCallStep({ step }: StepProps<"onCall">) {
   );
 }
 
-function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"statusPage"> & { monitor: FirstSteps["monitor"] }) {
+type StatusPageStepProps = StepProps<"statusPage"> & {
+  monitor: FirstSteps["monitor"];
+  /** What the person typed or sent. Kept outside the step, which goes away when it closes. */
+  typed: string | undefined;
+  setTyped: (address: string) => void;
+};
+
+function StatusPageStep({ projectId, step, refresh, monitor, typed, setTyped }: StatusPageStepProps) {
   const router = useRouter();
   const { busy, run, error } = useAction();
   const [review, setReview] = useState<string | null>(null);
+  const { statusPageDomain } = useAppConfig();
+  /** When the page exists but could not be published, `newAddress` is gone and the address sent still counts. */
+  const address = typed ?? step.newAddress;
+  const [addressError, setAddressError] = useState<string>();
+  /** The page, made now if there is none. Words about the address go to its field. */
+  const prepare = async () => {
+    setAddressError(undefined);
+    if (address !== undefined) setTyped(address);
+    const page = await firstStatusPage(monitor!.id, projectId, address);
+    if (!page.success && page.field) setAddressError(page.message);
+    return page;
+  };
   if (step.done) {
     return (
       <>
@@ -145,8 +167,8 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
   }
   const publish = () =>
     run("publish", async () => {
-      const page = await firstStatusPage(monitor.id, projectId);
-      if (!page.success) return page.message;
+      const page = await prepare();
+      if (!page.success) return page.field ? null : page.message;
       // Someone's own draft must not become public from here.
       if (page.review) {
         setReview(page.id);
@@ -159,8 +181,8 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
     });
   const preview = () =>
     run("preview", async () => {
-      const page = await firstStatusPage(monitor.id, projectId);
-      if (!page.success) return page.message;
+      const page = await prepare();
+      if (!page.success) return page.field ? null : page.message;
       refresh();
       router.push(`/status-pages/${page.id}/public`);
       return null;
@@ -168,6 +190,21 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
   return (
     <>
       <p>A public page that tells your users what is working. It starts with the site you just added.</p>
+      {address !== undefined && !review ? (
+        <div className="max-w-md text-foreground">
+          <AddressField
+            id="first-page-address"
+            domain={statusPageDomain}
+            value={address}
+            onChange={(value) => {
+              setTyped(value);
+              setAddressError(undefined);
+            }}
+            error={addressError}
+            disabled={busy !== null}
+          />
+        </div>
+      ) : null}
       {error}
       <Actions>
         {review ? (
@@ -194,16 +231,18 @@ export function NextSteps({ projectId, steps }: { projectId: string; steps: Firs
     void queryClient.invalidateQueries({ queryKey: FIRST_STEPS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: STATUS_PAGES_QUERY_KEY });
   };
+  const [typedAddress, setTypedAddress] = useState<string>();
   const shared = { projectId, refresh };
   const rows = [
-    steps.alert && { key: "alert", title: "Send a test alert", done: steps.alert.done, body: <AlertStep {...shared} step={steps.alert} /> },
-    steps.team && { key: "team", title: "Invite your team", done: steps.team.done, body: <TeamStep {...shared} step={steps.team} /> },
-    steps.onCall && { key: "on-call", title: "Set up on-call", done: steps.onCall.done, body: <OnCallStep {...shared} step={steps.onCall} /> },
+    steps.alert && { key: "alert", ...NAV.notifications, title: "Send a test alert", done: steps.alert.done, body: <AlertStep {...shared} step={steps.alert} /> },
+    steps.team && { key: "team", icon: UserPlus, tone: "blue" as const, title: "Invite your team", done: steps.team.done, body: <TeamStep {...shared} step={steps.team} /> },
+    steps.onCall && { key: "on-call", ...NAV.onCall, title: "Set up on-call", done: steps.onCall.done, body: <OnCallStep {...shared} step={steps.onCall} /> },
     steps.statusPage && {
       key: "status-page",
+      ...NAV.statusPages,
       title: "Publish a status page",
       done: steps.statusPage.done,
-      body: <StatusPageStep {...shared} step={steps.statusPage} monitor={steps.monitor} />,
+      body: <StatusPageStep {...shared} step={steps.statusPage} monitor={steps.monitor} typed={typedAddress} setTyped={setTypedAddress} />,
     },
   ].filter((row) => row !== undefined);
   // The first open step at the start; after that the person decides, so a step does not close when it ticks.
@@ -224,23 +263,18 @@ export function NextSteps({ projectId, steps }: { projectId: string; steps: Firs
         <Progress value={(done / total) * 100} aria-label="Next steps done" className="h-1.5 bg-muted" indicatorClassName="bg-success" />
       </div>
       <Accordion type="single" collapsible value={open} onValueChange={setOpen}>
-        {rows.map((row, index) => (
+        {rows.map((row) => (
           <AccordionItem key={row.key} value={row.key} className="border-b-0 border-t px-5">
             <AccordionTrigger className="gap-3 text-sm">
               <span className="flex items-center gap-3 text-left">
-                <span
-                  aria-hidden="true"
-                  className={cn("flex size-6 shrink-0 items-center justify-center rounded-full border text-xs tabular-nums", row.done ? "border-success/30 bg-success/10 text-success" : "text-muted-foreground")}
-                >
-                  {row.done ? <Check className="size-3.5" /> : index + 1}
-                </span>
+                <IconChip icon={row.done ? Check : row.icon} tone={row.done ? "emerald" : row.tone} size="md" />
                 <span>
                   {row.title}
                   {row.done ? <span className="sr-only"> (done)</span> : null}
                 </span>
               </span>
             </AccordionTrigger>
-            <AccordionContent className="space-y-3 pb-5 pl-9 text-muted-foreground">{row.body}</AccordionContent>
+            <AccordionContent className="space-y-3 pb-5 pl-11 text-muted-foreground">{row.body}</AccordionContent>
           </AccordionItem>
         ))}
       </Accordion>

@@ -20,6 +20,7 @@
     "---Respond---",
     "[Siren][Respond overview](/docs/app/investigate)",
     "investigate/incidents",
+    "investigate/on-call",
     "investigate/copilot",
     "investigate/deployments",
     "investigate/connectors",

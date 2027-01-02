@@ -26,7 +26,7 @@ import { evidenceSourceLabel } from "@/components/sre/connectors/connector-catal
 import { EvidenceDetailsDialog } from "@/components/sre/incidents/evidence-details-dialog";
 import { GenerateEvidenceBriefButton } from "@/components/sre/incidents/generate-evidence-brief-button";
 import { formatAgo } from "@/components/sre/incidents/incident-age";
-import { confidenceLabel, getInvestigationConclusion, PREVIOUS_CONCLUSION, rootCauseFromBrief, shownInvestigation } from "@/components/sre/incidents/incident-ai-summary-card";
+import { confidenceLabel, getInvestigationConclusion, PARTIAL_RESULT, PREVIOUS_CONCLUSION, rootCauseFromBrief, shownInvestigation } from "@/components/sre/incidents/incident-ai-summary-card";
 import { IconTile, SectionTitle, type IconTone } from "@/components/sre/incidents/incident-ui";
 import { InconclusiveHint, inconclusiveReason } from "@/components/sre/incidents/inconclusive-hint";
 import { InvestigationHypotheses } from "@/components/sre/incidents/investigation-hypotheses";
@@ -89,7 +89,7 @@ const OTHER_EVIDENCE = { label: "Evidence", icon: Database, tone: "slate" } as c
 
 function formatTime(value: Date | string | null) {
   if (!value) return null;
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
 }
 
 type EvidenceItem = SreIncidentDetail["evidence"][number];
@@ -291,11 +291,11 @@ export function InvestigationReport({
     !run && !useBrief ? getInvestigationConclusion(null, detail.triageSummary ?? null) : null;
   const conclusion = investigationConclusion ?? triageConclusion;
   const inconclusive = structured ? structured.outcome === "inconclusive" : false;
-  const confidence = confidenceLabel(structured ? String(structured.confidence) : incident.confidenceScore);
-  // Runs before structured output stored no score; show no rating rather than a misleading one.
-  const unrated = !structured && incident.confidenceScore === null;
+  const confidence = confidenceLabel(structured ? String(structured.confidence) : null);
+  // The incident's score belongs to the run that set its cause; a plain-text answer has none of its own.
+  const unrated = !structured;
   // Only a completed investigation is rated; a brief, a triage summary or a failed run's earlier text is not.
-  const showConfidence = !previous && run?.status === "completed" && Boolean(investigationConclusion) && !unrated;
+  const showConfidence = !previous && run?.status === "completed" && !run.partial && Boolean(investigationConclusion) && !unrated;
   const nextChecks = structured?.nextChecks ?? [];
   const staleBrief = detail.latestBrief?.agentStateSnapshot?.evidenceCount;
   const briefOutdated = typeof staleBrief === "number" && staleBrief < detail.evidence.length;
@@ -431,6 +431,7 @@ export function InvestigationReport({
             <div className="break-words rounded-lg border-l-2 border-violet-500/60 bg-muted/30 px-4 py-3 text-sm leading-relaxed">
               <SreMessageContent content={conclusion} />
             </div>
+            {investigationConclusion && run?.partial && <p className="text-xs text-muted-foreground">{PARTIAL_RESULT}</p>}
             {structured?.downgraded && (
               <p className="text-xs text-muted-foreground">
                 The model suggested a cause, but the cited evidence did not support it, so this is reported as inconclusive.

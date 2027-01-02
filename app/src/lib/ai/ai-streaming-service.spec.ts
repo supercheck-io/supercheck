@@ -7,6 +7,7 @@ jest.mock("@/lib/feature-flags", () => ({ isSelfHosted: () => false }));
 jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn() }));
 import { streamText } from "ai";
 import { aiRateLimiter } from "./ai-rate-limiter";
+import { getRedisConnection } from "@/lib/queue";
 import { AIStreamingService } from "./ai-streaming-service";
 
 describe("a provider failure, through the real AI SDK", () => {
@@ -15,11 +16,11 @@ describe("a provider failure, through the real AI SDK", () => {
   const usage = { inputTokens: { total: 1 }, outputTokens: { total: 1 } };
   const failure = (statusCode: number) =>
     new real.APICallError({ message: "provider said no", url: "https://ai.example.test", requestBodyValues: { prompt: "my-private-script" }, statusCode, isRetryable: false });
-  const answer = async (doStream: () => Promise<unknown>) => {
+  const answer = async (doStream: () => Promise<unknown>, request: { isReport?: boolean; idempotencyKey?: string } = {}) => {
     jest.mocked(streamText).mockImplementation(((options: Parameters<typeof real.streamText>[0]) =>
       real.streamText({ ...options, maxRetries: 0, model: new MockLanguageModelV3({ doStream: doStream as never }) } as never)) as never);
     const onNoContent = jest.fn(async () => undefined);
-    const { stream } = await AIStreamingService.generateStreamingResponse({ prompt: "my-private-script", orgId: "org", onNoContent });
+    const { stream } = await AIStreamingService.generateStreamingResponse({ prompt: "my-private-script", orgId: "org", onNoContent, ...request });
     return { body: await new Response(stream).text(), onNoContent };
   };
   let logged: jest.SpyInstance;
@@ -41,6 +42,67 @@ describe("a provider failure, through the real AI SDK", () => {
     expect(body).toContain("half a scr");
     expect(body).toContain('"type":"error"');
     expect(body).not.toContain('"type":"done"');
+  });
+
+  it.each([
+    ["a cut script ends with an error that says why", "length", false, { code: "too_long", done: false, note: false, cached: false }],
+    ["a cut report ends as done with a note", "length", true, { code: undefined, done: true, note: true, cached: false }],
+    ["a complete script ends as done", "stop", false, { code: undefined, done: true, note: false, cached: true }],
+    ["a complete report ends as done", "stop", true, { code: undefined, done: true, note: false, cached: true }],
+  ])("%s, keeps its credit, and only a complete answer is cached", async (_name, unified, isReport, expected) => {
+    const redis = { get: jest.fn(async () => null), set: jest.fn() };
+    jest.mocked(getRedisConnection).mockResolvedValue(redis as never);
+    const { body, onNoContent } = await answer(async () => ({
+      stream: simulateReadableStream({
+        chunks: [
+          { type: "stream-start", warnings: [] },
+          { type: "text-start", id: "t" },
+          { type: "text-delta", id: "t", delta: "await page.goto(" },
+          { type: "text-end", id: "t" },
+          { type: "finish", finishReason: { unified, raw: unified }, usage },
+        ],
+      }),
+    }), { isReport, idempotencyKey: "key" });
+    const events = body.trim().split("\n\n").map((line) => JSON.parse(line.slice(6)) as { type: string; content?: string; code?: string; error?: string });
+    const text = events.map((event) => event.content ?? "").join("");
+    expect(text).toMatch(/^await page\.goto\(/);
+    const last = events.at(-1)!;
+    expect({ code: last.code, done: last.type === "done", note: text.includes("This report was cut"), cached: redis.set.mock.calls.length > 0 }).toEqual(expected);
+    if (expected.code) expect(last.error).toBe("The AI answer was too long and was cut. Try a shorter script or request.");
+    expect(onNoContent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a script says why", false, true],
+    ["a report gets the general error", true, false],
+  ])("when the limit is used up before any text, %s and gives the credit back", async (_name, isReport, saysTooLong) => {
+    const { body, onNoContent } = await answer(async () => ({
+      stream: simulateReadableStream({
+        chunks: [{ type: "stream-start", warnings: [] }, { type: "finish", finishReason: { unified: "length", raw: "length" }, usage }],
+      }),
+    }), { isReport });
+    expect(body).toContain('"type":"error"');
+    expect(body.includes('"code":"too_long"')).toBe(saysTooLong);
+    expect(onNoContent).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["script", false], ["report", true]])("ends a %s the provider filtered half way with an error, and does not cache it", async (_name, isReport) => {
+    const redis = { get: jest.fn(async () => null), set: jest.fn() };
+    jest.mocked(getRedisConnection).mockResolvedValue(redis as never);
+    const { body } = await answer(async () => ({
+      stream: simulateReadableStream({
+        chunks: [
+          { type: "stream-start", warnings: [] },
+          { type: "text-start", id: "t" },
+          { type: "text-delta", id: "t", delta: "await page.goto(" },
+          { type: "text-end", id: "t" },
+          { type: "finish", finishReason: { unified: "content-filter", raw: "content_filter" }, usage },
+        ],
+      }),
+    }), { isReport, idempotencyKey: "key" });
+    expect(body).toContain('"type":"error"');
+    expect(body).not.toContain('"type":"done"');
+    expect(redis.set).not.toHaveBeenCalled();
   });
 
   it("says when the provider's rate limit was hit, and gives the credit back", async () => {

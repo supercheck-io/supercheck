@@ -497,6 +497,10 @@ describe("stored legacy location policy", () => {
   ])("still rejects another bad %s", (field, change) => {
     expect(run({ locationConfig: { ...legacy.locationConfig, ...change } }, legacy)).toMatchObject({ success: false, details: expect.stringContaining(field) });
   });
+  it("accepts another saved setting of the wrong type that comes back unchanged, and rejects a changed one", () => {
+    expect(run({ keywordInBody: ["ok"] }, { keywordInBody: ["ok"] })).toEqual({ success: true });
+    expect(run({ keywordInBody: ["new"] }, { keywordInBody: ["ok"] })).toMatchObject({ success: false });
+  });
   it("still rejects a bad value on a monitor that stored none", () => {
     expect(run(legacy, {})).toMatchObject({ success: false });
     expect(run(legacy, undefined)).toMatchObject({ success: false });
@@ -549,6 +553,13 @@ describe("settings that would be ignored or could never work", () => {
     expect(validateMonitorConfiguration({ type: "heartbeat", target: "", config, storedConfig: config, incomingConfig: config })).toEqual({ success: true });
   });
 
+  it("refuses a new host that ends in a number and is no IPv4 address, but keeps a saved one editable", () => {
+    const ping = (target: string, incomingTarget?: string) => validateMonitorConfiguration({ type: "ping_host", target, incomingTarget, config: {}, incomingConfig: {} });
+    for (const bad of ["999.1.1.1", "1.2.3", "host.256"]) expect(ping(bad, bad)).toMatchObject({ success: false, error: "Invalid monitor target" });
+    for (const good of ["10.0.0.1", "4.example.com", "db1", "::1"]) expect(ping(good, good)).toEqual({ success: true });
+    expect(ping("999.1.1.1")).toEqual({ success: true });
+  });
+
   describe("ports Supercheck Cloud cannot reach", () => {
     const selfHosted = process.env.SELF_HOSTED;
     afterEach(() => {
@@ -580,5 +591,46 @@ describe("settings that would be ignored or could never work", () => {
       process.env.SELF_HOSTED = "true";
       expect(port(6443)).toEqual({ success: true });
     });
+  });
+});
+
+describe("config value types the worker compares", () => {
+  const save = (config: object, storedConfig?: object) =>
+    validateMonitorConfiguration({ type: "website", target: "https://example.com", config, incomingConfig: config, storedConfig });
+
+  it.each([
+    ["keywordInBody", 200],
+    ["keywordInBody", ["ok"]],
+    ["keywordInBodyShouldBePresent", "true"],
+    ["keywordInBodyShouldBePresent", "false"],
+    ["expectClosed", "true"],
+    ["expectClosed", 1],
+    ["sslCheckFrequencyHours", "daily"],
+    ["sslCheckFrequencyHours", "24"],
+    ["sslCheckFrequencyHours", 0],
+    ["sslCheckFrequencyHours", 1.5],
+    ["sslCheckFrequencyHours", 8761],
+    ["headers", ["X-Test: 1"]],
+    ["headers", "X-Test: 1"],
+  ])("rejects %s set to %j and names the field", (key, value) => {
+    expect(save({ [key]: value })).toMatchObject({ success: false, details: expect.stringContaining(`config.${key} must be`) });
+  });
+
+  it.each([
+    { keywordInBody: "ok", keywordInBodyShouldBePresent: false, expectClosed: true, sslCheckFrequencyHours: 24, headers: { "X-Test": "1" } },
+    { keywordInBody: "", sslCheckFrequencyHours: 1 },
+    { sslCheckFrequencyHours: 8760 },
+    // A PATCH deletes a setting with null.
+    { keywordInBody: null, keywordInBodyShouldBePresent: null, expectClosed: null, sslCheckFrequencyHours: null, headers: null },
+    { keywordInBody: undefined, keywordInBodyShouldBePresent: undefined, expectClosed: undefined, sslCheckFrequencyHours: undefined },
+  ])("accepts %j", (config) => {
+    expect(save(config)).toEqual({ success: true });
+  });
+
+  it("does not let a stored bad value block an edit, but refuses a new one", () => {
+    const legacy = { sslCheckFrequencyHours: "daily", keywordInBodyShouldBePresent: "true" };
+    expect(save({ ...legacy, timeoutSeconds: 20 }, legacy)).toEqual({ success: true });
+    expect(validateMonitorConfiguration({ type: "website", target: "https://example.com", config: legacy, storedConfig: legacy })).toEqual({ success: true });
+    expect(save({ ...legacy, keywordInBodyShouldBePresent: "false" }, legacy)).toMatchObject({ success: false });
   });
 });

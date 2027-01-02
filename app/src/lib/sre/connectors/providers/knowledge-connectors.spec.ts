@@ -174,6 +174,18 @@ describe("Jira connector", () => {
     ).toContain('text ~ "say \\"hi\\" \\\\"');
   });
 
+  it.each([
+    ["jira", "https://jira.acme.io", { name: "bot", displayName: "Bot" }],
+    ["confluence", "https://wiki.acme.io", { results: [], size: 0 }],
+    ["notion", undefined, { object: "user", id: "u1" }],
+  ])("tests a %s connection by what it answers, not only by its 200", async (type, endpointUrl, good) => {
+    const connector = createDirectConnector({ ...base, type: type as typeof base.type, endpointUrl, credential: { secret: "tok" } });
+    global.fetch = jest.fn().mockResolvedValue(ok(good)) as unknown as typeof fetch;
+    expect((await connector.validate()).status).toBe("valid");
+    global.fetch = jest.fn().mockResolvedValue(ok({ error: "Access denied" })) as unknown as typeof fetch;
+    expect(await connector.validate()).toMatchObject({ status: "unreachable", message: expect.stringContaining("Check the URL and access") });
+  });
+
   it("explains Cloud auth mistakes and classifies rejected credentials", async () => {
     const noEmail = createDirectConnector({
       ...base,
@@ -453,7 +465,7 @@ describe("Notion connector", () => {
   it("requires a token and validates through users/me", async () => {
     const noToken = createDirectConnector({ ...notionBase });
     expect((await noToken.validate()).status).toBe("invalid_credentials");
-    const fetchMock = jest.fn().mockResolvedValue(ok({}));
+    const fetchMock = jest.fn().mockResolvedValue(ok({ object: "user" }));
     global.fetch = fetchMock as unknown as typeof fetch;
     const connector = createDirectConnector({
       ...notionBase,
@@ -575,4 +587,11 @@ describe("third-party fields reach the model fenced", () => {
     expect(fenceUntrustedTitle("MCP", "a <<< b\nc")).toBe("[Untrusted MCP title] a b c");
     expect(fenceUntrustedTitle("Notion", "  ")).toBe("[Untrusted Notion title] item");
   });
+});
+
+it.each(["jira", "confluence"] as const)("%s: a sign-in page instead of JSON names the endpoint, not the page", async (type) => {
+  global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => JSON.parse("<html>Sign in</html>") })) as unknown as typeof fetch;
+  const connector = createDirectConnector({ ...base, type, endpointUrl: "https://acme.atlassian.net", credential: { apiKey: "token", email: "a@acme.test" } });
+  const result = await connector.validate();
+  expect(result).toMatchObject({ status: "unreachable", message: "the endpoint did not answer with JSON; check the endpoint URL" });
 });

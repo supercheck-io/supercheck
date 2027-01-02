@@ -48,6 +48,7 @@ describe("LoginForm on Cloud", () => {
     ["a plain visit", {}, "/", "/setup"],
     ["a campaign link", { attributionPath: "/setup?utm_source=x" }, "/", "/setup?utm_source=x"],
     ["a link that continues somewhere", { nextPath: "/device?code=AB" }, "/device?code=AB", undefined],
+    ["a page of an existing workspace", { nextPath: "/on-call" }, "/on-call", "/setup"],
     ["an invitation", { inviteToken: "tok" }, "/invite/tok", undefined],
   ])("sends a new GitHub or Google account to setup from %s, and others where they were going", (_label, props, callbackUrl, newUserCallbackUrl) => {
     render(<LoginForm {...base} {...props} />);

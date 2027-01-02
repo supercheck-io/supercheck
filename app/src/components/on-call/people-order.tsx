@@ -34,7 +34,7 @@ export function PeopleOrder({ id, members, onChange, people, candidates, current
             <li key={member.id} className="flex items-center gap-1 py-1.5 pl-3 pr-1.5">
               <span className="w-5 shrink-0 text-sm tabular-nums text-muted-foreground">{index + 1}</span>
               <div className="min-w-0 flex-1">
-                <UserCell name={label(member)} userId={member.id} />
+                <UserCell name={label(member)} userId={member.id} image={member.image} />
                 {detail?.(index) && <p className="text-xs text-muted-foreground">{detail(index)}</p>}
               </div>
               <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`Move ${member.name} up`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp className="h-4 w-4" /></Button>

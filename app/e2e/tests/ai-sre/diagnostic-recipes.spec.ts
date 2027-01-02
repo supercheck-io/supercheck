@@ -35,12 +35,12 @@ test.describe("AI SRE saved queries @aisre @diagnostics @critical", () => {
 
       await page.goto("/org-admin?tab=integrations", { waitUntil: "load" });
       await page
-        .getByRole("button", { name: "Add connector", exact: true })
+        .getByRole("button", { name: "Add integration", exact: true })
         .click();
       const connectorDialog = page.getByRole("dialog", {
-        name: "Add connector",
+        name: "Add integration",
       });
-      await connectorDialog.getByLabel("Connector type").click();
+      await connectorDialog.getByLabel("Integration type").click();
       await page.getByRole("option", { name: "GitHub", exact: true }).click();
       await connectorDialog.getByLabel("Title *").fill(connectorName);
       await connectorDialog
@@ -50,7 +50,7 @@ test.describe("AI SRE saved queries @aisre @diagnostics @critical", () => {
         .getByLabel("Credential value")
         .fill(`e2e_not_a_real_token_${suffix}`);
       await connectorDialog
-        .getByRole("button", { name: "Add connector", exact: true })
+        .getByRole("button", { name: "Add integration", exact: true })
         .click();
       await expect(connectorDialog).toBeHidden();
       await expect(
@@ -83,7 +83,7 @@ test.describe("AI SRE saved queries @aisre @diagnostics @critical", () => {
         name: "Add saved query",
       });
       const connectorField = queryDialog
-        .getByText("Connector", { exact: true })
+        .getByText("Integration", { exact: true })
         .locator("..");
       await connectorField.getByRole("combobox").click();
       await page
@@ -105,7 +105,7 @@ test.describe("AI SRE saved queries @aisre @diagnostics @critical", () => {
         .click();
       await expect(
         page.getByText(
-          "promql diagnostic queries are not supported for github connectors",
+          "promql diagnostic queries are not supported for github integrations",
         ),
       ).toBeVisible();
       await expect(queryDialog).toBeVisible();
@@ -173,8 +173,8 @@ test.describe("AI SRE saved queries @aisre @diagnostics @critical", () => {
         "Query ID",
         "Title",
         "Template",
-        "Connector",
-        "Connector type",
+        "Integration",
+        "Integration type",
         "Type",
         "Limits",
         "Status",

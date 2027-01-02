@@ -69,8 +69,6 @@ describe("NextBullBoardAdapter write routes (real Bull Board routes)", () => {
       if (status !== 405) allowed.push(`${[...route.methods]} ${route.matchers.map((matcher) => matcher.originalRoute)}`);
     }
     expect(allowed.sort()).toEqual([
-      "PATCH /api/queues/:queueName/:jobId/update-data",
-      "POST /api/queues/:queueName/add",
       "PUT /api/queues/:queueName/:jobId/clean",
       "PUT /api/queues/:queueName/:jobId/promote",
       "PUT /api/queues/:queueName/:jobId/retry",

@@ -111,7 +111,7 @@ describe("AICreateViewer editor sync", () => {
 
     expect(screen.getByTestId("editor-value")).toHaveTextContent("final script");
     expect(mockModels[0].text).toBe("final script");
-    fireEvent.click(screen.getByRole("button", { name: "Apply to Editor" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply to editor" }));
     expect(props.onAccept).toHaveBeenCalledWith("final script");
   });
 
@@ -124,7 +124,7 @@ describe("AICreateViewer editor sync", () => {
     rerender(<AICreateViewer {...props} generatedScript="const a = 1;" />);
 
     expect(screen.getByTestId("editor-value")).toHaveTextContent("const a = 1;");
-    fireEvent.click(screen.getByRole("button", { name: "Apply to Editor" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply to editor" }));
     expect(props.onAccept).toHaveBeenCalledWith("const a = 1;");
   });
 });

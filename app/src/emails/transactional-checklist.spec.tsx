@@ -295,7 +295,7 @@ describe("account emails (F13, F15, F16)", () => {
       "existing-account": "You already have an account",
       "organization-invitation": "Join Acme on Supercheck",
       "members-joined": "Ada joined Acme",
-      "test-email": "Test email",
+      "test-email": "Test alert",
       "usage-notification": "Usage at 80% of your plan",
     });
   });

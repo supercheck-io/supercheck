@@ -56,7 +56,8 @@ it.each(["project_viewer", "project_editor", "project_admin", "org_admin"])("let
 it("allows leaving an organization with no projects", async () => {
   orgProjects = [];
   await leaveOrganization("org-1");
-  expect(tx.delete).toHaveBeenCalledTimes(1);
+  expect(tx.delete).not.toHaveBeenCalledWith(projectMembers);
+  expect(tx.delete).toHaveBeenCalledWith(member);
   expect(sql(updateWhere.mock.calls[0][0]).params).toEqual(["user-1", "org-1"]);
 });
 it("rejects an owner before any destructive operation", async () => {

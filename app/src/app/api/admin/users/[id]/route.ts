@@ -1,11 +1,13 @@
 import { isUuid } from "@/lib/uuid";
+import { isUniqueViolation } from "@/lib/auth/device-authorization";
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/utils/db';
 import { user, session } from '@/db/schema';
 import { requireAdmin } from '@/lib/admin';
 import { revokeUserApiCredentials } from '@/lib/security/password-reset-cleanup';
-import { adminDeniedResponse } from '@/lib/admin-errors';
+import { AdminAccessDeniedError, adminDeniedResponse } from '@/lib/admin-errors';
+import { hasSuperAdminPower } from '@/lib/rbac/super-admin-power';
 import { getCurrentUser } from '@/lib/session';
 import { auth } from '@/utils/auth';
 import { headers } from 'next/headers';
@@ -162,6 +164,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   } catch (error) {
     const denied = adminDeniedResponse(error);
     if (denied) return denied;
+    if (isUniqueViolation(error)) return NextResponse.json({ success: false, error: 'Another user already has this email' }, { status: 409 });
     console.error('Admin user PUT error:', safeErrorFields(error));
     return NextResponse.json(
       { success: false, error: 'Failed to update user' },
@@ -293,6 +296,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const { action, organizationId } = body;
     
     if (action === 'impersonate') {
+      if (organizationId && !isUuid(organizationId)) return NextResponse.json({ success: false, error: 'Invalid organization' }, { status: 400 });
       // Nested impersonation would record the impersonated admin, not the real one, as the actor.
       if (await isImpersonatedSession()) {
         return NextResponse.json(
@@ -361,6 +365,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           );
         }
 
+        // The admin was checked before the lock. A demotion ends the impersonations it finds once, so it must find this one or stop it here.
+        const [admin] = await tx
+          .select({ role: user.role, twoFactorEnabled: user.twoFactorEnabled })
+          .from(user)
+          .where(eq(user.id, sessionData.user.id))
+          .limit(1)
+          .for('share');
+        if (!admin || !hasSuperAdminPower(admin.role, admin.twoFactorEnabled)) throw new AdminAccessDeniedError();
+
         // Note: We don't create defaults during impersonation
         // This allows admins to impersonate invited users without creating unwanted organizations
 
@@ -410,72 +423,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             name: targetUser.name,
             email: targetUser.email
           }
-        }
-      });
-    }
-    
-    if (action === 'stop-impersonation') {
-      // Get current session
-      const sessionData = await auth.api.getSession({
-        headers: await headers(),
-      });
-      
-      if (!sessionData?.session?.id) {
-        return NextResponse.json(
-          { success: false, error: 'No active session' },
-          { status: 401 }
-        );
-      }
-
-      // Get current session data to find original user
-      const [currentSession] = await db
-        .select()
-        .from(session)
-        .where(eq(session.token, sessionData.session.token))
-        .limit(1);
-
-      if (!currentSession?.impersonatedBy) {
-        return NextResponse.json(
-          { success: false, error: 'Not currently impersonating' },
-          { status: 400 }
-        );
-      }
-
-      // Log the stop impersonation event before restoring session
-      await logImpersonationEvent(
-        currentSession.impersonatedBy,
-        currentSession.userId,
-        'stop',
-        {
-          sessionToken: sessionData.session.token.substring(0, 8) + '...' // Log only partial token for security
-        }
-      );
-
-      // Query admin's original organization context from their most recent non-impersonated session
-      // This allows us to restore the admin to their original context (security fix)
-      const [adminSession] = await db
-        .select({ activeOrganizationId: session.activeOrganizationId })
-        .from(session)
-        .where(eq(session.userId, currentSession.impersonatedBy))
-        .limit(1);
-
-      // Restore original user session with admin's org context
-      // This ensures the admin returns to their correct organization context
-      await db
-        .update(session)
-        .set({
-          userId: currentSession.impersonatedBy,
-          impersonatedBy: null,
-          activeOrganizationId: adminSession?.activeOrganizationId || null, // Restore admin's org context
-          activeProjectId: null, // Clear project context to force admin's default project
-          updatedAt: new Date()
-        })
-        .where(eq(session.token, sessionData.session.token));
-      
-      return NextResponse.json({
-        success: true,
-        data: {
-          message: 'Impersonation stopped, returned to admin account'
         }
       });
     }

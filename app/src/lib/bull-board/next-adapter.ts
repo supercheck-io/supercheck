@@ -119,11 +119,12 @@ const ensureArray = <T>(value: T | T[]): T[] => (Array.isArray(value) ? value : 
  * The dashboard writes we allow. Anything else a Bull Board release adds is refused until it is reviewed: wiping a
  * queue, editing or removing a schedule and capping a queue's concurrency (all new in 8.x) can stop deletions,
  * retention or status page updates until the app restarts, because only job and monitor schedules are repaired.
+ * Adding a job or editing its data is refused because the dashboard shows data without customer secrets (hide-credentials.ts)
+ * and would save that shortened copy over the real one.
  */
 const ALLOWED_WRITES = new Set([
   "/api/queues/pause",
   "/api/queues/resume",
-  "/api/queues/:queueName/add",
   "/api/queues/:queueName/retry/:queueStatus",
   "/api/queues/:queueName/promote",
   "/api/queues/:queueName/clean/:queueStatus",
@@ -133,7 +134,6 @@ const ALLOWED_WRITES = new Set([
   "/api/queues/:queueName/:jobId/retry",
   "/api/queues/:queueName/:jobId/clean",
   "/api/queues/:queueName/:jobId/promote",
-  "/api/queues/:queueName/:jobId/update-data",
 ]);
 
 const isAllowedRoute = ({ method, route }: AppControllerRoute): boolean =>

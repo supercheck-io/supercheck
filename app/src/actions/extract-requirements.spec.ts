@@ -47,6 +47,7 @@ jest.mock("@/utils/db", () => ({
 
 jest.mock("@/lib/project-context", () => ({
   requireProjectContext: jest.fn(),
+  PROJECT_MISMATCH_MESSAGE: "Project changed in another tab",
 }));
 
 jest.mock("@/lib/rbac/middleware", () => ({
@@ -209,6 +210,13 @@ describe("extractRequirementsFromDocument", () => {
     mockRequireProjectContext.mockResolvedValue(mockProjectContext);
     mockCheckPermissionWithContext.mockReturnValue(true);
     mockGetActiveOrganization.mockResolvedValue({ id: testOrgId, tier: "plus" });
+  });
+
+  it("refuses, before doing anything, when another tab switched the project", async () => {
+    const result = await extractRequirementsFromDocument(new MockFormData() as unknown as FormData, "another-project");
+
+    expect(result).toEqual({ success: false, error: "Project changed in another tab" });
+    expect(mockCheckPermissionWithContext).not.toHaveBeenCalled();
   });
 
   // ============================================================================
@@ -481,6 +489,25 @@ describe("extractRequirementsFromDocument", () => {
     expect(result.error).toBeUndefined();
     expect(result.success).toBe(true);
     expect(result.requirements?.length).toBeGreaterThan(0);
+  });
+
+  it("keeps a requirement whose description or priority the AI left empty or misspelled", async () => {
+    (generateText as jest.Mock).mockResolvedValueOnce({
+      text: JSON.stringify([
+        { title: "User can log in", description: null, priority: "high" },
+        { title: "User can log out", description: "Ends the session", priority: "High" },
+        { title: "User can reset a password", description: "d".repeat(2500), priority: "low" },
+      ]),
+      usage: { totalTokens: 1 },
+    });
+    const formData = new MockFormData() as unknown as FormData;
+    formData.append("file", createMockFile("Requirements".padEnd(100, "."), "test.txt", { type: "text/plain" }));
+    const { requirements } = await extractRequirementsFromDocument(formData);
+    expect(requirements?.map((r) => [r.title, r.description?.length, r.priority])).toEqual([
+      ["User can log in", undefined, "high"],
+      ["User can log out", 16, undefined],
+      ["User can reset a password", 2000, "low"],
+    ]);
   });
 
   it("sends dollar signs in the document to the AI unchanged", async () => {

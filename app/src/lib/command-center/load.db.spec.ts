@@ -25,7 +25,7 @@ import type { AuthContext } from "@/lib/auth-context";
 import { failedJobs } from "@/lib/mobile/home";
 import { getMobileHome } from "@/lib/mobile/home-screen";
 import { getMobileOnCall } from "@/lib/mobile/on-call";
-import { getCommandCenter, getProjectUptime } from "./load";
+import { getCommandCenter, getProjectUptime, getServiceHealthStates } from "./load";
 import { sentence } from "./format";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
@@ -115,6 +115,14 @@ async function addStatusPage(name = "Acme status", update?: string) {
   if (update) await mockDatabase.insert(schema.incidents).values({ statusPageId: row!.id, name: "Down", status: update as "investigating" });
   return row!.id;
 }
+async function addComponent(statusPageId: string, { monitorId, serviceId, showcase = true }: { monitorId?: string; serviceId?: string; showcase?: boolean }) {
+  const [row] = await mockDatabase.insert(schema.statusPageComponents).values({ statusPageId, name: "Part", serviceId, showcase }).returning();
+  if (monitorId) await mockDatabase.insert(schema.statusPageComponentMonitors).values({ componentId: row!.id, monitorId });
+}
+async function addJob(name: string, status?: "passed" | "failed", minutes = 5) {
+  const [row] = await mockDatabase.insert(schema.jobs).values({ ...scope(org), name } as typeof schema.jobs.$inferInsert).returning();
+  if (status) await mockDatabase.insert(schema.runs).values({ jobId: row!.id, projectId: org.projectId, status, createdAt: ago(minutes), completedAt: ago(minutes) } as typeof schema.runs.$inferInsert);
+}
 async function page(incidentId: string, userId: string, place = org) {
   const [incident] = await mockDatabase.select().from(schema.sreIncidents).where(eq(schema.sreIncidents.id, incidentId));
   const [run] = await mockDatabase.insert(schema.onCallRuns)
@@ -160,6 +168,37 @@ it("shows nothing of another project or organization", async () => {
   expect(data(home.onCall)).toEqual({ kind: "none", canSetUp: true });
 });
 
+it("does not call it a likely cause when the investigation found none", async () => {
+  await addIncident("Checkout is failing", { rootCauseSummary: "No evidence is available for this incident.", confidenceScore: "0" });
+  expect((await load()).line.cause ?? null).toBeNull();
+  await mockDatabase.update(schema.sreIncidents).set({ rootCauseSummary: "The payment service returns errors.", confidenceScore: "0.62" });
+  expect((await load()).line.cause).toBe("The payment service returns errors.");
+});
+
+it("lists a failed job once: as its open incident, or as the job when that is not open", async () => {
+  await addIncident("Checkout is failing", { severity: "sev1" });
+  const nightly = await addIncident("Nightly export: job failed", { severity: "sev3" });
+  const rows = await mockDatabase.insert(schema.jobs).values(["Nightly export", "Smoke tests"].map((name) => ({ ...scope(org), name })) as Array<typeof schema.jobs.$inferInsert>).returning();
+  await mockDatabase.insert(schema.runs).values(rows.map((job) => ({ jobId: job.id, projectId: org.projectId, status: "failed", createdAt: ago(5), completedAt: ago(4) })) as Array<typeof schema.runs.$inferInsert>);
+  await addAlert({ sourceType: "job", sourceId: rows[0]!.id }, nightly);
+  const { alsoOpen } = await load();
+  expect(alsoOpen.incidents.map((incident) => incident.title)).toEqual(["Nightly export: job failed"]);
+  expect(alsoOpen.jobs.map((job) => job.jobName)).toEqual(["Smoke tests"]);
+  await mockDatabase.update(schema.sreIncidents).set({ status: "resolved", resolvedAt: ago(1) }).where(eq(schema.sreIncidents.id, nightly));
+  expect((await load()).alsoOpen.jobs.map((job) => job.jobName).sort()).toEqual(["Nightly export", "Smoke tests"]);
+});
+
+it("lists a job once also when its incident is the last of a full list", async () => {
+  for (let i = 1; i <= 10; i += 1) await addIncident(`Incident ${i}`, { severity: "sev2" });
+  const last = await addIncident("Nightly export: job failed", { severity: "sev4" });
+  const [job] = await mockDatabase.insert(schema.jobs).values({ ...scope(org), name: "Nightly export" } as typeof schema.jobs.$inferInsert).returning();
+  await mockDatabase.insert(schema.runs).values({ jobId: job!.id, projectId: org.projectId, status: "failed", createdAt: ago(5), completedAt: ago(4) } as typeof schema.runs.$inferInsert);
+  await addAlert({ sourceType: "job", sourceId: job!.id }, last);
+  const { alsoOpen } = await load();
+  expect(alsoOpen.incidents.at(-1)!.title).toBe("Nightly export: job failed");
+  expect(alsoOpen.jobs).toEqual([]);
+});
+
 it("puts the worst incident first, one that is only watched last, and does not list what is in the top line twice", async () => {
   const checkout = await addMonitor("Checkout API", { status: "down" });
   await addIncident("Being watched", { severity: "sev1", status: "verifying" });
@@ -199,9 +238,10 @@ it("says a watched service works again only when its monitors are up", async () 
 });
 
 it("turns red when a watched incident's monitor is down again, also behind one whose fix holds", async () => {
-  await addStatusPage();
+  const statusPage = await addStatusPage();
   await affects(await addIncident("Search is slow", { severity: "sev1", status: "verifying" }), await addMonitor("Search"));
   const monitor = await addMonitor("Checkout API");
+  await addComponent(statusPage, { monitorId: monitor });
   const incident = await addIncident("Checkout is failing", { severity: "sev3", status: "verifying" });
   await affects(incident, monitor);
   await page(incident, me);
@@ -225,6 +265,146 @@ it("shows a down monitor without an incident before an incident that is only wat
   expect(title(home)).toBe("Nightly backup is down");
   expect(home.alsoOpen.incidents.map((incident) => incident.title)).toEqual(["Search is slow"]);
   expect(home.alsoOpen.monitors).toEqual([]);
+});
+
+it("stops calling an acknowledged incident broken once the alert that opened it recovered", async () => {
+  const monitor = await addMonitor("Checkout API");
+  const incident = await addIncident("Checkout is failing", { acknowledgedAt: ago(1) });
+  await affects(incident, monitor);
+  const says = async () => sentence((await load()).line.text, NOW.getTime());
+  await addAlert({ sourceId: monitor }, incident);
+  expect(await says()).not.toContain("up again");
+  await mockDatabase.update(schema.sreAlertEvents).set({ status: "resolved" });
+  expect(await says()).toBe("Its monitor is up again. Resolve the incident when you are sure.");
+});
+
+it("does not call an incident recovered that a person declared, or whose monitor was not checked lately", async () => {
+  await addMonitor("Checked now");
+  const says = async () => sentence((await load()).line.text, NOW.getTime());
+  const declared = await addIncident("Payments look wrong", { acknowledgedAt: ago(1) });
+  const joined = await addMonitor("Checkout API");
+  await affects(declared, joined);
+  await addAlert({ sourceId: joined, status: "resolved" }, declared, "related");
+  expect(await says()).not.toContain("up again");
+  await mockDatabase.update(schema.sreIncidentAlerts).set({ role: "trigger" });
+  expect(await says()).toContain("up again");
+  await mockDatabase.update(schema.monitors).set({ lastCheckAt: ago(300) }).where(eq(schema.monitors.id, joined));
+  expect(await says()).not.toContain("up again");
+});
+
+it("does not call an incident recovered that a person reopened after its monitor recovered, or whose job alert is part of it", async () => {
+  const monitor = await addMonitor("Checkout API");
+  const incident = await addIncident("Checkout is failing", { acknowledgedAt: ago(1), createdAt: ago(60), reopenedAt: ago(5), alertCount: 0 });
+  await affects(incident, monitor);
+  const alert = await addAlert({ sourceId: monitor, status: "resolved", resolvedAt: ago(20) }, incident);
+  const says = async () => sentence((await load()).line.text, NOW.getTime());
+  expect(await says()).not.toContain("up again");
+  await mockDatabase.update(schema.sreAlertEvents).set({ resolvedAt: ago(2) }).where(eq(schema.sreAlertEvents.id, alert));
+  expect(await says()).toContain("up again");
+  await addAlert({ sourceType: "job", sourceId: randomUUID(), status: "resolved" }, incident, "related");
+  expect(await says()).not.toContain("up again");
+});
+
+it("shows an incident that still hurts before a more severe one that has recovered", async () => {
+  const fine = await addMonitor("Checkout API");
+  const broken = await addMonitor("Cart", { status: "down" });
+  const over = await addIncident("Checkout was failing", { severity: "sev1", acknowledgedAt: ago(1) });
+  const open = await addIncident("Cart is failing", { severity: "sev2" });
+  await affects(over, fine);
+  await affects(open, broken);
+  await addAlert({ sourceId: fine, status: "resolved" }, over);
+  await addAlert({ sourceId: broken }, open);
+  const home = await load();
+  expect(home.line).toMatchObject({ kind: "incident", title: ["Cart is failing"] });
+  expect(home.alsoOpen.incidents.map((incident) => incident.id)).toEqual([over]);
+});
+
+it("does not say recovered while an incident without a monitor waits behind many recovered ones, in few reads", async () => {
+  const fine = await addMonitor("Checkout API");
+  for (let i = 0; i < 160; i += 1) {
+    const over = await addIncident(`Over ${i}`, { severity: "sev1", acknowledgedAt: ago(1) });
+    await affects(over, fine);
+    await addAlert({ sourceId: fine, status: "resolved", dedupKey: `over-${i}` }, over);
+  }
+  await addIncident("Payments look wrong", { severity: "sev2" });
+  const reads = jest.spyOn(mockDatabase, "select");
+  const home = await load();
+  expect(reads.mock.calls.filter(([fields]) => fields && "outage" in fields)).toHaveLength(2);
+  expect(home.line).toMatchObject({ kind: "incident", title: ["Payments look wrong"] });
+  // One is in the line above the list: the list still fills with those that hurt.
+  for (let i = 0; i < 52; i += 1) await addIncident(`Hurts ${i}`, { severity: "sev2" });
+  const full = await load();
+  expect(full.alsoOpen.incidents.filter((incident) => incident.title.startsWith("Over"))).toEqual([]);
+  expect(full.alsoOpen.incidents).toHaveLength(50);
+});
+
+it("lists every incident that still hurts when only some of those read first do", async () => {
+  const fine = await addMonitor("Checkout API");
+  for (let i = 0; i < 51; i += 1) {
+    const over = await addIncident(`Over ${i}`, { severity: "sev1", acknowledgedAt: ago(1), createdAt: ago(60) });
+    await affects(over, fine);
+    await addAlert({ sourceId: fine, status: "resolved", dedupKey: `over-${i}` }, over);
+  }
+  await addIncident("Payments look wrong", { severity: "sev1", createdAt: ago(30) });
+  for (let i = 0; i < 3; i += 1) await addIncident(`Hurts ${i}`, { severity: "sev2" });
+  const home = await load();
+  expect(home.line).toMatchObject({ kind: "incident", title: ["Payments look wrong"] });
+  expect(home.alsoOpen.incidents.slice(0, 4).map((incident) => incident.title.slice(0, 5))).toEqual(["Hurts", "Hurts", "Hurts", "Over "]);
+
+  // When the others cannot be read, the one that is known still shows.
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  const select = mockDatabase.select.bind(mockDatabase);
+  let reads = 0;
+  jest.spyOn(mockDatabase, "select").mockImplementation(((fields: Record<string, unknown>) => {
+    if ("outage" in fields && (reads += 1) === 2) throw new Error("connection lost");
+    return select(fields as never);
+  }) as never);
+  expect((await load()).line).toMatchObject({ kind: "incident", title: ["Payments look wrong"] });
+  expect(reads).toBe(2);
+});
+
+it("puts the most severe incident first when both were beyond the limit", async () => {
+  const fine = await addMonitor("Checkout API");
+  for (let i = 0; i < 52; i += 1) {
+    const over = await addIncident(`Over ${i}`, { severity: "sev1", acknowledgedAt: ago(1) });
+    await affects(over, fine);
+    await addAlert({ sourceId: fine, status: "resolved", dedupKey: `over-${i}` }, over);
+  }
+  const minor = await addIncident("Cart is slow", { severity: "sev3" });
+  await affects(minor, await addMonitor("Cart", { status: "down" }));
+  await addIncident("Refunds look wrong", { severity: "sev2", createdAt: ago(5) });
+  await addIncident("Payments look wrong", { severity: "sev2", createdAt: ago(30) });
+  const home = await load();
+  expect(home.line).toMatchObject({ kind: "incident", title: ["Payments look wrong"] });
+  expect(home.alsoOpen.incidents.slice(0, 2).map((incident) => incident.title)).toEqual(["Refunds look wrong", "Cart is slow"]);
+});
+
+it("does not say recovered while an incident beyond the limit still hurts", async () => {
+  const fine = await addMonitor("Checkout API");
+  for (let i = 0; i < 53; i += 1) {
+    const over = await addIncident(`Over ${i}`, { severity: "sev1", acknowledgedAt: ago(1) });
+    await affects(over, fine);
+    await addAlert({ sourceId: fine, status: "resolved", dedupKey: `over-${i}` }, over);
+  }
+  const broken = await addMonitor("Cart", { status: "down" });
+  const open = await addIncident("Cart is failing", { severity: "sev2" });
+  await affects(open, broken);
+  const home = await load();
+  expect(home.line).toMatchObject({ kind: "incident", title: ["Cart is failing"] });
+  expect(home.alsoOpen.more).toBe(true);
+
+  // When that one cannot be read, nothing is said about the others either.
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  const select = mockDatabase.select.bind(mockDatabase);
+  let reads = 0;
+  jest.spyOn(mockDatabase, "select").mockImplementation(((fields: Record<string, unknown>) => {
+    if ("outage" in fields && (reads += 1) === 2) throw new Error("connection lost");
+    return select(fields as never);
+  }) as never);
+  const lost = await load();
+  expect(reads).toBe(2);
+  expect(lost.alsoOpen.incidentsKnown).toBe(false);
+  expect(JSON.stringify(lost.line)).not.toMatch(/recovered/i);
 });
 
 it("promises that an incident closes only when it really does", async () => {
@@ -251,6 +431,17 @@ it("promises that an incident closes only when it really does", async () => {
   // A job that joined still fails.
   await addAlert({ sourceType: "job", sourceId: randomUUID(), dedupKey: "job:x:job_failed" }, incident, "related");
   expect(await says()).toBe(byHand);
+});
+
+it("promises an incident for a down monitor only when its settings open one", async () => {
+  const monitor = await addMonitor("Checkout API", { status: "down" });
+  const says = async (alertConfig: object) => {
+    await mockDatabase.update(schema.monitors).set({ alertConfig: alertConfig as never }).where(eq(schema.monitors.id, monitor));
+    return sentence((await load()).line.text, NOW.getTime());
+  };
+  expect(await says({ enabled: true, alertOnFailure: true })).toMatch(/^No incident yet/);
+  expect(await says({ enabled: true, alertOnFailure: false, alertOnRecovery: true })).toMatch(/set not to open one/);
+  expect(await says({ enabled: true, alertOnFailure: true, incidentEnabled: false })).toMatch(/set not to open one/);
 });
 
 it("is not clear while a service fails on an alert, or while services cannot be read", async () => {
@@ -318,6 +509,17 @@ it("does not list an incident they have, but are asked about, as one that nobody
   expect(data((await load()).elsewhere)).toEqual([]);
 });
 
+it("tells the assignee when somebody else acknowledged", async () => {
+  await addMonitor("site");
+  await addIncident("Checkout is failing", { assigneeUserId: me, acknowledgedAt: ago(2), acknowledgedByUserId: sam });
+  const { line } = await load();
+  const [{ name }] = await mockDatabase.select({ name: schema.user.name }).from(schema.user).where(eq(schema.user.id, sam)) as [{ name: string }];
+  expect(sentence(line.text, NOW.getTime())).toBe(`${name} acknowledged it. It is assigned to you.`);
+  expect(line.pager?.map((person) => person.id)).toEqual([sam, me]);
+  await mockDatabase.delete(schema.member).where(eq(schema.member.userId, sam));
+  expect(JSON.stringify(await load())).not.toContain(sam);
+});
+
 it("reads the health of all services at once, worst first", async () => {
   const up = await addMonitor("up");
   const down = await addMonitor("down", { status: "down" });
@@ -326,7 +528,145 @@ it("reads the health of all services at once, worst first", async () => {
   await addService("Bad", [down]);
   await addService("Empty", []);
   const home = await load();
-  expect(data(home.services).list.map(({ name, state, monitors }) => [name, state, monitors])).toEqual([["Bad", "failing", 1], ["Half", "degraded", 2], ["Empty", "unchecked", 0], ["Good", "healthy", 1]]);
+  expect(data(home.services).list.map(({ name, state, monitors }) => [name, state, monitors])).toEqual([["Bad", "failing", 1], ["Half", "degraded", 2], ["Good", "healthy", 1], ["Empty", "unlinked", 0]]);
+});
+
+describe("the Services list", () => {
+  const states = async (role?: string, place = org) => getServiceHealthStates(context(place, role), NOW);
+
+  it("shows the health that the Command Center shows, for every state", async () => {
+    const up = await addMonitor("up");
+    const down = await addMonitor("down", { status: "down" });
+    const late = await addMonitor("late", { lastCheckAt: ago(600) });
+    const moved = await addMonitor("moved", { status: "down" });
+    const paused = await addMonitor("paused", { status: "paused" });
+    const [window] = await mockDatabase.insert(schema.maintenanceWindows).values({
+      ...scope(org), title: "Move", scope: "monitors", recurrence: "once", timezone: "UTC", localStartTime: "00:00", durationMinutes: 90, startsOn: NOW.toISOString().slice(0, 10), occurrenceStartsAt: ago(30), occurrenceEndsAt: new Date(NOW.getTime() + 60 * 60_000),
+    }).returning();
+    await mockDatabase.insert(schema.maintenanceWindowTargets).values({ windowId: window!.id, targetType: "monitor", targetId: moved });
+    const services = {
+      healthy: await addService("Good", [up]), failing: await addService("Bad", [down]), degraded: await addService("Half", [up, down]),
+      late: await addService("Late", [late]), planned: await addService("Moved", [moved]), paused: await addService("Paused", [paused]), watching: await addService("Fixed", [up]),
+    };
+    await addIncident("Recovering", { status: "verifying", primaryServiceId: services.watching });
+    const mine = await states();
+    expect(mine).toEqual({
+      [services.healthy]: "healthy", [services.failing]: "failing", [services.degraded]: "degraded", [services.late]: "unchecked",
+      [services.planned]: "planned", [services.paused]: "unchecked", [services.watching]: "watching",
+    });
+    expect(Object.fromEntries(data((await load()).services).list.map((service) => [service.id, service.state]))).toEqual(mine);
+  });
+
+  it("says that nothing is linked only without a monitor, a job and an open incident", async () => {
+    const addLinkedJob = async (name: string, over: Partial<typeof schema.jobs.$inferInsert> = {}) => {
+      const service = await addService(name, []);
+      const [job] = await mockDatabase.insert(schema.jobs).values({ ...scope(org), name, ...over } as typeof schema.jobs.$inferInsert).returning();
+      await mockDatabase.insert(schema.sreServiceResources).values({ serviceId: service, resourceType: "job", resourceId: job!.id });
+      return service;
+    };
+    const [empty, withJob, goneJob] = [await addService("Empty", []), await addLinkedJob("Nightly"), await addLinkedJob("Gone", { deletingAt: NOW })];
+    const goneMonitor = await addService("Gone monitor", [await addMonitor("gone", { deletingAt: NOW })]);
+    const broken = await addService("Broken", []);
+    await addIncident("Down", { primaryServiceId: broken });
+    const mine = await states();
+    expect(mine).toEqual({ [empty]: "unlinked", [withJob]: "unchecked", [goneJob]: "unlinked", [goneMonitor]: "unlinked", [broken]: "failing" });
+    expect(Object.fromEntries(data((await load()).services).list.map((service) => [service.id, service.state]))).toEqual(mine);
+  });
+
+  it("knows nothing when the monitors cannot be read, and shows only its own project", async () => {
+    await addService("Good", [await addMonitor("up")]);
+    expect(await states("project_viewer", sibling)).toEqual({});
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const plain = mockDatabase;
+    mockDatabase = new Proxy(plain, { get: (target, key) => key === "select" ? (fields?: Record<string, unknown>) => { if (fields && "alertConfig" in fields) throw new Error("down"); return target.select(fields as never); } : Reflect.get(target, key) });
+    expect(await states().finally(() => { mockDatabase = plain; })).toBeNull();
+  });
+});
+
+describe("a project without monitors", () => {
+  const says = async () => {
+    const home = await load();
+    // The phone shows the same sentence.
+    expect((await getMobileHome(context(), NOW)).line).toEqual(home.line);
+    return title(home);
+  };
+  it("asks for the first one only while it has no jobs either", async () => {
+    expect(await says()).toBe("Add the first thing to watch");
+    await addJob("Never ran");
+    expect(await says()).toBe("No job has a recent result");
+  });
+  it("says how its jobs did, without those of another project, that failed long ago or are being deleted", async () => {
+    for (const name of ["a", "b", "c"]) await addJob(name, "passed");
+    await mockDatabase.insert(schema.jobs).values({ ...scope(sibling), name: "foreign" } as typeof schema.jobs.$inferInsert);
+    await mockDatabase.insert(schema.jobs).values({ ...scope(org), name: "gone", deletingAt: NOW } as typeof schema.jobs.$inferInsert);
+    expect(await says()).toBe("All 3 jobs passed their last run");
+    await addJob("old", "failed", 60 * 24 * 20);
+    expect(await says()).toBe("3 of 4 jobs passed their last run");
+    await addJob("Nightly export", "failed");
+    expect(await says()).toBe("Nightly export failed");
+  });
+  it("shows a failed job and nobody on call before paused monitors", async () => {
+    await addMonitor("site", { status: "paused" });
+    expect(await says()).toBe("All monitors are paused");
+    await addJob("Nightly export", "failed");
+    expect(await says()).toBe("Nightly export failed");
+    await addSchedule("Primary", []);
+    expect(await says()).toBe("Nobody is on call");
+  });
+});
+
+describe("a monitor resumed after a long pause", () => {
+  const paused = { status: "pending", lastCheckAt: ago(60 * 24 * 30), createdAt: ago(60 * 24 * 60) } as const;
+  it("waits for its first check, then warns from the resume on", async () => {
+    const id = await addMonitor("site", { ...paused, updatedAt: ago(2) });
+    const home = await load();
+    expect(home.line.kind).toBe("pending");
+    expect(data(home.monitors)).toMatchObject({ stopped: false, list: [{ state: "pending" }] });
+    expect((await getMobileHome(context(), NOW)).line).toEqual(home.line);
+    await mockDatabase.update(schema.monitors).set({ updatedAt: ago(20) }).where(eq(schema.monitors.id, id));
+    expect(title(await load())).toBe("Checks have not run for 20 minutes");
+  });
+  it("is not called overdue next to one that runs", async () => {
+    await addMonitor("fresh");
+    await addMonitor("site", { ...paused, updatedAt: ago(2) });
+    const home = await load();
+    expect(sentence(home.line.text, NOW.getTime())).toBe("1 monitor still waits for a first check.");
+  });
+});
+
+describe("a status page without an update", () => {
+  const untold = async () => data((await load()).statusPages).map((found) => found.name);
+  it("is named only when it shows the monitor that is down, or its service", async () => {
+    const down = await addMonitor("Checkout API", { status: "down" });
+    const other = await addMonitor("Search");
+    const service = await addService("Checkout", [down]);
+    await addComponent(await addStatusPage("Other"), { monitorId: other });
+    await addStatusPage("Empty");
+    await addComponent(await addStatusPage("Hidden from visitors"), { monitorId: down, showcase: false });
+    expect(await untold()).toEqual([]);
+    await addComponent(await addStatusPage("Shows the monitor"), { monitorId: down });
+    await addComponent(await addStatusPage("Shows the service"), { serviceId: service });
+    await addComponent(await addStatusPage("Told already", "investigating"), { monitorId: down });
+    expect(await untold()).toEqual(["Shows the monitor", "Shows the service"]);
+  });
+  it("is named for the services and monitors of an open incident, but not of one that is only watched", async () => {
+    const service = await addService("Checkout", []);
+    const affected = await addService("Search", []);
+    const monitor = await addMonitor("Cart");
+    const pages = { service, affected, monitor };
+    await addComponent(await addStatusPage("Service"), { serviceId: pages.service });
+    await addComponent(await addStatusPage("Affected"), { serviceId: pages.affected });
+    await addComponent(await addStatusPage("Monitor"), { monitorId: pages.monitor });
+    await addMonitor("Unrelated", { status: "down" });
+    expect(await untold()).toEqual([]);
+    const incident = await addIncident("Checkout is failing", { primaryServiceId: service });
+    expect(await untold()).toEqual(["Service"]);
+    await affects(incident, monitor);
+    await mockDatabase.insert(schema.sreIncidentResources).values({ incidentId: incident, resourceType: "service", resourceId: affected });
+    expect(await untold()).toEqual(["Service", "Affected", "Monitor"]);
+    await mockDatabase.update(schema.sreIncidents).set({ status: "verifying" });
+    expect(await untold()).toEqual([]);
+  });
 });
 
 describe("checks stopped", () => {
@@ -449,6 +789,7 @@ it("names the incident of another project that waits for this person, and not on
 it("reminds of a status page without an update while something is broken, and of an open update after the fix", async () => {
   const monitor = await addMonitor("site", { status: "down" });
   const [statusPage] = await mockDatabase.insert(schema.statusPages).values({ ...scope(org), name: "Acme status", subdomain: randomUUID(), status: "published" } as typeof schema.statusPages.$inferInsert).returning();
+  await addComponent(statusPage!.id, { monitorId: monitor });
   const problem = async () => data((await load()).statusPages).map((found) => found.problem);
   expect(await problem()).toEqual(["no_update"]);
   await mockDatabase.insert(schema.incidents).values({ statusPageId: statusPage!.id, name: "Down", status: "investigating" });
@@ -503,9 +844,9 @@ it("keeps the incident when who was paged and what it affects cannot be read", a
 });
 
 it("gives a viewer the news without anything they cannot do", async () => {
-  await addMonitor("site", { status: "down" });
+  const monitor = await addMonitor("site", { status: "down" });
   await addIncident("Checkout is failing");
-  await mockDatabase.insert(schema.statusPages).values({ ...scope(org), name: "Acme status", subdomain: randomUUID(), status: "published" } as typeof schema.statusPages.$inferInsert);
+  await addComponent(await addStatusPage(), { monitorId: monitor });
   const home = await load(org, "project_viewer");
   expect(home.line.actions.map((action) => action.type)).toEqual(["open_incident"]);
   expect(data(home.statusPages)[0]!.canPost).toBe(false);
@@ -618,4 +959,19 @@ it("tells the phone that it works only when the web would say so", async () => {
   await mockDatabase.update(schema.monitors).set({ lastCheckAt: ago(60) }).where(eq(schema.monitors.id, id));
   await addMonitor("Search");
   expect((await getMobileHome(context(), NOW)).works).toBe(false);
+});
+
+it("shows the pictures of who was paged and who is next on the web, and adds nothing to the phone's answer", async () => {
+  const picture = "/avatars/notionists-03.svg";
+  await mockDatabase.update(schema.user).set({ image: picture }).where(eq(schema.user.id, sam));
+  const incident = await addIncident("Checkout fails");
+  await page(incident, me);
+  const [home, phone] = [await load(), await getMobileHome(context(), NOW)];
+  expect(home.line.pager!.map((person) => person.name)).toEqual(["Me", "Sam Ortiz"]);
+  expect(home.pagerPictures).toEqual([{ userId: me, image: null }, { userId: sam, image: picture }]);
+  expect(JSON.stringify(phone)).not.toMatch(/image|picture|nextUserId/i);
+  expect(phone.line).toEqual(home.line);
+
+  await mockDatabase.update(schema.sreIncidents).set({ acknowledgedAt: ago(1), acknowledgedByUserId: sam, assigneeUserId: sam }).where(eq(schema.sreIncidents.id, incident));
+  expect((await load()).pagerPictures).toEqual([{ userId: sam, image: picture }]);
 });

@@ -324,7 +324,7 @@ describe("SubscriptionTab", () => {
     }));
     render(<SubscriptionTab currentUserRole="org_owner" />);
     fireEvent.click(await screen.findByRole("button", { name: "Plan details" }));
-    const expected = new Date(end).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+    const expected = new Date(end).toLocaleString("en-US", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
     expect(await screen.findByText(`10 days left in this billing period. Renews ${expected}.`)).toBeInTheDocument();
   });
 

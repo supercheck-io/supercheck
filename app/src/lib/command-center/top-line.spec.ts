@@ -11,7 +11,7 @@ const viewer = { acknowledge: false, declare: false, createMonitor: false, runJo
 
 type Monitors = Extract<TopLineInput["monitors"], { data: unknown }>["data"];
 const watched = (over: Partial<Monitors> = {}): TopLineInput["monitors"] => ({ data: { counts, stoppedSince: null, down: [], unchecked: [], planned: { names: [], until: null }, ...over } });
-const incident = (over: Partial<OpenIncident> = {}, rest: { paging?: Paging | "failed"; cause?: string; monitors?: { up: number; total: number; down?: string[]; closesItself: boolean } } = {}): TopLineInput["incident"] => ({
+const incident = (over: Partial<OpenIncident> = {}, rest: { paging?: Paging | "failed"; cause?: string; monitors?: { up: number; total: number; down?: string[]; closesItself: boolean; alertsRecovered?: boolean } } = {}): TopLineInput["incident"] => ({
   data: {
     worst: { id: "i1", number: 1, title: "Checkout is failing", severity: "sev1", displayStatus: "triggered", serviceName: "Checkout", openedAt: at(-4), openingAt: at(-4), acknowledgedAt: null, assignee: null, ...over },
     paging: rest.paging === "failed" ? "failed" : rest.paging ? { data: rest.paging } : null, cause: rest.cause ?? null, monitors: { down: [], ...(rest.monitors ?? { up: 0, total: 2, closesItself: true }) },
@@ -19,7 +19,7 @@ const incident = (over: Partial<OpenIncident> = {}, rest: { paging?: Paging | "f
 });
 const base: TopLineInput = {
   userId: ME, project: { id: "p1", name: "Storefront" }, isCloud: true, can: everything, monitors: watched(), incident: { data: null },
-  failedJobs: { data: [] }, services: { data: [] }, openUpdates: { data: [] }, nobodyOnCall: null, waiting: { data: { here: [], elsewhere: false } },
+  failedJobs: { data: [] }, jobResults: null, services: { data: [] }, openUpdates: { data: [] }, nobodyOnCall: null, waiting: { data: { here: [], elsewhere: false } },
 };
 // The reader's language decides between "PM", "pm" and the space before it.
 const sentence = (words: Words, now: number) => format(words, now).replace(/\s([ap]m)/gi, (_, half: string) => ` ${half.toUpperCase()}`);
@@ -27,6 +27,9 @@ const say = (line: TopLine) => [line.tone, sentence(line.state, NOW), sentence(l
 const actions = (line: TopLine) => line.actions.map((action) => action.type);
 const paged = (who: { id: string | null; name: string }): Paging => ({ runId: "r1", status: "paging", now: { ...who, at: at(-4), sent: true, channel: who.id === null }, next: { name: "Sam Ortiz", at: at(1) } });
 const down = { id: "m1", name: "Nightly backup", since: at(-300), opensIncidents: false };
+const nobody = { scheduleId: "s1", canCover: true, nextAt: null };
+const inPlannedWork = watched({ counts: { ...counts, up: 4, planned: 1 }, planned: { names: ["Website"], until: null } });
+const noMonitors = watched({ counts: { ...counts, up: 0 } });
 const job = { jobId: "j1", jobName: "Sign-in tests", runId: "r1", at: at(-22) };
 
 describe("the sentence of each version of the page", () => {
@@ -40,18 +43,28 @@ describe("the sentence of each version of the page", () => {
       ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "You are handling it. Nobody else is paged."], ["open_incident"]],
     ["somebody else has it", { incident: incident({ acknowledgedAt: at(0), assignee: PRIYA }) },
       ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "Priya Nair is handling it."], ["open_incident"]],
+    ["somebody else acknowledged mine", { incident: incident({ acknowledgedAt: at(0), assignee: { id: ME, name: "Me" }, acknowledgedBy: PRIYA }) },
+      ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "Priya Nair acknowledged it. It is assigned to you."], ["open_incident"]],
+    ["I acknowledged one of somebody else", { incident: incident({ acknowledgedAt: at(0), assignee: PRIYA, acknowledgedBy: { id: ME, name: "Me" } }) },
+      ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "You acknowledged it. It is assigned to Priya Nair."], ["open_incident"]],
     ["watching the fix", { incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 2, total: 2, closesItself: true } }) },
       ["warning", "Watching the fix", "Checkout is working again", "Both monitors are up. The incident closes when it stays that way."], ["open_incident"]],
+    ["acknowledged and its monitor is up again", { incident: incident({ acknowledgedAt: at(0), assignee: PRIYA }, { monitors: { up: 1, total: 1, closesItself: false, alertsRecovered: true } }) },
+      ["warning", "Recovered", "Checkout is working again", "Its monitor is up again. Resolve the incident when you are sure."], ["open_incident"]],
+    ["down without an incident while an acknowledged one has recovered", { monitors: watched({ counts: { ...counts, down: 1 }, down: [down] }), incident: incident({ acknowledgedAt: at(0), assignee: PRIYA }, { monitors: { up: 2, total: 2, closesItself: false, alertsRecovered: true } }) },
+      ["failure", "Down for 5 hours", "Nightly backup is down", "No incident is open. This monitor is set not to open one."], ["declare", "open_monitor"]],
+    ["acknowledged, its monitor is up, but no alert of it has recovered", { incident: incident({ acknowledgedAt: at(0), assignee: PRIYA }, { monitors: { up: 1, total: 1, closesItself: false } }) },
+      ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "Priya Nair is handling it."], ["open_incident"]],
     ["the fix did not hold", { incident: incident({ displayStatus: "monitoring", acknowledgedAt: at(0), assignee: PRIYA }, { monitors: { up: 1, total: 2, down: ["Checkout API"], closesItself: false } }) },
       ["failure", "SEV1, open for 4 minutes", "Checkout API is down again", "Priya Nair is handling it."], ["open_incident"]],
     ["the fix did not hold for two monitors, and nobody has it", { incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 0, total: 2, down: ["Checkout API", "Cart"], closesItself: false } }) },
       ["failure", "SEV1, open for 4 minutes", "2 monitors are down again", "Nobody has acknowledged it yet."], ["acknowledge", "open_incident"]],
     ["down without an incident while another incident is only watched", { monitors: watched({ counts: { ...counts, down: 1 }, down: [down] }), incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 2, total: 2, closesItself: true } }) },
-      ["failure", "Down for 5 hours", "Nightly backup is down", "No incident is open. Incidents are switched off for this monitor."], ["declare", "open_monitor"]],
+      ["failure", "Down for 5 hours", "Nightly backup is down", "No incident is open. This monitor is set not to open one."], ["declare", "open_monitor"]],
     ["a failed job only", { failedJobs: { data: [job] } },
       ["warning", "1 thing to look at", "Everything is up, but Sign-in tests failed", "The last run failed 22 minutes ago. Everything we watch is working."], ["open_run", "run_again"]],
     ["down without an incident", { monitors: watched({ counts: { ...counts, down: 1 }, down: [down] }) },
-      ["failure", "Down for 5 hours", "Nightly backup is down", "No incident is open. Incidents are switched off for this monitor."], ["declare", "open_monitor"]],
+      ["failure", "Down for 5 hours", "Nightly backup is down", "No incident is open. This monitor is set not to open one."], ["declare", "open_monitor"]],
     ["a service fails on an alert", { services: { data: [{ id: "v1", name: "Checkout", state: "failing" }] } },
       ["failure", "Failing", "Checkout is failing", "No incident is open for it. Open the service to see why."], ["open_service"]],
     ["a service is degraded", { services: { data: [{ id: "v1", name: "Checkout", state: "degraded" }] } },
@@ -65,12 +78,36 @@ describe("the sentence of each version of the page", () => {
     ["services and status pages could not be loaded", { services: "failed", openUpdates: "failed", waiting: "failed" }, ["neutral", "No problem found so far", "No monitor is down", "Services, status pages and on-call could not be loaded. We keep trying."], []],
     ["nothing watched", { monitors: watched({ counts: { ...counts, up: 0 } }) },
       ["neutral", "Nothing is watched yet", "Add the first thing to watch", "A website, an API or a nightly script. The first result takes a few seconds."], ["add_website", "add_other"]],
+    ["every monitor is paused", { monitors: watched({ counts: { ...counts, up: 0, paused: 3 } }) },
+      ["neutral", "Paused", "All monitors are paused", "Resume one to see if it works."], ["open_monitors"]],
+    ["jobs only, all fine", { monitors: noMonitors, jobResults: { data: { total: 6, passed: 6 } } },
+      ["success", "All clear", "All 6 jobs passed their last run", "This project has no monitors."], []],
+    ["one job only", { monitors: noMonitors, jobResults: { data: { total: 1, passed: 1 } } },
+      ["success", "All clear", "Your job passed its last run", "This project has no monitors."], []],
+    ["jobs only, some without a result", { monitors: noMonitors, jobResults: { data: { total: 6, passed: 4 } } },
+      ["neutral", "No problem found so far", "4 of 6 jobs passed their last run", "The others have no recent result. This project has no monitors."], []],
+    ["jobs only, none has run", { monitors: noMonitors, jobResults: { data: { total: 2, passed: 0 } } },
+      ["neutral", "No problem found so far", "No job has a recent result", "This project has no monitors."], []],
+    ["jobs only, and how they did could not be read", { monitors: noMonitors, jobResults: "failed" },
+      ["neutral", "No problem found so far", "No monitor is down", "Jobs could not be loaded. We keep trying."], []],
+    ["no monitors and a failed job", { monitors: noMonitors, jobResults: { data: { total: 2, passed: 1 } }, failedJobs: { data: [job] } },
+      ["warning", "1 thing to look at", "Sign-in tests failed", "The last run failed 22 minutes ago."], ["open_run", "run_again"]],
+    ["no monitors and nobody on call", { monitors: noMonitors, nobodyOnCall: nobody },
+      ["warning", "1 thing to look at", "Nobody is on call", "No turn is planned in the next 30 days."], ["add_cover", "open_schedule"]],
+    ["every monitor is paused and a job failed", { monitors: watched({ counts: { ...counts, up: 0, paused: 3 } }), failedJobs: { data: [job] } },
+      ["warning", "1 thing to look at", "Sign-in tests failed", "The last run failed 22 minutes ago."], ["open_run", "run_again"]],
+    ["planned work and a failed job", { monitors: inPlannedWork, failedJobs: { data: [job] } },
+      ["warning", "1 thing to look at", "Sign-in tests failed", "The last run failed 22 minutes ago."], ["open_run", "run_again"]],
+    ["planned work and nobody on call", { monitors: inPlannedWork, nobodyOnCall: nobody },
+      ["warning", "1 thing to look at", "Nobody is on call", "No turn is planned in the next 30 days."], ["add_cover", "open_schedule"]],
     ["a viewer sees an incident", { can: viewer, incident: incident({}, { paging: paged(PRIYA) }) },
       ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "Priya Nair was paged. Nobody has acknowledged it yet."], ["open_incident"]],
     ["nobody on shift", { nobodyOnCall: { scheduleId: "s1", canCover: true, nextAt: new Date(2026, 11, 7, 9).toISOString() } },
       ["warning", "1 thing to look at", "Everything is up, but nobody is on call", "The next turn starts Monday 9:00 AM."], ["add_cover", "open_schedule"]],
     ["paged in another project", { waiting: { data: { here: [], elsewhere: true } } },
       ["success", "Nothing wrong here", "Storefront is working", "The incident above is in another project."], []],
+    ["paged in another project, and no job here has run", { monitors: noMonitors, jobResults: { data: { total: 2, passed: 0 } }, waiting: { data: { here: [], elsewhere: true } } },
+      ["neutral", "No problem found so far", "No job has a recent result", "This project has no monitors. The incident above is in another project."], []],
     ["checks stopped", { monitors: watched({ stoppedSince: at(-18) }) },
       ["warning", "No fresh results", "Checks have not run for 18 minutes", "We can't say if your sites work right now. This is usually a problem at Supercheck, not at your sites."], ["system_status"]],
     ["on-call could not be loaded", { waiting: "failed" }, ["neutral", "No problem found so far", "Everything we watch is working", "On-call could not be loaded. We keep trying."], []],
@@ -110,14 +147,14 @@ it("follows one order: each step taken away shows the next", () => {
     { monitors: watched({ counts: { ...counts, planned: 1 }, planned: { names: ["Website"], until: null } }) },
     { incident: { data: null } },
     { services: { data: [] } },
-    { monitors: watched() },
     { nobodyOnCall: null },
     { failedJobs: { data: [] } },
+    { monitors: watched() },
     { openUpdates: { data: [] } },
   ];
   let now = all;
   for (const step of steps) kinds.push(topLine((now = { ...now, ...step })).kind);
-  expect(kinds).toEqual(["checks_stopped", "incident", "down", "watching", "service", "planned", "nobody_on_call", "job_failed", "open_update", "clear"]);
+  expect(kinds).toEqual(["checks_stopped", "incident", "down", "watching", "service", "nobody_on_call", "job_failed", "planned", "open_update", "clear"]);
 });
 
 describe("never says more than is known", () => {
@@ -146,6 +183,13 @@ describe("never says more than is known", () => {
     const lines = [{ failedJobs: { data: [job] } }, { nobodyOnCall: { scheduleId: "s1", canCover: true, nextAt: null } }, { openUpdates: { data: [{ id: "sp1", name: "Acme status" }] } }, { monitors: watched({ counts: { ...counts, planned: 1 } }) }, {}]
       .map((over) => topLine({ ...base, services: "failed", ...over }));
     expect(lines.map((line) => `${sentence(line.title, NOW)} ${sentence(line.text, NOW)}`).join(" ")).not.toMatch(/everything/i);
+  });
+  it.each(["failedJobs", "nobodyOnCall", "waiting", "services"] as const)("does not say that everything else works during planned work while %s could not be read", (name) => {
+    expect(sentence(topLine({ ...base, monitors: inPlannedWork, [name]: "failed" }).text, NOW)).toBe("Nobody is paged for this work.");
+  });
+  it("keeps what jobs did when a new project has steps left", () => {
+    const line = topLine({ ...base, monitors: noMonitors, jobResults: { data: { total: 6, passed: 6 } } });
+    expect(withFirstSteps(line, { done: 0, total: 4, site: null })).toBe(line);
   });
   it("keeps what is still unknown when a new project has steps left, and does not call that news", () => {
     const steps = { done: 0, total: 4, site: "example.com" };
@@ -178,7 +222,7 @@ describe("never says more than is known", () => {
   });
   it("says only that no incident is open for a monitor that is down", () => {
     const text = (...list: Array<typeof down>) => say(topLine({ ...base, monitors: watched({ down: list }) }))[3];
-    expect(text({ ...down, opensIncidents: true })).toBe("No incident is open for it.");
+    expect(text({ ...down, opensIncidents: true })).toBe("No incident yet. One opens if checks keep failing.");
     expect(text(down, { ...down, id: "m2" })).toBe("No incident is open for them.");
   });
   it("keeps an open update in view without saying that all is up", () => {
@@ -200,10 +244,25 @@ it("names who was paged and who is next", () => {
   expect(pager!.map(({ id, name, note }) => [id, name, sentence(note, NOW)])).toEqual([[ME, "Me", "Paged 4 minutes ago"], [null, "Sam Ortiz", "Next, in 1 minute"]]);
 });
 
+it("names both when one acknowledged what is assigned to another", () => {
+  const { pager } = topLine({ ...base, incident: incident({ acknowledgedAt: at(0), assignee: PRIYA, acknowledgedBy: { id: ME, name: "Me" } }) });
+  expect(pager!.map(({ id, note }) => [id, sentence(note, NOW)])).toEqual([[ME, "Acknowledged 2:41 PM"], ["priya", "Assigned"]]);
+});
+
 it("keeps its key while only the time passes, and changes it when somebody acknowledges", () => {
   const key = (over: Partial<OpenIncident>) => topLine({ ...base, incident: incident(over) }).key;
   expect(key({ openedAt: at(-9) })).toBe(key({}));
   expect(key({ acknowledgedAt: at(0) })).not.toBe(key({}));
   const again = (failing: string[]) => topLine({ ...base, incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 0, total: 2, down: failing, closesItself: true } }) }).key;
   expect(new Set([key({}), again([]), again(["API"])]).size).toBe(3);
+});
+
+it("keeps the key phones know when a page waits in another project, also with only jobs here", () => {
+  const jobs = { monitors: noMonitors, jobResults: { data: { total: 2, passed: 2 } } };
+  expect(topLine({ ...base, ...jobs, waiting: { data: { here: [], elsewhere: true } } })).toMatchObject({ key: "clear:elsewhere", tone: "success" });
+  expect(topLine({ ...base, ...jobs })).toMatchObject({ key: "clear:jobs" });
+  // A page here whose incident is not in this snapshot yet: phones show a neutral line, never a green one.
+  for (const part of [{}, jobs]) {
+    expect(topLine({ ...base, ...part, waiting: { data: { here: [{ id: "new", sent: true }], elsewhere: true } } })).toMatchObject({ kind: "clear", tone: "neutral" });
+  }
 });

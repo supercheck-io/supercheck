@@ -15,6 +15,7 @@ export type HelperName = 'getFile' | 'readFile' | 'getSecret';
 
 export interface HelperCall {
   name: HelperName;
+  /** Unset for a computed key, and for a helper that is passed on instead of called. */
   literalKey?: string;
 }
 
@@ -306,6 +307,16 @@ function collectHelperCallsWithAst(
   const scopeMap = buildScopeMap(ast);
   const calls: HelperCall[] = [];
 
+  /** `globalThis.getFile`, called or passed on. */
+  const isGlobalHelper = (node: any, scope: Scope): boolean =>
+    node?.type === 'MemberExpression' &&
+    !node.computed &&
+    node.object?.type === 'Identifier' &&
+    node.object.name === 'globalThis' &&
+    !isBound(scope, 'globalThis') &&
+    node.property?.type === 'Identifier' &&
+    helperNameSet.has(node.property.name);
+
   const visit = (node: any, scope: Scope): void => {
     switch (node.type) {
       case 'Program': {
@@ -341,6 +352,38 @@ function collectHelperCallsWithAst(
         return;
       }
 
+      case 'UnaryExpression':
+        // `typeof readFile` only asks whether the helper exists.
+        if (
+          node.operator === 'typeof' &&
+          (node.argument.type === 'Identifier' ||
+            isGlobalHelper(node.argument, scope))
+        ) {
+          return;
+        }
+        recurseChildren(node, scope, visit);
+        return;
+
+      case 'AssignmentExpression':
+        // `globalThis.getFile = …` defines the helper.
+        if (!isGlobalHelper(node.left, scope)) visit(node.left, scope);
+        visit(node.right, scope);
+        return;
+
+      case 'MemberExpression':
+        if (isGlobalHelper(node, scope)) {
+          calls.push({ name: node.property.name });
+          return;
+        }
+        recurseChildren(node, scope, visit);
+        return;
+
+      case 'Identifier':
+        if (helperNameSet.has(node.name) && !isBound(scope, node.name)) {
+          calls.push({ name: node.name });
+        }
+        return;
+
       case 'CallExpression':
         if (
           node.callee?.type === 'Identifier' &&
@@ -351,18 +394,17 @@ function collectHelperCallsWithAst(
             name: node.callee.name,
             literalKey: extractLiteralKey(node.arguments?.[0]),
           });
-        } else if (
-          node.callee?.type === 'MemberExpression' &&
-          !node.callee.computed &&
-          node.callee.object?.type === 'Identifier' &&
-          node.callee.object.name === 'globalThis' &&
-          node.callee.property?.type === 'Identifier' &&
-          helperNameSet.has(node.callee.property.name)
-        ) {
+          // Not the callee, which would count as a helper passed on.
+          for (const argument of node.arguments) visit(argument, scope);
+          return;
+        }
+        if (isGlobalHelper(node.callee, scope)) {
           calls.push({
             name: node.callee.property.name,
             literalKey: extractLiteralKey(node.arguments?.[0]),
           });
+          for (const argument of node.arguments) visit(argument, scope);
+          return;
         }
         recurseChildren(node, scope, visit);
         return;
@@ -415,6 +457,9 @@ function hasLikelyLocalBinding(script: string, helperName: string): boolean {
   return patterns.some((pattern) => pattern.test(script));
 }
 
+// Only a whole literal is a key: 'users_' + region and `users_${region}` are worked out at run time.
+const LITERAL_KEY_ARGUMENT = String.raw`\s*\(\s*(?:['"\x60]((?:(?!\$\{)[^'"\x60])+)['"\x60]\s*[,)])?`;
+
 function collectHelperCallsWithRegex(
   script: string,
   helperNames: readonly HelperName[],
@@ -427,7 +472,7 @@ function collectHelperCallsWithRegex(
     // globalThis.helperName(...) always refers to the runtime helper
     // regardless of any local bindings, so collect these unconditionally.
     const globalThisPattern = new RegExp(
-      'globalThis\\.' + escapedName + '\\s*\\(\\s*(?:[\'"`]([^\'"`]+)[\'"`])?',
+      'globalThis\\.' + escapedName + LITERAL_KEY_ARGUMENT,
       'g',
     );
 
@@ -446,7 +491,7 @@ function collectHelperCallsWithRegex(
     }
 
     const barePattern = new RegExp(
-      '(?<![.\\w])' + escapedName + '\\s*\\(\\s*(?:[\'"`]([^\'"`]+)[\'"`])?',
+      '(?<![.\\w])' + escapedName + LITERAL_KEY_ARGUMENT,
       'g',
     );
 
@@ -456,6 +501,20 @@ function collectHelperCallsWithRegex(
         name: helperName,
         literalKey: match[1],
       });
+    }
+
+    // Passed on instead of called, as in `keys.map(getFile)` or `{ getFile }`, not the key in `{ getFile: string }`.
+    const passedOnPattern = new RegExp(
+      '\\b' +
+        escapedName +
+        '\\b(?!\\s*(?:\\(|=(?!=)))(?<=(?:[=(,[:?>]|globalThis\\.|\\breturn\\b|\\{(?=\\s*' +
+        escapedName +
+        '\\s*[,}]))\\s*' +
+        escapedName +
+        ')',
+    );
+    if (passedOnPattern.test(script)) {
+      calls.push({ name: helperName });
     }
   }
 

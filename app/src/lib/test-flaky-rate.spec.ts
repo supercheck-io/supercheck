@@ -25,7 +25,7 @@ describe("loadTestFlakyStats", () => {
     expect(query.sql).toContain("runs.project_id =");
     expect(query.sql).toContain("deleting_at IS NOT NULL");
     expect(query.sql).toContain("testRetries");
-    expect(query.sql).toContain("unnest(array[");
-    expect(query.params).toEqual(["t1", "t2", "p1", FLAKY_WINDOW_DAYS]);
+    expect(query.sql).toContain("any(array[");
+    expect(query.params).toEqual(["p1", FLAKY_WINDOW_DAYS, "t1", "t2"]);
   });
 });

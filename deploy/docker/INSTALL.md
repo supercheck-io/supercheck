@@ -7,9 +7,9 @@ The canonical guide is [Self-Hosted](https://supercheck.io/docs/app/deployment/s
 On Ubuntu 22.04+ or Debian 12+ the installer does everything below and verifies it. It never prompts when `--yes` is given:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.1/deploy/docker/install.sh -o install.sh
-sudo bash install.sh --version 1.8.1 --local --yes                                              # HTTP evaluation
-sudo bash install.sh --version 1.8.1 --domain app.example.com --email admin@example.com --yes   # public HTTPS
+curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.9.0/deploy/docker/install.sh -o install.sh
+sudo bash install.sh --version 1.9.0 --local --yes                                              # HTTP evaluation
+sudo bash install.sh --version 1.9.0 --domain app.example.com --email admin@example.com --yes   # public HTTPS
 ```
 
 Use `--dry-run` first to see the plan. Exit codes: 0 installed and healthy, 1 failed (log: `/var/log/supercheck/install.log`), 2 bad usage, 3 installed but a final check reports a problem (the output says what to do), 130 interrupted (re-run the same command to resume). Re-running is safe: it keeps `.env` and skips finished steps.
@@ -56,19 +56,19 @@ sudo apt-get install -y docker-ce docker-ce-cli containerd.io \
 
 ```bash
 sudo docker compose version
-git clone --depth 1 --branch v1.8.1 https://github.com/supercheck-io/supercheck.git
-cd supercheck/deploy/docker
-./init-secrets.sh
+sudo git clone --depth 1 --branch v1.9.0 https://github.com/supercheck-io/supercheck.git /opt/supercheck
+cd /opt/supercheck/deploy/docker
+sudo ./init-secrets.sh
 sudo bash setup-k3s.sh
 ```
 
-Clone a release tag, never `main`: the Compose files and scripts must match the image version. To update later, follow [Upgrade](https://supercheck.io/docs/app/deployment/self-hosted#upgrade); the files move to the new tag as part of it.
+Clone a release tag, never `main`: the Compose files and scripts must match the image version. To update later, follow [Upgrade](https://supercheck.io/docs/app/deployment/self-hosted#upgrade); the files move to the new tag as part of it. The upgrade needs a checkout owned by root. If you cloned it as another user, run `sudo chown -R root:root <checkout>` first and pass `--dir <checkout>` to the installer.
 
 If this checkout or `.env` already exists, inspect it and preserve its settings. Do not use `init-secrets.sh --force`, regenerate secrets, or delete volumes during installation or retries. Keep `.env` values out of logs and responses.
 
 ## 2. Configure
 
-Edit `.env`, preserving generated secrets. For a public server:
+Edit `.env` with `sudoedit .env`, preserving generated secrets. For a public server:
 
 ```dotenv
 COMPOSE_PROFILES=https
@@ -109,13 +109,13 @@ sudo docker compose ps
 curl --fail --silent --show-error https://app.example.com/api/health
 ```
 
-The app and worker must be healthy. Then check that the worker can start tests:
+The app and worker must be healthy. On Supercheck 1.9.0 or later, also check that the worker can start tests:
 
 ```bash
 sudo bash setup-k3s.sh --check-worker
 ```
 
-If a firewall such as `ufw` blocks the worker, this prints the rule to add. Open the configured app URL, create an account, and run a test. Report the app URL, service health, and whether a test completed. If signup or a test was not performed, report that verification as pending.
+If a firewall such as `ufw` blocks the worker, this prints the rule to add. On 1.8.1 and earlier, a test that cannot start is the sign of it: see [Test runs cannot start](https://supercheck.io/docs/app/deployment/self-hosted#sandbox-blocked). Open the configured app URL, create an account, and run a test. Report the app URL, service health, and whether a test completed. If signup or a test was not performed, report that verification as pending.
 
 If startup fails, inspect `sudo docker compose logs --tail=100 app worker` with the configured profiles. Fix the reported cause before retrying; do not reset data.
 

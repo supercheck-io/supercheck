@@ -48,7 +48,7 @@ const runForReport = (route: Parameters<typeof at>[0]) => async (c: Ctx) => {
   test.setTimeout(300_000); // execution (up to 3 min) plus report load and capture
   await at(route)(c);
   const running = c.page.getByRole('button', { name: /running/i });
-  const location = c.page.getByRole('dialog', { name: 'Select Execution Location' });
+  const location = c.page.getByRole('dialog', { name: 'Select execution location' });
   const validating = c.page.getByRole('button', { name: /validating/i });
   // k6 Run only toasts "Loading locations…" until locations load, so retry the click,
   // but never while an earlier click is still validating or has already started.
@@ -59,7 +59,7 @@ const runForReport = (route: Parameters<typeof at>[0]) => async (c: Ctx) => {
     }
     // k6 tests ask for a location first when the project has more than one.
     if (await location.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false)) {
-      await location.getByRole('button', { name: 'Run Test' }).click();
+      await location.getByRole('button', { name: 'Run test' }).click();
     }
     await expect(running).toBeVisible({ timeout: 5_000 });
   }).toPass({ timeout: 90_000 });
@@ -149,7 +149,7 @@ const SHOTS: Record<string, Shot> = {
   'sre-services-catalog': { files: ['sre-services-catalog.webp'], go: at('/services') },
   'sre-service-detail': { files: ['sre-service-detail.webp'], sre: true, go: at(id((v) => `/services/${v}`, 'service')) },
   'sre-add-service-dialog': { files: ['sre-add-service-dialog.webp'], go: then('/services', /add service/i) },
-  'sre-add-connector-dialog': { files: ['sre-add-connector-dialog.webp', 'site/sre-add-connector-dialog.webp'], go: then(`${ORG}?tab=integrations`, /add connector/i) },
+  'sre-add-connector-dialog': { files: ['sre-add-connector-dialog.webp', 'site/sre-add-connector-dialog.webp'], go: then(`${ORG}?tab=integrations`, /add integration/i) },
   'sre-integrations-saved-queries': { files: ['sre-integrations-saved-queries.webp'], go: at(`${ORG}?tab=integrations&section=saved-queries`) },
   'status-pages-list': { files: ['status-pages-list.webp'], go: at('/status-pages') },
   'status-page-create': { files: ['status-page-create.webp'], go: at('/status-pages?create=true') },
@@ -183,7 +183,7 @@ const SHOTS: Record<string, Shot> = {
   'code-template': { files: ['code-template.webp'], go: then(id((v) => `/playground/${v}`, 'playwrightTest'), /^templates$/i) },
   'create-job-alerts-config': { files: ['create-job-alerts-config.webp'], go: async (c) => {
     await at('/jobs/create/playwright?step=alerts')(c);
-    await expect(c.page.getByText('Alert Settings').first()).toBeVisible({ timeout: 15_000 });
+    await expect(c.page.getByText('Alert settings').first()).toBeVisible({ timeout: 15_000 });
   } },
   'notification-channel-pagerduty': { files: ['notification-channel-pagerduty.webp'], go: async (c) => {
     // PagerDuty is a webhook preset: choose it in the channel-type picker and show the typed routing key.
@@ -248,19 +248,19 @@ test.describe('docs screenshots', () => {
   });
 
   for (const [name, shot] of Object.entries(SHOTS)) {
-    test(name, async ({ page }) => {
+    test(name, async ({ page, request }) => {
       const { baseUrl, host } = assertStagingTarget();
       const project = shot.project ?? 'Storefront';
-      await useProject(page, baseUrl, project);
+      await useProject(request, baseUrl, project);
       if (!idsByProject.has(project)) {
         // The first shot of a project seeds what the showcase lacks, then looks up the route ids.
         test.setTimeout(900_000); // two k6 job runs on a first seed
-        const seed = project === 'Storefront' ? seedShowcase(page, baseUrl) : Promise.resolve();
-        idsByProject.set(project, seed.then(() => lookupIds(page.request)));
+        const seed = project === 'Storefront' ? seedShowcase(page, request, baseUrl) : Promise.resolve();
+        idsByProject.set(project, seed.then(() => lookupIds(request)));
       }
       await shot.go({ page, ids: await (idsByProject.get(project) as Promise<Ids>) });
       const outputs: Output[] = shot.files.map((file) => ({ file, size: isLanding(file) ? LANDING_SIZE : shot.sre ? SRE_SIZE : DOCS_SIZE }));
-      await capture(page, await stagingHosts(page.request, host), outputs);
+      await capture(page, await stagingHosts(request, host), outputs);
     });
   }
 });

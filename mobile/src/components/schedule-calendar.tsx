@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { CoverSheet } from "@/components/cover-sheet";
 import { ChevronLeft, ChevronRight } from "@/components/icons";
@@ -21,8 +21,8 @@ import type { CalendarShift, ScheduleDetail } from "@/lib/types";
 const GRID_SCALE = 1.3;
 const BAR = 24;
 
-const dayName = (day: Date) => day.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
-const shortDate = (day: Date) => day.toLocaleDateString([], { day: "numeric", month: "short" });
+const dayName = (day: Date) => day.toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long" });
+const shortDate = (day: Date) => day.toLocaleDateString("en-US", { day: "numeric", month: "short" });
 
 /** Two weeks of who is on call. Pick a day for its exact times, and to hand over, take over or remove cover. */
 export function ScheduleCalendar({ schedule, projectId, canCover, userId, now }: { schedule: ScheduleDetail; projectId: string; canCover: boolean; userId: string | undefined; now: number }) {
@@ -42,6 +42,8 @@ export function ScheduleCalendar({ schedule, projectId, canCover, userId, now }:
 
   // On old data a change could replace what a colleague did meanwhile.
   const online = useOnline();
+  // Beside a button, large names would break into pieces.
+  const large = useWindowDimensions().fontScale > 1.3;
   const stale = query.isError || !online;
   const toneOf = useMemo(() => personTones(schedule), [schedule]);
   const look = ({ person }: CalendarShift) => {
@@ -67,7 +69,7 @@ export function ScheduleCalendar({ schedule, projectId, canCover, userId, now }:
       </View>
       <View style={[styles.box, { borderColor: colors.border }]}>
         <View style={styles.week} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          {days.slice(0, 7).map(({ start }) => <Txt key={start.getTime()} kind="badge" color="mutedText" maxFontSizeMultiplier={GRID_SCALE} numberOfLines={1} style={styles.weekday}>{start.toLocaleDateString([], { weekday: "narrow" })}</Txt>)}
+          {days.slice(0, 7).map(({ start }) => <Txt key={start.getTime()} kind="badge" color="mutedText" maxFontSizeMultiplier={GRID_SCALE} numberOfLines={1} style={styles.weekday}>{start.toLocaleDateString("en-US", { weekday: "narrow" })}</Txt>)}
         </View>
         {[plan.slice(0, 7), plan.slice(7)].map((week) => (
           <View key={week[0]!.start.getTime()} style={[styles.week, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
@@ -139,10 +141,10 @@ export function ScheduleCalendar({ schedule, projectId, canCover, userId, now }:
                 <Button
                   label="Remove cover"
                   onPress={() => setRemoving(shift)}
-                  style={styles.action}
+                  style={[styles.action, large && styles.below]}
                 />
               ) : (
-                <Button label={shift.person?.id === userId ? "Hand over" : "Take over"} onPress={() => setCovering(shift)} style={styles.action} />
+                <Button label={shift.person?.id === userId ? "Hand over" : "Take over"} onPress={() => setCovering(shift)} style={[styles.action, large && styles.below]} />
               )}
             </View>
           ))
@@ -199,4 +201,5 @@ const styles = StyleSheet.create({
   nobody: { width: 32, height: 32, borderRadius: 16, borderWidth: 1.5, borderStyle: "dashed" },
   words: { flexGrow: 1, flexShrink: 1, flexBasis: 130 },
   action: { minHeight: 48, paddingHorizontal: 14 },
+  below: { flexBasis: "100%" },
 });

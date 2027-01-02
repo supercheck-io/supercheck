@@ -11,7 +11,7 @@ jest.mock("@/lib/subscriber-tokens", () => ({
   signUnsubscribeToken: jest.fn(() => "signed-token"),
 }));
 jest.mock("@/utils/db", () => ({
-  db: { query: { statusPages: { findFirst: jest.fn() }, statusPageSubscribers: { findMany: jest.fn() } } },
+  db: { query: { statusPages: { findFirst: jest.fn() }, statusPageSubscribers: { findMany: jest.fn(), findFirst: jest.fn(async () => ({ id: "still here" })) } } },
 }));
 
 import { db } from "@/utils/db";
@@ -27,7 +27,8 @@ describe("notifyStatusPageClosed", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.SECRET_ENCRYPTION_KEY = "k";
-    mockDb.query.statusPages.findFirst.mockResolvedValue({ name: "Acme internal", headline: "Acme <Status>" });
+    // The page itself first; then, before each message, whether it is published again.
+    mockDb.query.statusPages.findFirst.mockReset().mockResolvedValue(undefined).mockResolvedValueOnce({ name: "Acme internal", headline: "Acme <Status>" });
     mockDb.query.statusPageSubscribers.findMany.mockResolvedValue([
       { id: "1", mode: "email", email: "a@example.com" },
       { id: "2", mode: "slack", endpoint: "https://hooks.slack.com/services/T/B/x" },

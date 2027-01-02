@@ -28,7 +28,7 @@ export function JobCreationCard() {
   return (
     <div>
       <div className="mb-8">
-        <h2 className="text-2xl font-semibold mb-1">Create New Job</h2>
+        <h2 className="text-2xl font-semibold mb-1">Create job</h2>
         <p className="text-muted-foreground text-sm">
           Select the job type you want to create
         </p>

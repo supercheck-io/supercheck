@@ -1,3 +1,4 @@
+import { posix } from 'node:path'
 import { z } from 'zod'
 import { unknownMonitorConfigKeyMessage, unknownMonitorConfigKeys } from '../utils/monitor-config-keys.js'
 import { tagColorError, tagNameError } from '../utils/tag-validation.js'
@@ -86,8 +87,9 @@ export const DEFAULT_TEST_MATCH = { playwright: '_supercheck_/playwright/**/*.pw
 /** Where test files are looked for. A config without a `tests` section uses the defaults: "no patterns" would read as "no local tests", and `deploy --delete` would remove them all. */
 export function testPatterns(config: { tests?: { playwright?: { testMatch?: string }; k6?: { testMatch?: string } } }): { playwright: string; k6: string } {
   return {
-    playwright: config.tests?.playwright?.testMatch ?? DEFAULT_TEST_MATCH.playwright,
-    k6: config.tests?.k6?.testMatch ?? DEFAULT_TEST_MATCH.k6,
+    // Normalized, because a leading `./` never matches the relative path of a file.
+    playwright: posix.normalize(config.tests?.playwright?.testMatch ?? DEFAULT_TEST_MATCH.playwright),
+    k6: posix.normalize(config.tests?.k6?.testMatch ?? DEFAULT_TEST_MATCH.k6),
   }
 }
 
@@ -221,6 +223,8 @@ export const statusPageDefinitionSchema = z.object({
   name: z.string().min(1).max(255),
   /** Read-only: written by `pull`, never compared and never sent (the server generates it). */
   subdomain: z.string().optional(),
+  /** The name before the status page domain. "" goes back to the generated subdomain. The server has the list of reserved names. */
+  address: z.string().regex(/^$|^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/, 'Expected 3 to 40 lowercase letters, numbers or hyphens, such as "acme-status"').optional(),
   status: z.enum(['draft', 'published', 'archived']).optional(),
   description: z.string().max(2000).optional(),
   headline: z.string().max(255).optional(),
@@ -264,8 +268,8 @@ export const onCallScheduleDefinitionSchema = z.object({
   handoffTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Expected HH:MM'),
   /** Weekly only: 0 is Sunday. */
   handoffWeekday: z.number().int().min(0).max(6).optional(),
-  /** User ids in the order they take over (`supercheck on-call people`). */
-  memberIds: z.array(idSchema).min(1).max(50).refine(allDifferent, 'List each person once'),
+  /** User ids in the order they take over (`supercheck on-call people`). Can be empty in a pulled config: everyone in it has left. A deploy that would change such a schedule is refused. */
+  memberIds: z.array(idSchema).max(50).refine(allDifferent, 'List each person once'),
 }).strict().refine((schedule) => (schedule.rotation === 'weekly') === (schedule.handoffWeekday !== undefined), {
   path: ['handoffWeekday'], error: 'A weekly rotation needs handoffWeekday, and a daily one cannot have it',
 })

@@ -1037,6 +1037,27 @@ preflight
 ''')
         self.assertEqual((self.root / 'df-args').read_text().strip(), '-Pk /srv/dockerdata')
 
+    def test_preflight_checks_only_the_servers_this_run_downloads_from(self):
+        def checked(installed, blocked='none', code=0):
+            hosts = self.root / 'hosts'
+            hosts.write_text('')
+            out = self.run_shell(r'''uname() { [[ "$1" == -s ]] && echo Linux || echo x86_64; }
+os_field() { [[ "$1" == ID ]] && echo ubuntu || echo 24.04; }
+df() { printf 'header\nfs 0 0 99999999\n'; }
+docker() { return 1; }
+docker_ready() { %s; }
+command() { if [[ "$*" == "-v k3s" ]]; then %s; else builtin command "$@"; fi; }
+curl() { echo "${*: -1}" >> "$TEST_ROOT/hosts"; [[ "${*: -1}" != "https://%s" ]]; }
+preflight
+''' % (installed, installed, blocked), code=code)
+            return hosts.read_text().replace('https://', '').split(), out
+
+        always = ['github.com', 'ghcr.io', 'registry-1.docker.io']
+        self.assertEqual(checked('false')[0], always + ['get.k3s.io', 'download.docker.com'])
+        self.assertEqual(checked('true')[0], always)
+        # PostgreSQL, Redis and Traefik come from Docker Hub: without it the install cannot finish.
+        self.assertIn('Cannot reach: registry-1.docker.io.', checked('true', 'registry-1.docker.io', code=1)[1])
+
     def test_dns_mismatch_warns_and_matching_does_not(self):
         out = self.run_shell(r'''resolve_a() { echo 203.0.113.9; }
 public_ip() { echo 198.51.100.1; }

@@ -14,7 +14,7 @@ export type ConnectorCredentialContext = {
 /** The stored credential does not decrypt, for example because the encryption key was changed. Safe to show. */
 export class ConnectorCredentialUnreadableError extends Error {
   constructor() {
-    super("The stored connector credential cannot be read. Enter it again.");
+    super("The stored integration credential cannot be read. Enter it again.");
     this.name = "ConnectorCredentialUnreadableError";
   }
 }

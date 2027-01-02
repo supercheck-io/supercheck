@@ -4,6 +4,8 @@ import { windowResponse } from "@/app/api/maintenance-windows/respond";
 import { requireSreApiPermissions, requireSreSameOriginRequest } from "@/app/api/sre/_auth";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 import type { OnCallActor, OnCallResult } from "@/lib/on-call/manage";
+import { addPictures } from "@/lib/on-call/pictures";
+import { PICTURES_HEADER } from "@/lib/project-header";
 import { isUuid } from "@/lib/uuid";
 
 type Params = Record<string, string>;
@@ -25,6 +27,8 @@ export function onCallRoute(action: "view" | "update" | "configure", work: Work,
       if (read instanceof NextResponse) return read;
       body = read.body;
     }
-    return windowResponse(auth.context.organizationId, await work(auth.context, params, body, request), options.status);
+    const result = await work(auth.context, params, body, request);
+    if (result.ok && !auth.context.isCliAuth && request.headers.has(PICTURES_HEADER)) await addPictures(auth.context.organizationId, result);
+    return windowResponse(auth.context.organizationId, result, options.status);
   };
 }

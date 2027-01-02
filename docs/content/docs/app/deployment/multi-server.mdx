@@ -68,7 +68,7 @@ flowchart TB
 | Main server | A running self-hosted instance and Super Admin access |
 | Each worker server | Ubuntu 22.04+ or Debian 12+ (x86_64 or arm64), 2 vCPU, 4 GB RAM, 10 GB free disk (15 GB recommended), `sudo`, `curl`, `bzip2` and [Docker Engine with Compose v2.24.4+](https://docs.docker.com/engine/install/) |
 | Network | VPN or another encrypted private link from workers to the main server's PostgreSQL (5432), Redis (6379) and S3 (9000), or your moved `DB_HOST_PORT`, `REDIS_HOST_PORT` and `RUSTFS_HOST_PORT` |
-| Versions | App, workers, Compose files and scripts from the same release. Examples use **1.8.1** |
+| Versions | App, workers, Compose files and scripts from the same release. Examples use **1.9.0** |
 
 <Callout type="warn">
 Never expose PostgreSQL, Redis or S3 publicly. Docker-published ports bypass `ufw`, so bind them to the private address (below) and restrict 5432, 6379 and 9000 to the worker IPs in your cloud firewall. macOS, Windows, WSL2 and Docker Desktop are not supported for workers.
@@ -91,7 +91,7 @@ Turn on **Default location** for the main server's entry (`worker-main`) before 
 Once the main server's `WORKER_LOCATION` is no longer `local`, no worker serves the built-in **Local** location. Monitors and k6 tests that use the default location move to the new default. Edit those that have **Local** selected and choose a new location, otherwise they stop running.
 </Callout>
 
-In the main server's `.env`, set `RUNNING_CAPACITY` to the total number of workers across all servers (2 here, and at most 4 on each server), and publish PostgreSQL, Redis and RustFS on the server's **private VPN address** instead of `127.0.0.1`. Do not edit `docker-compose.yml`; upgrades replace it. Then run `sudo docker compose up -d` from `deploy/docker`.
+In the main server's `.env`, set `RUNNING_CAPACITY` to the total number of workers across all servers (2 here, and at most 4 on each server, or 3 before 1.9.0), and publish PostgreSQL, Redis and RustFS on the server's **private VPN address** instead of `127.0.0.1`. Do not edit `docker-compose.yml`; upgrades replace it. Then run `sudo docker compose up -d` from `deploy/docker`.
 
 ```dotenv
 WORKER_LOCATION=worker-main
@@ -109,8 +109,8 @@ RUSTFS_BIND_ADDR=10.0.0.10
 ```bash
 mkdir -p ~/supercheck-worker
 cd ~/supercheck-worker
-curl -fsSL -o setup-k3s.sh https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.1/deploy/docker/setup-k3s.sh
-curl -fsSL -o docker-compose-worker.yml https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.1/deploy/docker/docker-compose-worker.yml
+curl -fsSL -o setup-k3s.sh https://raw.githubusercontent.com/supercheck-io/supercheck/v1.9.0/deploy/docker/setup-k3s.sh
+curl -fsSL -o docker-compose-worker.yml https://raw.githubusercontent.com/supercheck-io/supercheck/v1.9.0/deploy/docker/docker-compose-worker.yml
 sudo bash setup-k3s.sh
 ```
 
@@ -124,7 +124,7 @@ Create `.env` in the same directory with the main server's **private** address a
 ```dotenv
 WORKER_LOCATION=worker-extra
 SELF_HOSTED=true
-SUPERCHECK_VERSION=1.8.1
+SUPERCHECK_VERSION=1.9.0
 DATABASE_URL=postgresql://postgres:YOUR_DB_PASSWORD@10.0.0.10:5432/supercheck
 REDIS_HOST=10.0.0.10
 REDIS_PORT=6379
@@ -144,10 +144,17 @@ sudo docker compose -f docker-compose-worker.yml pull
 WORKER_IMAGE=$(sudo docker compose -f docker-compose-worker.yml config --images | grep '/worker:' | head -n1)
 sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE" | sudo k3s ctr -n k8s.io images import -
 sudo docker compose -f docker-compose-worker.yml up -d --wait --wait-timeout 300
-sudo bash setup-k3s.sh --check-worker
+sudo bash setup-k3s.sh --check-worker    # Supercheck 1.9.0 or later
 ```
 
-The last command checks that the worker can start tests and prints the firewall rule to add if one blocks it. Confirm the entry shows **Active**, then run a monitor or k6 test against it. Playwright tests use a shared queue and run on any worker.
+The last command checks that the worker can start tests and prints the firewall rule to add if one blocks it. On 1.8.1 and earlier, leave it out. Confirm the entry shows **Active**, then run a k6 test in the new location. HTTP, ping and port monitors also run when a firewall blocks tests, so they do not prove that tests can start. Playwright tests use a shared queue and run on any worker.
+
+If the k6 test cannot start on 1.8.1 or earlier and the server uses `ufw`, add the rule on the worker server:
+
+```bash
+subnet=$(sudo docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' supercheck-worker_default)
+sudo ufw allow from "$subnet" to any port 6443 proto tcp
+```
 
 </Step>
 </Steps>
@@ -168,7 +175,7 @@ sudo docker compose -f docker-compose-worker.yml pull
 WORKER_IMAGE=$(sudo docker compose -f docker-compose-worker.yml config --images | grep '/worker:' | head -n1)
 sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE" | sudo k3s ctr -n k8s.io images import -
 sudo docker compose -f docker-compose-worker.yml up -d --wait --wait-timeout 300
-sudo bash setup-k3s.sh --check-worker
+sudo bash setup-k3s.sh --check-worker    # Supercheck 1.9.0 or later
 ```
 
 Workers keep no data, so they need no backup; keep their `.env` private. If `setup-k3s.sh` says K3s is older than the version this release installs, [upgrade K3s](/docs/app/deployment/self-hosted#upgrade-k3s) on that worker too.

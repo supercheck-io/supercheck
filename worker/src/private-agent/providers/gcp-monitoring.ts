@@ -87,7 +87,7 @@ export function parseGcpCredential(
     stringOf(parsed.project_id, 100);
   if (!projectId || !PROJECT_ID_PATTERN.test(projectId)) {
     throw new Error(
-      'invalid credentials: set a valid Google Cloud project ID on the connector',
+      'invalid credentials: set a valid Google Cloud project ID on the integration',
     );
   }
   return {
@@ -306,10 +306,24 @@ function isTooLarge(error: unknown) {
   return error instanceof Error && /response exceeded/i.test(error.message);
 }
 
+/** Samples behind a distribution point; 0 for any other point. */
+function sampleCount(point: unknown): number {
+  if (!isRecord(point) || !isRecord(point.value)) return 0;
+  const distribution = point.value.distributionValue;
+  return isRecord(distribution) ? Number(distribution.count) || 0 : 0;
+}
+
+/** The value of a point; for a distribution (such as latencies) its mean. */
 function pointNumber(point: unknown): number | null {
   if (!isRecord(point) || !isRecord(point.value)) return null;
   const value = point.value;
-  const candidate = value.doubleValue ?? value.int64Value;
+  const candidate =
+    value.doubleValue ??
+    value.int64Value ??
+    // The API leaves out a mean of 0.
+    (sampleCount(point) > 0 && isRecord(value.distributionValue)
+      ? (value.distributionValue.mean ?? 0)
+      : null);
   const numeric = typeof candidate === 'string' ? Number(candidate) : candidate;
   return typeof numeric === 'number' && Number.isFinite(numeric)
     ? numeric
@@ -411,15 +425,27 @@ async function searchMetrics(
       const values = points
         .map(pointNumber)
         .filter((value): value is number => value !== null);
+      // A point without a usable mean counts neither in the average nor in the samples.
+      const weight = (p: unknown) =>
+        pointNumber(p) === null ? 0 : sampleCount(p);
+      const samples = points.reduce<number>((n, p) => n + weight(p), 0);
       const first = points[points.length - 1];
-      const last = points[0];
+      // The newest point with a value, so the latest value and its time belong together.
+      const last = points.find((p) => pointNumber(p) !== null) ?? points[0];
       const stats = values.length
         ? {
             points: values.length,
             latest: values[0],
             min: values.reduce((a, b) => Math.min(a, b)),
             max: values.reduce((a, b) => Math.max(a, b)),
-            avg: values.reduce((sum, value) => sum + value, 0) / values.length,
+            avg:
+              samples > 0
+                ? points.reduce<number>(
+                    (sum, p) => sum + (pointNumber(p) ?? 0) * weight(p),
+                    0,
+                  ) / samples
+                : values.reduce((sum, value) => sum + value, 0) / values.length,
+            ...(samples > 0 && { valuesAre: 'mean per point', samples }),
           }
         : { points: points.length };
       const labels = {
@@ -434,7 +460,7 @@ async function searchMetrics(
         summary: [
           summarizeFields(labels, 6, 60),
           values.length
-            ? `latest ${stats.latest} · min ${(stats as { min: number }).min} · max ${(stats as { max: number }).max} · ${values.length} points`
+            ? `${samples > 0 ? `mean per point (${samples} samples): ` : ''}latest ${values[0]} · min ${(stats as { min: number }).min} · max ${(stats as { max: number }).max} · ${values.length} points`
             : `${points.length} points`,
         ]
           .filter(Boolean)

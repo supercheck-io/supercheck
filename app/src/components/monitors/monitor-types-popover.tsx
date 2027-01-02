@@ -8,7 +8,7 @@ export function MonitorTypesPopover() {
   return (
     <InfoPopover
       label="About uptime monitor types"
-      title="Uptime Monitor Types"
+      title="Uptime monitor types"
       icon={Globe}
       items={monitorTypes.map((type) => ({
         icon: type.icon,

@@ -1,6 +1,8 @@
 // Jira and Confluence search for Private Agents (Data Center is often private).
 // Mirrors app/src/lib/sre/connectors/providers; the worker cannot import app code.
 
+import { answerList } from './providers/provider-core';
+
 export type KnowledgeEvidenceSummary = {
   id: string;
   sourceUri: string;
@@ -161,6 +163,11 @@ async function searchJira(input: KnowledgeJobInput, deps: KnowledgeDeps) {
       Math.ceil((Date.now() - new Date(input.windowStart).getTime()) / 60_000),
     );
     const clauses = [`updated >= "-${minutes}m"`];
+    // On creation, not update: a ticket edited after the window can still be related.
+    const sinceEnd = Math.floor(
+      (Date.now() - new Date(input.windowEnd).getTime()) / 60_000,
+    );
+    if (sinceEnd > 0) clauses.push(`created <= "-${sinceEnd}m"`);
     if (query !== '*') clauses.unshift(`text ~ "${quote(query)}"`);
     jql = `${clauses.join(' AND ')} ORDER BY updated DESC`;
   }
@@ -176,12 +183,8 @@ async function searchJira(input: KnowledgeJobInput, deps: KnowledgeDeps) {
     'fields',
     'summary,status,priority,issuetype,created,updated,description',
   );
-  const payload = (await deps.getJson(
-    url.toString(),
-    headers,
-    input.timeoutMs,
-  )) as { issues?: unknown };
-  const issues = Array.isArray(payload.issues) ? payload.issues : [];
+  const payload = await deps.getJson(url.toString(), headers, input.timeoutMs);
+  const issues = answerList(payload, 'issues');
 
   if (issues.length > limit) deps.onMoreResults?.();
   return issues.slice(0, limit).flatMap((raw): KnowledgeEvidenceSummary[] => {
@@ -257,8 +260,8 @@ async function searchConfluence(input: KnowledgeJobInput, deps: KnowledgeDeps) {
     url.toString(),
     headers,
     input.timeoutMs,
-  )) as { results?: unknown; _links?: { base?: string } };
-  const results = Array.isArray(payload.results) ? payload.results : [];
+  )) as { _links?: { base?: string } };
+  const results = answerList(payload, 'results');
   if (results.length > limit) deps.onMoreResults?.();
   const hits = results.slice(0, limit) as Array<{
     content?: {

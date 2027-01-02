@@ -209,7 +209,7 @@ function DocumentDetailsDialog({
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <FileText className="h-5 w-5" />
-                        Document Details
+                        Document details
                     </DialogTitle>
                     <DialogDescription>
                         View document metadata and extracted requirements
@@ -217,8 +217,9 @@ function DocumentDetailsDialog({
                 </DialogHeader>
 
                 {shouldFetch ? (
-                    <div className="flex items-center justify-center py-12">
+                    <div role="status" className="flex items-center justify-center py-12">
                         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+                        <span className="sr-only">Loading...</span>
                     </div>
                 ) : document ? (
                     <div className="space-y-6">
@@ -245,13 +246,13 @@ function DocumentDetailsDialog({
                         {/* Download Button */}
                         <Button onClick={onDownload} variant="outline" className="w-full gap-2">
                             <Download className={cn("h-4 w-4", ACTION_ICON.download)} />
-                            Download Document
+                            Download document
                         </Button>
 
                         {/* Extracted Requirements */}
                         <div>
                             <div className="flex items-center justify-between mb-3">
-                                <h4 className="font-medium text-sm">Extracted Requirements</h4>
+                                <h4 className="font-medium text-sm">Extracted requirements</h4>
                                 <Badge variant="secondary">{requirements.length} requirements</Badge>
                             </div>
 
@@ -378,7 +379,7 @@ function DocumentCard({
                             <DropdownMenuContent align="end">
                                 <DropdownMenuItem onClick={onView}>
                                     <Eye className={cn("h-4 w-4 mr-2", ACTION_ICON.open)} />
-                                    View Details
+                                    View details
                                 </DropdownMenuItem>
                                 <DropdownMenuItem onClick={onDownload}>
                                     <Download className={cn("h-4 w-4 mr-2", ACTION_ICON.download)} />
@@ -392,7 +393,7 @@ function DocumentCard({
                                             onClick={() => setDeleteDialogOpen(true)}
                                         >
                                             <Trash2 className="h-4 w-4 mr-2" />
-                                            Delete Document
+                                            Delete document
                                         </DropdownMenuItem>
                                     </>
                                 )}
@@ -402,7 +403,7 @@ function DocumentCard({
 
                     <div className="flex items-center justify-between mt-4 pt-3 border-t">
                         <div className="flex items-center gap-4 text-xs text-muted-foreground w-full justify-between">
-                            <span className="flex items-center gap-1" title="Extracted Requirements">
+                            <span className="flex items-center gap-1" title="Extracted requirements">
                                 <Sparkles className="h-3 w-3" />
                                 {document.extractedCount || 0} requirements
                             </span>
@@ -418,7 +419,7 @@ function DocumentCard({
             <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
-                        <AlertDialogTitle>Delete Document?</AlertDialogTitle>
+                        <AlertDialogTitle>Delete document?</AlertDialogTitle>
                         <AlertDialogDescription>
                             This will remove the document from your project. Requirements that were extracted
                             from this document will remain but lose their source reference.

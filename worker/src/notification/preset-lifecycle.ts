@@ -75,6 +75,9 @@ export function presetResolveRequest(
   return {
     url: url.href,
     method: 'POST',
-    body: JSON.stringify({ source: 'Supercheck', note: title.slice(0, 1000) }),
+    body: JSON.stringify({
+      source: 'Supercheck',
+      note: title.slice(0, 1000).replace(/[\uD800-\uDBFF]$/, ''),
+    }),
   };
 }

@@ -5,7 +5,7 @@ import type { Project } from "@/lib/types";
 
 it("writes lengths the way people say them", () => {
   expect([0, 59_000, 60_000, 3_600_000, 5_400_000, 200_000_000].map(duration)).toEqual(["0 sec", "59 sec", "1 min", "1 h", "1 h 30 min", "2 days"]);
-  expect([minuteOfDay(1320), minuteOfDay(0), milliseconds(212.4), milliseconds(12_345), plural(1, "test"), plural(2, "test")]).toEqual(["22:00", "00:00", "212 ms", "12.3 s", "1 test", "2 tests"]);
+  expect([minuteOfDay(1320).replace(/\s/, " "), minuteOfDay(0).replace(/\s/, " "), milliseconds(212.4), milliseconds(12_345), plural(1, "test"), plural(2, "test")]).toEqual(["10:00 PM", "12:00 AM", "212 ms", "12.3 s", "1 test", "2 tests"]);
 });
 
 it("never rounds an outage up to 100%", () => {
@@ -39,5 +39,5 @@ it("names the day of a shift once when it ends on the same day", () => {
   const [start, end] = shiftRange({ startsAt: at(28, 11), endsAt: at(28, 12) }).split(" to ");
   expect(start).toMatch(/28/);
   expect(end).not.toMatch(/Dec|Mon/);
-  expect(shiftRange({ startsAt: at(28, 11), endsAt: at(29, 11) }).split(new Date(2026, 11, 28).toLocaleDateString(undefined, { month: "short" }))).toHaveLength(3);
+  expect(shiftRange({ startsAt: at(28, 11), endsAt: at(29, 11) }).split(new Date(2026, 11, 28).toLocaleDateString("en-US", { month: "short" }))).toHaveLength(3);
 });

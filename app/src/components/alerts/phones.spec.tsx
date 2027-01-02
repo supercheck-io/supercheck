@@ -2,8 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Phones } from "./phones";
 
-let mockSelfHosted = false;
-jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isSelfHosted: mockSelfHosted }) }));
+let mockAppEnabled = true;
+jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isMobileAppEnabled: mockAppEnabled }) }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 import { toast } from "sonner";
 
@@ -54,7 +54,7 @@ it("says how to add a phone when there is none", async () => {
   fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ devices: [] }) });
   show();
   expect(await screen.findByText(/Phones that are signed in to the Supercheck app appear here/)).toBeInTheDocument();
-  expect(screen.getByText(/The Supercheck phone app is coming\./)).toBeInTheDocument();
+  expect(screen.getByText(/The iPhone and Android app is coming soon\./)).toBeInTheDocument();
   expect(screen.queryByRole("listitem")).toBeNull();
 });
 
@@ -65,11 +65,11 @@ it("says that the phones could not be loaded instead of that there are none", as
   expect(screen.queryByText(/No phone is signed in/)).toBeNull();
 });
 
-it("does not point people on a self-hosted server to an app that cannot sign in there", async () => {
-  mockSelfHosted = true;
+it("does not point people to the app on a server where it is turned off", async () => {
+  mockAppEnabled = false;
   fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ devices: [] }) });
   show();
-  expect(await screen.findByText(/works with Supercheck Cloud, not with a self-hosted server/)).toBeInTheDocument();
+  expect(await screen.findByText(/The Supercheck app is turned off on this server/)).toBeInTheDocument();
   expect(screen.queryByText(/app is coming/)).toBeNull();
-  mockSelfHosted = false;
+  mockAppEnabled = true;
 });

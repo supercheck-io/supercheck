@@ -1,24 +1,7 @@
-import type { Page } from '@playwright/test';
-
 import { test, expect } from '../../fixtures';
 import { waitForHydration } from '../../utils/hydration';
+import { pastTheRightEdge } from '../../utils/layout';
 import { createStatusPageThroughUi } from '../../utils/status-page-test-data';
-
-/**
- * Text and controls that reach past the right edge of the screen. The page scrolls inside <main>, so the document
- * width alone misses them. Content inside its own sideways scroller, such as a table card, is meant to run past it.
- */
-async function pastTheRightEdge(page: Page): Promise<string[]> {
-  return page.locator('main').first().evaluate((main) => {
-    const scrollsSideways = (el: Element) => el.closest('[data-slot="table-container"], .overflow-x-auto') !== null;
-    return [...main.querySelectorAll('button, a, input, h1, h2, h3, [data-slot="card"]')]
-      .filter((el) => {
-        const box = el.getBoundingClientRect();
-        return box.width > 1 && box.height > 1 && box.right > window.innerWidth + 1 && !scrollsSideways(el);
-      })
-      .map((el) => `${el.tagName.toLowerCase()} "${(el.textContent ?? '').trim().slice(0, 40)}" ends at ${Math.round(el.getBoundingClientRect().right)}px`);
-  });
-}
 
 test.describe('Phone layout @core @ui', () => {
   test.beforeEach(async ({ page }) => {
@@ -33,7 +16,7 @@ test.describe('Phone layout @core @ui', () => {
 
     await page.goto('/requirements/new');
     await waitForHydration(page);
-    await expect(page.getByRole('button', { name: 'Link Tests' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Link tests' })).toBeVisible();
     expect(await pastTheRightEdge(page)).toEqual([]);
   });
 
@@ -55,19 +38,21 @@ test.describe('Phone layout @core @ui', () => {
 
     await page.goto('/requirements/new');
     await waitForHydration(page);
-    await page.getByRole('button', { name: 'Link Tests' }).click();
-    await expectDialogOnScreen('Select Tests');
+    await page.getByRole('button', { name: 'Link tests' }).click();
+    await expectDialogOnScreen('Select tests');
 
     await page.goto('/org-admin?tab=members');
     await waitForHydration(page);
-    await page.getByRole('button', { name: 'Invite Member', exact: true }).click();
-    const invite = await expectDialogOnScreen('Invite Member');
-    await invite.getByRole('button', { name: 'Send Invitation' }).scrollIntoViewIfNeeded();
-    await expect(invite.getByRole('button', { name: 'Send Invitation' })).toBeInViewport();
+    await page.getByRole('button', { name: 'Invite member', exact: true }).click();
+    const invite = await expectDialogOnScreen('Invite member');
+    await invite.getByRole('button', { name: 'Send invitation' }).scrollIntoViewIfNeeded();
+    await expect(invite.getByRole('button', { name: 'Send invitation' })).toBeInViewport();
   });
 
   test('a status page card keeps its actions on a 390px screen @critical', async ({ page, request, cleanup }) => {
-    await createStatusPageThroughUi(page, request, cleanup);
+    const { name } = await createStatusPageThroughUi(page, request, cleanup);
+    await page.goto('/status-pages');
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
     expect(await pastTheRightEdge(page)).toEqual([]);
   });
 });

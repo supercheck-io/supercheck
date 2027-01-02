@@ -38,6 +38,10 @@ describe("LoginForm continuation", () => {
     const link = screen.getByRole("link", { name: /create account/i });
     expect(link).toHaveAttribute("href", `/sign-up?next=${encodeURIComponent("/device?code=BCDF-GHJK")}`);
   });
+  it("does not take a new account to a page of an existing workspace", () => {
+    render(<LoginForm {...base} nextPath="/incidents" />);
+    expect(screen.getByRole("link", { name: /create account/i })).toHaveAttribute("href", "/sign-up");
+  });
   it("offers social sign-in on an invitation, returning to the invite page", () => {
     render(<LoginForm {...base} inviteToken="tok" inviteData={{ organizationName: "Acme", role: "project_viewer" }} />);
     expect(social).toHaveBeenLastCalledWith("/invite/tok");

@@ -7,6 +7,7 @@ import {
   type McpRequest,
 } from '../common/mcp/mcp-http-client';
 import { requestPrivateAgentEndpoint } from './private-agent-endpoint';
+import { redactSecrets } from './providers/redaction';
 
 export { McpError };
 
@@ -76,84 +77,52 @@ export type McpJobInput = {
   maxSeconds: number;
 };
 
+// Beyond the shared rules: names that go on after the secret word (API_TOKEN_PROD=...).
 const REDACTIONS: Array<[RegExp, string]> = [
-  // scheme://user:password@host keeps scheme, user and host.
+  // Quoted values may contain spaces: password_prod: "abc def".
   [
-    /\b([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@[]{0,200}:)(?!\d{1,5}(?:[/?#,\s]|$))[^\s]{1,500}(@)/gi,
-    '$1[REDACTED]$2',
-  ],
-  // scheme://<token>@host: the whole user part is a credential.
-  [
-    /\b([a-z][a-z0-9+.-]{0,30}:\/\/)(?:(?:(?:ghp|gho|ghu|ghs|ghr)_|glpat-|sk-|xox[a-z]-)[A-Za-z0-9_-]+|[A-Za-z0-9_-]{21,200})(@)/gi,
-    '$1[REDACTED]$2',
-  ],
-  [
-    /("[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization)"\s*:\s*)"(?:\\.|[^"\\])*"/gi,
-    '$1"[REDACTED]"',
-  ],
-  // Credential-bearing query parameters.
-  [
-    /([?&](?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|x-amz-(?:signature|credential|security-token)|signature|sig)=)[^&#\s]+/gi,
-    '$1[REDACTED]',
-  ],
-  [/\b(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, '$1[REDACTED]'],
-  // Elasticsearch keys are sent encoded, so the stored value may not match. A short value needs a digit, so "ApiKey authentication_error" stays readable.
-  [
-    /\b(ApiKey\s+)(?:[A-Za-z0-9._~+/-]{40,}|(?=[A-Za-z._~+/-]*\d)[A-Za-z0-9._~+/-]{20,})=*/gi,
-    '$1[REDACTED]',
-  ],
-  // Quoted values may contain spaces: password: "abc def", DB_PASSWORD='x y'.
-  [
-    /\b((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*(?:"[^"\n]{0,500}"|'[^'\n]{0,500}')/gi,
+    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*(?:"[^"\n]{0,500}"|'[^'\n]{0,500}')/gi,
     '$1=[REDACTED]',
   ],
   [
-    /\b((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*[^\s,;"']+/gi,
+    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*(?:\[REDACTED\]|[^\s,;"']+)/gi,
     '$1=[REDACTED]',
-  ],
-  // camelCase names (dbPassword=..., githubToken=...); case-sensitive on purpose.
-  [
-    /\b([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*[^\s,;"']+/g,
-    '$1=[REDACTED]',
-  ],
-  [/\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b/g, '[REDACTED_GITHUB_TOKEN]'],
-  [/\bAKIA[0-9A-Z]{16}\b/g, '[REDACTED_AWS_ACCESS_KEY]'],
-  [/\bAIza[0-9A-Za-z_-]{35}\b/g, '[REDACTED_API_KEY]'],
-  [
-    /\b(?:github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|sntrys_[A-Za-z0-9_=+/-]{20,}|[rs]k_live_[A-Za-z0-9]{16,})/g,
-    '[REDACTED_API_KEY]',
-  ],
-  [/\b(Authorization:\s*Basic\s+)[A-Za-z0-9+/]+=*/gi, '$1[REDACTED]'],
-  [
-    /\bhttps:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+/gi,
-    '[REDACTED_SLACK_WEBHOOK]',
-  ],
-  [
-    /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?![A-Za-z0-9_-])/g,
-    '[REDACTED_JWT]',
-  ],
-  [/\bsk-[A-Za-z0-9_-]{20,}\b/g, '[REDACTED_API_KEY]'],
-  [
-    /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-    '[REDACTED_PRIVATE_KEY]',
   ],
 ];
+
+/** Where a text repeats one of these secrets. */
+function secretSpans(text: string, secrets: string[]) {
+  const spans: Array<[number, number]> = [];
+  for (const secret of secrets) {
+    if (secret.length < 4) continue;
+    // A short one can be part of an ordinary word or number.
+    const alone = secret.length < 6;
+    for (
+      let i = text.indexOf(secret);
+      i !== -1;
+      i = text.indexOf(secret, i + 1)
+    ) {
+      const end = i + secret.length;
+      if (
+        alone &&
+        // The letter of an escaped line break is not part of a word.
+        (/(?<!\\[nrt])(?<=[A-Za-z0-9])$/.test(
+          text.slice(Math.max(0, i - 2), i),
+        ) ||
+          /[A-Za-z0-9]/.test(text[end] ?? ''))
+      )
+        continue;
+      spans.push([i, end]);
+    }
+  }
+  return spans;
+}
 
 export function redactMcpText(value: string, extraSecrets: string[] = []) {
   let out = value.length > 256 * 1024 ? value.slice(0, 256 * 1024) : value;
   // Find every match in the original text and redact the merged spans in one pass, so a
   // secret that overlaps or prefixes another can't leave part of it behind.
-  const spans: Array<[number, number]> = [];
-  for (const secret of extraSecrets) {
-    if (secret.length < 6) continue;
-    for (
-      let i = out.indexOf(secret);
-      i !== -1;
-      i = out.indexOf(secret, i + 1)
-    ) {
-      spans.push([i, i + secret.length]);
-    }
-  }
+  const spans = secretSpans(out, extraSecrets);
   if (spans.length > 0) {
     spans.sort((a, b) => a[0] - b[0]);
     let redacted = '';
@@ -168,7 +137,7 @@ export function redactMcpText(value: string, extraSecrets: string[] = []) {
     }
     out = redacted + out.slice(cursor);
   }
-  return REDACTIONS.reduce((cur, [p, r]) => cur.replace(p, r), out);
+  return redactSecrets(out, REDACTIONS);
 }
 
 /** Server text must not be able to close or forge the untrusted-data fence. */
@@ -436,6 +405,49 @@ function sourceUri(endpoint: string, tool: string) {
   return url.toString();
 }
 
+/** Whole names, as in the app's endpoint-policy.ts: "keyspace" or "regionCode" picks a server and is no secret. */
+const KEY_PARAMETER =
+  /^(?:.*(?:api|access)(?:key|token)|x?(?:api|access|auth|client|secret|private|service|subscription|bearer|functions?|user)?(?:key|token|secret)|sig(?:nature)?|auth(?:orization)?|pass(?:word|wd)?|pwd|(?:o?auth|access)?code|credentials?|jwt)$/i;
+
+/** A short key under an unknown name (k=Ab12cd34): letters and digits in one word. "eu-west-1" or "public" is not one. */
+const KEY_LIKE_VALUE = /^(?=.*\d)(?=.*[a-z])[a-z0-9]{8,}$/i;
+
+/** Keys in the endpoint query that a server could echo. Short ordinary values (region=eu) stay readable. */
+function endpointSecrets(endpoint: string): string[] {
+  const secrets = new Set<string>();
+  for (const pair of new URL(endpoint).search.slice(1).split('&')) {
+    const at = pair.indexOf('=');
+    const name = pair.slice(0, at);
+    const raw = pair.slice(at + 1);
+    if (at < 1 || !raw) continue;
+    let decoded = raw;
+    try {
+      decoded = decodeURIComponent(raw.replace(/\+/g, ' '));
+    } catch {
+      // Not valid percent-encoding: only the raw value can be echoed.
+    }
+    if (
+      decoded.length >= 16 ||
+      KEY_LIKE_VALUE.test(decoded) ||
+      KEY_PARAMETER.test(name.replace(/[^a-z0-9]/gi, ''))
+    )
+      secrets.add(raw).add(decoded).add(encodeURIComponent(decoded));
+  }
+  return [...secrets];
+}
+
+/** Everything secret the agent sends to the server, which the server could send back. */
+function connectionSecrets(input: McpJobInput, endpoint: string) {
+  const secret =
+    typeof input.credential?.secret === 'string' ? input.credential.secret : '';
+  return [
+    secret,
+    // It is sent without the blanks around it.
+    secret.trim(),
+    ...endpointSecrets(endpoint),
+  ].filter(Boolean);
+}
+
 function truncateUtf8(text: string, maxBytes: number) {
   const buffer = Buffer.from(text, 'utf8');
   if (buffer.byteLength <= maxBytes) return { text, truncated: false };
@@ -455,6 +467,7 @@ async function discoverTools(
 ) {
   const { tools, hasMore } = await client.listTools(MAX_DISCOVERED_TOOLS);
 
+  const secrets = connectionSecrets(input, endpoint);
   const observedAt = new Date().toISOString();
   const evidence: McpEvidence[] = [];
   for (const raw of tools.slice(0, MAX_DISCOVERED_TOOLS)) {
@@ -464,14 +477,22 @@ async function discoverTools(
       !TOOL_NAME.test(raw.name)
     )
       continue;
+    // A name that repeats the connector key would store it in the tool list.
+    if (redactMcpText(raw.name, secrets) !== raw.name) continue;
     const description = redactMcpText(
       typeof raw.description === 'string' ? raw.description : '',
+      secrets,
     ).slice(0, 300);
     const schemaJson = JSON.stringify(raw.inputSchema ?? {});
     const schemaReason =
       schemaJson.length > MAX_DISCOVERY_SCHEMA_CHARS
         ? 'schema is too large'
-        : unsupportedSchemaReason(raw.inputSchema);
+        : secretSpans(
+              schemaJson,
+              secrets.map((secret) => JSON.stringify(secret).slice(1, -1)),
+            ).length > 0
+          ? 'schema repeats the connector key'
+          : unsupportedSchemaReason(raw.inputSchema);
     // Server-provided annotations are shown to the admin only; they never authorize a call.
     const annotations = isRecord(raw.annotations)
       ? {
@@ -511,6 +532,9 @@ async function callTool(
   const result = await client.callTool(operation.tool, operation.arguments);
   if (result.isError === true) throw new McpError('mcp_tool_error');
 
+  // Without either field this is not a tool result; "(empty result)" would read as evidence that nothing was found.
+  if (!Array.isArray(result.content) && !isRecord(result.structuredContent))
+    throw new McpError('mcp_protocol_error');
   const blocks = Array.isArray(result.content) ? result.content : [];
   const textParts: string[] = [];
   let dropped = 0;
@@ -531,9 +555,7 @@ async function callTool(
   if (dropped > 0)
     textParts.push(`[${dropped} non-text content block(s) omitted]`);
 
-  const secrets = [
-    typeof input.credential?.secret === 'string' ? input.credential.secret : '',
-  ].filter(Boolean);
+  const secrets = connectionSecrets(input, endpoint);
   const rows = Math.max(1, Math.min(input.maxRows, 10));
   const cap = Math.min(input.maxBytes, rows * MAX_EVIDENCE_CHUNK_CHARS);
   const cut = truncateUtf8(

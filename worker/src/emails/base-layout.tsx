@@ -83,7 +83,7 @@ const PREVIEW_MAX = 140;
 export function clipPreview(text: string): string {
   const normalized = text.replace(/\s+/g, " ").trim();
   if (normalized.length <= PREVIEW_MAX) return normalized;
-  const head = normalized.slice(0, PREVIEW_MAX - 1);
+  const head = normalized.slice(0, PREVIEW_MAX - 1).replace(/[\uD800-\uDBFF]$/, ""); // not half an emoji
   const boundary = normalized[head.length] === " " ? head.length : head.lastIndexOf(" ");
   // A word cut only when it keeps most of the text (a long URL after an early space would leave one word).
   return `${(boundary > PREVIEW_MAX / 2 ? head.slice(0, boundary) : head).replace(/[\s:;,.!?-]+$/u, "")}…`;

@@ -36,6 +36,14 @@ const config: ExpoConfig = {
         { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryUserDefaults", NSPrivacyAccessedAPITypeReasons: ["CA92.1"] },
         { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategorySystemBootTime", NSPrivacyAccessedAPITypeReasons: ["35F9.1"] },
       ],
+      NSPrivacyTracking: false,
+      // Must say the same as the privacy answers in the store. The device ID is the address for alerts.
+      NSPrivacyCollectedDataTypes: ["Name", "EmailAddress", "UserID", "DeviceID", "OtherUserContent"].map((type) => ({
+        NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+        NSPrivacyCollectedDataTypeLinked: true,
+        NSPrivacyCollectedDataTypeTracking: false,
+        NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
+      })),
     },
     entitlements: {
       "com.apple.developer.usernotifications.time-sensitive": true,

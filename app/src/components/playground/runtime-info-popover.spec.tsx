@@ -9,7 +9,7 @@ it.each([
   expect(screen.queryByText(module)).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Available runtime libraries" }));
-  expect(screen.getByRole("heading", { name: `${runtime} Runtime Modules` })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: `${runtime} runtime modules` })).toBeInTheDocument();
   expect(screen.getByText(module)).toBeInTheDocument();
   expect(screen.getByText(restrictions)).toBeInTheDocument();
   expect(screen.getByText(files)).toBeInTheDocument();

@@ -15,6 +15,7 @@ jest.mock("@/actions/publish-status-page", () => ({
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isSelfHosted: true }) }));
 
 jest.mock("next/navigation", () => ({
+  usePathname: () => "/status-pages/page-1",
   useRouter: () => ({ refresh: jest.fn(), push: jest.fn() }),
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
@@ -23,6 +24,7 @@ const statusPage = {
   id: "5d6f6b1a-8bde-4f0f-9a0e-1a2b3c4d5e6f",
   name: "Checkout Status",
   subdomain: "checkout",
+  address: null,
   status: "published",
   pageDescription: "Current checkout health.",
   headline: null,
@@ -151,6 +153,11 @@ describe("StatusPageDetail destructive actions", () => {
       ).toBeDisabled(),
     );
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  });
+
+  it("writes the state with a capital letter", () => {
+    renderDetail();
+    expect(screen.getByText("Published")).toBeInTheDocument();
   });
 
   it("cannot confirm without update permission", () => {

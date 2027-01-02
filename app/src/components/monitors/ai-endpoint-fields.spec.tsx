@@ -78,7 +78,7 @@ describe("SecretPicker", () => {
 
 import { useForm } from "react-hook-form";
 import { Form } from "@/components/ui/form";
-import { AiEndpointFields } from "./ai-endpoint-fields";
+import { AiEndpointAdvancedFields, AiEndpointFields } from "./ai-endpoint-fields";
 import type { FormValues } from "./monitor-form";
 
 function Harness({ defaults, locations = 1 }: { defaults: Partial<FormValues>; locations?: number }) {
@@ -86,6 +86,7 @@ function Harness({ defaults, locations = 1 }: { defaults: Partial<FormValues>; l
   return (
     <Form {...form}>
       <AiEndpointFields form={form} projectId="p1" locationCount={locations} />
+      <AiEndpointAdvancedFields form={form} />
     </Form>
   );
 }

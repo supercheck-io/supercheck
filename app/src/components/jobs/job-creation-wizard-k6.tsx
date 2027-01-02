@@ -1,10 +1,10 @@
 "use client";
 
-import { channelsOptional } from "@/lib/incident-settings";
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CreateJob } from "./create-job";
-import { AlertSettings } from "@/components/alerts/alert-settings";
+import { useNewJobAlerts } from "./use-new-job-alerts";
+import { jobForTest, useOfferedTest, type OfferedTest } from "./use-offered-test";
 import { Button } from "@/components/ui/button";
 import { Loader2, SaveIcon } from "lucide-react";
 import {
@@ -12,26 +12,34 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { toast } from "sonner";
 import { Test } from "./schema";
-import { type AlertConfig } from "@/db/schema";
-import { useAppConfig } from "@/hooks/use-app-config";
+import { useJobPermissions } from "@/hooks/use-rbac-permissions";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
+import { useDraftScope } from "@/hooks/use-draft-scope";
 import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateJobCaches } from "@/hooks/use-jobs";
 import { track } from "@/lib/analytics/track";
 
-type JobAlertConfig = AlertConfig;
+interface FormData {
+  name: string;
+  description: string;
+  cronSchedule: string;
+  tests: Test[];
+  /** The id in `?test=` that this draft started from. */
+  fromTest?: string;
+}
 
 /** The draft is in sessionStorage, which the server does not have, so the steps render only after hydration (#418). */
 export function JobCreationWizardK6() {
   const hydrated = useHydrated();
-  if (hydrated) return <JobCreationStepsK6 />;
+  const projectId = useOpenedProjectId();
+  const offered = useOfferedTest(true, projectId);
+  if (hydrated && !offered.loading) return <JobCreationStepsK6 key={`${projectId}:${offered.id}`} offered={offered} />;
   return (
     <div className="flex min-h-[400px] items-center justify-center">
       <SupercheckLoading size="md" message="Loading job wizard..." />
@@ -39,86 +47,45 @@ export function JobCreationWizardK6() {
   );
 }
 
-function JobCreationStepsK6() {
+function JobCreationStepsK6({ offered }: { offered: OfferedTest }) {
   const openedProjectId = useOpenedProjectId();
-  // Drafts are per project, so a draft from another project never seeds this one.
-  const draftKey = useCallback((name: string) => `${name}:${openedProjectId}`, [openedProjectId]);
+  const draftScope = useDraftScope();
+  // Drafts are per project and person, so one never seeds another.
+  const draftKey = useCallback((name: string) => `${name}:${draftScope}`, [draftScope]);
   const router = useRouter();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const stepFromUrl = searchParams.get('step') as "job" | "alerts" | null;
-  const { maxJobNotificationChannels } = useAppConfig();
+  const { canCreateJob } = useJobPermissions();
 
-  // Default cron schedule: weekly on Sunday at midnight UTC
-  const DEFAULT_CRON_SCHEDULE = "";
-
-  // Restore form data from sessionStorage if available (survives page refresh)
-  const getInitialFormData = () => {
-    if (typeof window !== 'undefined') {
-      const saved = sessionStorage.getItem(draftKey('k6-job-draft'));
-      if (saved) {
-        try {
-          return JSON.parse(saved);
-        } catch {
-          return { name: "", description: "", cronSchedule: DEFAULT_CRON_SCHEDULE, tests: [] as Test[] };
-        }
+  // The draft survives a page refresh. An offered test starts a new job, unless the draft is the one it started.
+  const [initial] = useState(() => {
+    const read = (name: string) => {
+      try {
+        return JSON.parse(sessionStorage.getItem(draftKey(name)) ?? "null");
+      } catch {
+        return null;
       }
-    }
-    return { name: "", description: "", cronSchedule: DEFAULT_CRON_SCHEDULE, tests: [] as Test[] };
-  };
-
-  const getInitialTest = () => {
-    if (typeof window !== 'undefined') {
-      const saved = sessionStorage.getItem(draftKey('k6-job-test-draft'));
-      if (saved) {
-        try {
-          return JSON.parse(saved);
-        } catch {
-          return null;
-        }
-      }
-    }
-    return null;
-  };
-
-  const getInitialAlertConfig = () => {
-    if (typeof window !== 'undefined') {
-      const saved = sessionStorage.getItem(draftKey('k6-job-alert-draft'));
-      if (saved) {
-        try {
-          return JSON.parse(saved);
-        } catch {
-          return {
-            enabled: false,
-            notificationProviders: [],
-            alertOnFailure: true,
-            alertOnRecovery: true,
-            alertOnSuccess: true,
-            alertOnTimeout: true,
-            failureThreshold: 1,
-            recoveryThreshold: 1,
-          };
-        }
-      }
-    }
-    return {
-      enabled: false,
-      notificationProviders: [],
-      alertOnFailure: true,
-      alertOnRecovery: true,
-      alertOnSuccess: true,
-      alertOnTimeout: true,
-      failureThreshold: 1,
-      recoveryThreshold: 1,
     };
-  };
-
-  const [currentStep, setCurrentStep] = useState<"job" | "alerts">(stepFromUrl || "job");
-  const [selectedTest, setSelectedTest] = useState<Test | null>(getInitialTest());
-  const [formData, setFormData] = useState(getInitialFormData());
-  const [alertConfig, setAlertConfig] = useState<JobAlertConfig>(getInitialAlertConfig());
+    const draft = read('k6-job-draft') as FormData | null;
+    // A blank one was left by a failed load: it must not hide the test once that loads.
+    const leftBlank = offered.test && !draft?.name && !draft?.cronSchedule;
+    const restored = (draft?.fromTest ?? null) === offered.id && !leftBlank;
+    const test = (restored ? read('k6-job-test-draft') : offered.test) as Test | null;
+    // The draft still holds the offered test after it was deleted.
+    const gone = offered.missing && test?.id === offered.id;
+    const empty: FormData = { name: "", description: "", cronSchedule: "", tests: [], fromTest: offered.id ?? undefined };
+    const fresh = offered.test ? { ...empty, ...jobForTest(offered.test), tests: [offered.test] } : empty;
+    return { restored, form: (restored && draft) || fresh, test: gone ? null : test };
+  });
+  const [currentStep, setCurrentStep] = useState<"job" | "alerts">((initial.restored && stepFromUrl) || "job");
+  const [selectedTest, setSelectedTest] = useState<Test | null>(initial.test);
+  const [notice, setNotice] = useState(initial.test ? null : offered.problem);
+  const [formData, setFormData] = useState<FormData>(initial.form);
+  const alerts = useNewJobAlerts(draftKey('k6-job-alert-draft'), initial.restored);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isCreatingRef = useRef(false);
 
   // Persist form data to sessionStorage whenever it changes
   useEffect(() => {
@@ -136,12 +103,6 @@ function JobCreationStepsK6() {
       }
     }
   }, [selectedTest, draftKey]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      sessionStorage.setItem(draftKey('k6-job-alert-draft'), JSON.stringify(alertConfig));
-    }
-  }, [alertConfig, draftKey]);
 
   // Clear sessionStorage on successful submission or navigation away
   const clearDraft = useCallback(() => {
@@ -184,77 +145,60 @@ function JobCreationStepsK6() {
     router.replace(newUrl, { scroll: false });
   }, [currentStep, router]);
 
+  const tests = selectedTest ? [selectedTest] : [];
+
+  /** Keeps what the form holds. It hands over no tests: those are kept here, and Back shows them again. */
+  const keepDetails = (data: Record<string, unknown>) => {
+    const details = {
+      name: ((data.name as string) || "").trim(),
+      description: ((data.description as string) || "").trim(),
+      cronSchedule: (data.cronSchedule as string) || "",
+    };
+    setFormData((prev) => ({ ...prev, ...details, tests }));
+    return details;
+  };
+
   const handleJobNext = (data: Record<string, unknown>) => {
-    // Validate that a test is selected (required for k6 jobs)
-    if (!selectedTest) {
-      toast.error("Validation Error", {
-        description: "Please select a performance test for the job"
-      });
+    if (tests.length === 0) {
+      toast.error("Validation Error", { description: "Please select a performance test for the job" });
       return;
     }
-
-    // For K6 jobs, only allow single performance test
-    const tests = selectedTest ? [selectedTest] : [];
-
-    setFormData({
-      name: (data.name as string) || "",
-      description: (data.description as string) || "",
-      cronSchedule: (data.cronSchedule as string) || "",
-      tests: tests,
-    });
+    keepDetails(data);
     setCurrentStep("alerts");
   };
 
-  const handleAlertsNext = () => {
-    // Validate alert configuration before proceeding
-    if (alertConfig.enabled) {
-      if (
-        !alertConfig.notificationProviders?.length && !channelsOptional(alertConfig, "job")
-      ) {
-        toast.error("Validation Error", {
-          description:
-            "Select a notification channel or enable incidents for failures or timeouts",
-        });
-        return;
-      }
-
-      // Check notification channel limit
-      if (alertConfig.notificationProviders.length > maxJobNotificationChannels) {
-        toast.error("Validation Error", {
-          description: `You can only select up to ${maxJobNotificationChannels} notification channels`,
-        });
-        return;
-      }
-
-      // Check if at least one alert type is selected
-      const alertTypesSelected = [
-        alertConfig.alertOnFailure,
-        alertConfig.alertOnSuccess,
-        alertConfig.alertOnTimeout,
-      ].some(Boolean);
-
-      if (!alertTypesSelected) {
-        toast.error("Validation Error", {
-          description:
-            "At least one alert type must be selected when alerts are enabled",
-        });
-        return;
-      }
-    }
-
-    handleCreateJob();
+  const handleChangeAlerts = (data: Record<string, unknown>) => {
+    keepDetails(data);
+    setCurrentStep("alerts");
   };
 
   const handleAlertsBack = () => {
     setCurrentStep("job");
   };
 
-  const handleCreateJob = async () => {
+  const handleCreateJob = async (details: Pick<FormData, "name" | "description" | "cronSchedule">) => {
+    if (isCreatingRef.current) return;
+    if (!details.name || tests.length === 0) {
+      // The alert step also opens from an unfinished form.
+      toast.error("Fill in the job details first", { description: "A job needs a title and a test." });
+      setCurrentStep("job");
+      return;
+    }
+    const invalid = alerts.invalid();
+    if (invalid) {
+      toast.error("Validation Error", { description: invalid });
+      return;
+    }
+
+    isCreatingRef.current = true;
     try {
       setIsSubmitting(true);
       const finalData = {
-        ...formData,
-        alertConfig: alertConfig,
+        name: details.name,
+        description: details.description,
+        cronSchedule: details.cronSchedule,
+        tests: tests.map(({ id }) => ({ id })),
+        alertConfig: await alerts.resolve(),
         jobType: "k6" as const,
       };
 
@@ -306,6 +250,7 @@ function JobCreationStepsK6() {
             : "An unexpected error occurred",
       });
     } finally {
+      isCreatingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -316,10 +261,18 @@ function JobCreationStepsK6() {
         <CreateJob
           hideAlerts={true}
           onSave={handleJobNext}
+          onCreate={(data) => void handleCreateJob(keepDetails(data))}
+          onChangeAlerts={handleChangeAlerts}
+          onKeep={(typed) => sessionStorage.setItem(draftKey('k6-job-draft'), JSON.stringify({ ...formData, ...typed }))}
+          whenItFails={alerts.line}
+          creating={isSubmitting}
+          createDisabled={!canCreateJob || alerts.unknown}
+          notice={notice}
           onCancel={() => router.push("/jobs/create")}
           initialValues={formData}
           selectedTests={selectedTest ? [selectedTest] : []}
           setSelectedTests={(tests) => {
+            setNotice(null);
             // For k6 jobs, only allow single test
             if (tests.length > 0) {
               setSelectedTest(tests[0]);
@@ -333,22 +286,18 @@ function JobCreationStepsK6() {
         <div className="flex flex-1 flex-col p-4">
           <Card className="flex-1">
             <CardHeader>
-              <CardTitle>
-                Alert Settings{" "}
+              <h1 className="text-2xl font-semibold leading-none tracking-tight">
+                Alert settings{" "}
                 <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                   Optional
                 </span>
-              </CardTitle>
+              </h1>
               <CardDescription>
                 Configure notifications for this performance job
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
-              <AlertSettings
-                value={alertConfig}
-                onChange={setAlertConfig}
-                context="job"
-              />
+              {alerts.settings}
 
               <div className="flex justify-end gap-4 mt-6">
                 <Button
@@ -359,13 +308,13 @@ function JobCreationStepsK6() {
                 >
                   Back
                 </Button>
-                <Button onClick={handleAlertsNext} disabled={isSubmitting}>
+                <Button onClick={() => void handleCreateJob(formData)} disabled={isSubmitting || !canCreateJob || alerts.unknown}>
                   {isSubmitting ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   ) : (
                     <SaveIcon className="mr-2 h-4 w-4" />
                   )}
-                  {isSubmitting ? "Creating..." : "Create Job"}
+                  {isSubmitting ? "Creating..." : "Create job"}
                 </Button>
               </div>
             </CardContent>

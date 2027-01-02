@@ -209,7 +209,8 @@ export class CrxRecorderApp extends EventEmitter implements IRecorderApp {
   }
 
   private async _updateLocator(position?: { line: number}) {
-    if (!position)
+    // showing a locator would end the tool that picks an element on the page
+    if (!position || !['none', 'standby', 'recording'].includes(this._recorder.mode()))
       return;
 
     // codemirror line is 0-based while action line is 1-based

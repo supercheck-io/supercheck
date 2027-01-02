@@ -197,7 +197,7 @@ export function DataTableRowActions<TData>({
             className="flex h-8 w-8 p-0 data-[state=open]:bg-muted"
           >
             <MoreHorizontal className="h-4 w-4" />
-            <span className="sr-only">Open menu</span>
+            <span className="sr-only">Open actions for {run.jobName || "Unknown Job"}, run {run.id.slice(-6)}</span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
@@ -207,7 +207,7 @@ export function DataTableRowActions<TData>({
         >
           <DropdownMenuItem onClick={handleViewRun}>
             <ExternalLink className={`mr-2 h-4 w-4 ${ACTION_ICON.open}`} />
-            <span>View Run</span>
+            <span>View run</span>
           </DropdownMenuItem>
           {showCancel && (
             <DropdownMenuItem
@@ -254,7 +254,7 @@ export function DataTableRowActions<TData>({
       <AlertDialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
         <AlertDialogContent onClick={(e) => e.stopPropagation()}>
           <AlertDialogHeader>
-            <AlertDialogTitle>Cancel Execution?</AlertDialogTitle>
+            <AlertDialogTitle>Cancel execution?</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to cancel this test execution? This action
               cannot be undone and the run will be marked as cancelled.
@@ -262,7 +262,7 @@ export function DataTableRowActions<TData>({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isCancelling}>
-              Continue Running
+              Continue running
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => {
@@ -272,7 +272,7 @@ export function DataTableRowActions<TData>({
               disabled={isCancelling}
               className={buttonVariants({ variant: "destructive" })}
             >
-              {isCancelling ? "Cancelling..." : "Cancel Execution"}
+              {isCancelling ? "Cancelling..." : "Cancel execution"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -281,7 +281,7 @@ export function DataTableRowActions<TData>({
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent onClick={(e) => e.stopPropagation()}>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Run</AlertDialogTitle>
+            <AlertDialogTitle>Delete run</AlertDialogTitle>
             <AlertDialogDescription>
               This will permanently delete this run. This action cannot be
               undone.

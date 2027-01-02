@@ -207,6 +207,28 @@ describe("generateSrePostmortem root cause", () => {
     expect(generate.mock.calls[1][0]).toMatchObject({ rootCauseSummary: "cause", confidenceLabel: "High" });
   });
 
+  it.each([
+    ["a plain-text run", { structured: null }],
+    ["a partial run", { structured: { nextChecks: [] }, stepLimitReached: true }],
+  ])("keeps the brief's cause unverified after %s", async (_, snapshot) => {
+    queue.push([{ ...resolved, confidenceScore: null }], [], [], [{ count: 0 }], [], [{ hypotheses: null, snapshot }]);
+    await generateSrePostmortem({ incidentId });
+    expect(generate.mock.calls[0][0]).toMatchObject({ rootCauseSummary: "Unverified, from the evidence brief: cause", confidenceLabel: null });
+  });
+
+  it("reads the hypotheses and next checks from the run that supplied the cause, never from a partial one", async () => {
+    const run = {
+      hypotheses: [{ key: "h1", title: "Database outage", state: "validated", rationale: "DB unavailable" }],
+      snapshot: { structured: { nextChecks: ["Check DB"] }, stepLimitReached: true },
+    };
+    queue.push([{ ...resolved, confidenceScore: null }], [], [], [{ count: 0 }], [], [run]);
+    await generateSrePostmortem({ incidentId });
+    expect(generate.mock.calls[0][0]).toMatchObject({ hypotheses: [], nextChecks: [] });
+    // Only a run that set the incident's cause has a score, so a later partial re-run is not picked.
+    const queries = wheres.map((where) => new PgDialect().sqlToQuery(where as never));
+    expect(queries.find(({ params }) => params.includes("investigation"))?.sql).toContain('"confidence_score" is not null');
+  });
+
   it("hides a secret in an evidence title that was saved before it was recognized", async () => {
     queue.push([resolved], [], [], [{ count: 0 }], [{ id: "ev", title: "env DB_PASSWORD=hunter2" }], []);
     await generateSrePostmortem({ incidentId });
@@ -215,13 +237,30 @@ describe("generateSrePostmortem root cause", () => {
   });
 
   it("does not credit an investigation from before a reopen with the root cause a later brief stored", async () => {
-    const run = { hypotheses: null, snapshot: null, completedAt: new Date("2026-10-01T10:10:00Z") };
+    const run = { hypotheses: null, snapshot: null, createdAt: new Date("2026-10-01T10:08:00Z"), completedAt: new Date("2026-10-01T10:10:00Z") };
     queue.push([{ ...resolved, confidenceScore: null, reopenedAt: new Date("2026-10-01T10:30:00Z") }], [], [], [{ count: 0 }], [], [run]);
     await generateSrePostmortem({ incidentId });
     expect(generate.mock.calls[0][0]).toMatchObject({ rootCauseSummary: "Unverified, from the evidence brief: cause", confidenceLabel: null });
     queue.push([{ ...resolved, reopenedAt: new Date("2026-10-01T10:05:00Z") }], [], [], [{ count: 0 }], [], [run]);
     await generateSrePostmortem({ incidentId });
     expect(generate.mock.calls[1][0]).toMatchObject({ rootCauseSummary: "cause", confidenceLabel: "High" });
+  });
+
+  it.each([
+    ["before the reopen", "2026-10-01T10:10:00Z"],
+    ["after the reopen", "2026-10-01T10:35:00Z"],
+  ])("leaves out the hypotheses and next checks of an investigation of the previous outage that finished %s", async (_when, completedAt) => {
+    const run = {
+      hypotheses: [{ key: "h1", title: "Database outage", state: "validated", rationale: "DB unavailable" }],
+      snapshot: { structured: { nextChecks: ["Check DB"] } },
+      createdAt: new Date("2026-10-01T10:08:00Z"), completedAt: new Date(completedAt),
+    };
+    queue.push([{ ...resolved, confidenceScore: null, reopenedAt: new Date("2026-10-01T10:30:00Z") }], [], [], [{ count: 0 }], [], [run]);
+    await generateSrePostmortem({ incidentId });
+    expect(generate.mock.calls[0][0]).toMatchObject({ hypotheses: [], nextChecks: [] });
+    queue.push([resolved], [], [], [{ count: 0 }], [], [run]);
+    await generateSrePostmortem({ incidentId });
+    expect(generate.mock.calls[1][0]).toMatchObject({ hypotheses: [{ title: "Database outage" }], nextChecks: ["Check DB"] });
   });
 });
 

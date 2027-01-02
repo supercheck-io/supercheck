@@ -28,6 +28,7 @@ import { reconcileRecoveries } from "./incident-sweep";
 import { GET as getAlertHistory } from "@/app/api/alerts/history/route";
 import { requireAuthContext } from "@/lib/auth-context";
 import { resolveIncident, resolveIncidentsOfDeletedSource } from "@/lib/sre/incident-lifecycle";
+import { WORKER_INTERRUPTED_ERROR } from "@/lib/run-cancellation-marker";
 import { linkedAlertFields } from "@/lib/sre/incident-alert-snapshot";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { completeSreIncidentTriage, startSreIncidentTriage } from "@/sre/lib/triage-runner";
@@ -251,6 +252,20 @@ it("changes nothing when a job had failed again ten minutes after a recovery tha
   await alert("job_success", minutes(-50), { job: true });
   expect((await incidents())[0].acknowledgedAt).not.toBeNull();
   expect(await states(open.id)).not.toContain("failure_returned");
+});
+
+it("looks past a run that a worker restart cut off when it dates a job's new outage", async () => {
+  await alert("job_failed", minutes(-60), { job: true });
+  const [open] = await incidents();
+  await mockDatabase.update(schema.sreIncidents).set({ createdAt: minutes(-60), acknowledgedAt: minutes(-59), acknowledgedByUserId: userId }).where(eq(schema.sreIncidents.id, open.id));
+  await mockDatabase.insert(schema.runs).values([
+    { jobId, projectId, status: "failed", errorDetails: WORKER_INTERRUPTED_ERROR, completedAt: minutes(-40) },
+    { jobId, projectId, status: "failed", completedAt: minutes(0) },
+  ] as never);
+  await alert("job_failed", minutes(0), { job: true });
+  await alert("job_success", minutes(-50), { job: true });
+  expect((await incidents())[0].acknowledgedAt).toBeNull();
+  expect(await states(open.id)).toContain("failure_returned");
 });
 
 it.each([["ten minutes", -40, true], ["forty minutes", -10, false]])("a repeat of a job's failure is judged by when the job began to fail again: after %s", async (_name, began, taken) => {
@@ -600,6 +615,9 @@ describe("an incident that groups two failing checks", () => {
     ["failed", null, "triggered"],
     ["error", null, "triggered"],
     ["error", "Cancellation requested by user", "resolved"],
+    // A worker restart cut the run off: it sends no alert and says nothing about the job.
+    ["failed", WORKER_INTERRUPTED_ERROR, "resolved"],
+    ["error", WORKER_INTERRUPTED_ERROR, "resolved"],
   ])("a grouped job whose latest run is %s (%s) after its recovery leaves the incident %s", async (status, errorDetails, expected) => {
     const [incident] = await incidents();
     await alert("job_failed", minutes(2), { job: true });

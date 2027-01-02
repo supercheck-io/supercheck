@@ -55,7 +55,7 @@ const TONE = {
 export const alertEmailPreview = (message: string, title: string): string => {
   const text = message.replace(/\s+/g, " ").trim();
   if (!text) return title;
-  return text.length > 120 ? `${text.slice(0, 119).trimEnd()}…` : text;
+  return text.length > 120 ? `${text.slice(0, 119).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…` : text;
 };
 
 /** Sentence case for the event words only: "SSL Certificate Renewed" -> "SSL certificate renewed" (acronyms stay). */

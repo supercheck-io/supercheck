@@ -27,7 +27,7 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     await expect(summary).toBeHidden();
 
     // The row menu's Quick view opens the same sheet; "Open job details" goes to the job's page.
-    await row.getByRole('button', { name: 'Open menu', exact: true }).click();
+    await row.getByRole('button', { name: /^Open actions for/ }).click();
     await page.getByRole('menuitem', { name: 'Quick view', exact: true }).click();
     await expect(summary).toBeVisible();
     await summary.getByRole('link', { name: /Open job details/ }).click();
@@ -37,7 +37,7 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     // The row menu's View details goes straight to the job's page.
     await page.goto('/jobs');
     await waitForHydration(page);
-    await row.getByRole('button', { name: 'Open menu', exact: true }).click();
+    await row.getByRole('button', { name: /^Open actions for/ }).click();
     await page.getByRole('menuitem', { name: 'View details', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/jobs/${created.id}$`));
     await expect(page.getByRole('heading', { level: 1, name: created.name })).toBeVisible();
@@ -65,17 +65,19 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     await page.getByRole('button', { name: /^Playwright Job / }).click();
     await page.getByPlaceholder('Enter job name').fill(name);
     await page.getByPlaceholder('Enter job description').fill('Created by the wizard test');
-    const next = page.getByRole('button', { name: 'Next: Alert Settings', exact: true });
+    const next = page.getByRole('button', { name: 'Next: alert settings', exact: true });
     // A job without a test cannot go on.
-    await expect(next).toBeDisabled();
-    await page.getByRole('button', { name: 'Select Tests', exact: true }).click();
+    await next.click();
+  await expect(next).toBeVisible();
+    await page.getByRole('button', { name: 'Select tests', exact: true }).click();
     const picker = page.getByRole('dialog');
     await picker.getByRole('textbox', { name: 'Search tests' }).fill(seed.title);
     await picker.getByRole('checkbox', { name: `Select ${seed.title}`, exact: true }).click();
-    await picker.getByRole('button', { name: 'Add Selected Tests', exact: true }).click();
+    await picker.getByRole('button', { name: 'Add selected tests', exact: true }).click();
     await expect(picker).toBeHidden();
     await next.click();
-    await page.getByRole('button', { name: 'Create Job', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Create job', exact: true }).click();
 
     await expect(page).toHaveURL(/\/jobs$/);
     const row = page.getByRole('row').filter({ hasText: name });
@@ -93,6 +95,40 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     expect(detail.tests.map((entry) => entry.id)).toEqual([seed.id]);
   });
 
+  test('puts a saved test on a daily schedule with two presses and no typing @critical @positive', async ({ projectAdminPage: page, cleanup }) => {
+    const request = page.request;
+    const seed = await createTest(request, { title: `E2E scheduled test ${Date.now()}`, type: 'browser' });
+    cleanup.add(`test ${seed.id}`, () => deleteTest(request, seed.id));
+    const name = `${seed.title}, daily`;
+
+    // Where saving a new test in the Playground ends.
+    await page.goto(`/tests?saved=${seed.id}`);
+    await waitForHydration(page);
+    await expect(page.getByRole('region', { name: 'Test saved' })).toContainText(seed.title);
+    await page.getByRole('link', { name: 'Run it on a schedule' }).click();
+    await expect(page.getByPlaceholder('Enter job name')).toHaveValue(name);
+    await expect(page.getByText(/^Every day at .*UTC.* Next run: (today|tomorrow)\./)).toBeVisible();
+    await expect(page.getByRole('region', { name: 'When it fails' })).toBeVisible();
+    await page.getByRole('button', { name: 'Create job', exact: true }).click();
+    await expect(page).toHaveURL(/\/jobs$/);
+
+    const body = (await (await request.get('/api/jobs', { params: { search: name } })).json()) as { data: Array<{ id: string; name: string }> };
+    const created = body.data.find((job) => job.name === name);
+    expect(created).toBeDefined();
+    cleanup.add(`job ${created?.id}`, () => deleteJob(request, created?.id as string));
+    expect(await (await request.get(`/api/jobs/${created?.id}`)).json()).toMatchObject({
+      cronSchedule: '0 4 * * *',
+      tests: [{ id: seed.id }],
+      alertConfig: { enabled: true, alertOnFailure: true },
+    });
+  });
+
+  test('opens an empty job form with a message for an unknown test @high @negative', async ({ projectAdminPage: page }) => {
+    await page.goto('/jobs/create/playwright?test=01900000-0000-7000-8000-000000000000');
+    await expect(page.getByText('That test is not in this project. Select a test below.')).toBeVisible();
+    await expect(page.getByPlaceholder('Enter job name')).toHaveValue('');
+  });
+
   test('cancels deletion of the exact job and leaves it persisted @high @positive', async ({ projectAdminPage: page, cleanup }) => {
     const request = page.request;
     const created = await createJob(request, { name: `E2E cancel-delete job ${Date.now()}` });
@@ -104,7 +140,7 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     await waitForHydration(page);
     const row = page.getByRole('row').filter({ hasText: created.name });
     await expect(row).toHaveCount(1);
-    await row.getByRole('button', { name: 'Open menu', exact: true }).click();
+    await row.getByRole('button', { name: /^Open actions for/ }).click();
     await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
     const dialog = page.getByRole('alertdialog');
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();

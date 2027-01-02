@@ -60,8 +60,8 @@ describe.each(["plus", "pro"] as const)("%s catalog matches the migrated rows", 
   });
 });
 
-describe("0123 Pro member limit", () => {
-  const migrate = () => client.unsafe(readFileSync(path.join(__dirname, "../../db/migrations/0123_pro_member_limit.sql"), "utf8"));
+describe("0124 Pro member limit", () => {
+  const migrate = () => client.unsafe(readFileSync(path.join(__dirname, "../../db/migrations/0124_pro_member_limit.sql"), "utf8"));
   const members = async (plan: "plus" | "pro") =>
     (await database.select().from(schema.planLimits).where(eq(schema.planLimits.plan, plan)))[0].maxTeamMembers;
   afterEach(async () => {

@@ -1,8 +1,9 @@
-import { and, desc, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import {
   alertHistory,
+  member,
   monitorResults,
   monitors,
   runs,
@@ -22,7 +23,7 @@ import { checkColumns, checkFailure } from "@/lib/mobile/check";
 import { withoutMarkdown } from "@/lib/mobile/plain";
 import { getMobileRun } from "@/lib/mobile/run";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { runCancelledSql } from "@/lib/run-status-filter";
+import { runSaysNothingSql } from "@/lib/run-status-filter";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { listAssignableUsers } from "@/lib/sre/incident-lifecycle";
 import { listIncidentResources } from "@/lib/sre/incident-resources";
@@ -93,7 +94,7 @@ async function jobEvidence(context: AuthContext, jobId: string, openedAt: Date, 
       eq(runs.jobId, jobId),
       eq(runs.projectId, context.project.id),
       inArray(runs.status, ["failed", "error"]),
-      sql`NOT ${runCancelledSql}`,
+      sql`NOT ${runSaysNothingSql()}`,
       runId ? eq(runs.id, runId) : and(
         lte(runs.completedAt, openedAt),
         gte(runs.completedAt, new Date(openedAt.getTime() - 60 * 60_000)),
@@ -111,7 +112,7 @@ async function latestInvestigation(scope: { organizationId: string; projectId: s
   // A run whose process died would look busy for ever; the web page releases it on read too.
   await failStaleSreInvestigationRunsForIncident({ ...scope, incidentId }).catch(() => undefined);
   const [run] = await db
-    .select({ id: sreInvestigationRuns.id, status: sreInvestigationRuns.status, completedAt: sreInvestigationRuns.completedAt, state: sreInvestigationRuns.agentStateSnapshot })
+    .select({ id: sreInvestigationRuns.id, status: sreInvestigationRuns.status, createdAt: sreInvestigationRuns.createdAt, completedAt: sreInvestigationRuns.completedAt, state: sreInvestigationRuns.agentStateSnapshot })
     .from(sreInvestigationRuns)
     .where(and(
       eq(sreInvestigationRuns.incidentId, incidentId),
@@ -130,6 +131,7 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
   // Before the incident: a run that ends in between then still looks busy, never finished without its findings.
   const investigation = checkPermissionWithContext("sre_investigation", "view", context) ? await latestInvestigation(scope, incidentId) : undefined;
   const assignee = alias(user, "assignee");
+  const acknowledger = alias(user, "acknowledger");
   const [incident] = await db
     .select({
       id: sreIncidents.id,
@@ -141,6 +143,8 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
       assigneeUserId: sreIncidents.assigneeUserId,
       assigneeName: assignee.name,
       acknowledgedAt: sreIncidents.acknowledgedAt,
+      acknowledgedByUserId: sreIncidents.acknowledgedByUserId,
+      acknowledgedByName: acknowledger.name,
       resolvedAt: sreIncidents.resolvedAt,
       resolutionSummary: sreIncidents.resolutionSummary,
       rootCause: sreIncidents.rootCauseSummary,
@@ -152,6 +156,8 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
     .from(sreIncidents)
     .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))
     .leftJoin(assignee, eq(assignee.id, sreIncidents.assigneeUserId))
+    // As on the timeline: no name of someone outside the organization.
+    .leftJoin(acknowledger, and(eq(acknowledger.id, sreIncidents.acknowledgedByUserId), exists(db.select({ id: member.id }).from(member).where(and(eq(member.userId, acknowledger.id), eq(member.organizationId, sreIncidents.organizationId))))))
     .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, scope.organizationId), eq(sreIncidents.projectId, scope.projectId)))
     .limit(1);
   if (!incident) return null;

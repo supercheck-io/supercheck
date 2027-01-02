@@ -47,7 +47,7 @@ function confirmDelete() {
 
 it("offers View details, Quick view, Edit and Delete in the row menu", () => {
   render(<DataTableRowActions row={row} />);
-  expect(screen.getByRole("button", { name: "Open menu" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Open actions for Nightly" })).toBeInTheDocument();
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["View details", "Quick view", "Edit", "Delete"]);
 });
 

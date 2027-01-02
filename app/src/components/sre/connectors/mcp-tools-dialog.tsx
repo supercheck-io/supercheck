@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTimestamp } from "@/lib/date-utils";
 import { useEffect, useState, useTransition } from "react";
 import { Loader2, Search, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -128,7 +129,7 @@ export function McpToolsDialog({ connector, open, onOpenChange }: McpToolsDialog
         }
         tools.push({ name, fixedArguments });
       }
-      const result = await saveSreMcpToolAllowlist({ id: connector.id, tools }).catch(() => ({ success: false as const, error: "Could not save the tools. Try again." }));
+      const result = await saveSreMcpToolAllowlist({ id: connector.id, discoveredAt: state?.discoveredAt ?? null, tools }).catch(() => ({ success: false as const, error: "Could not save the tools. Try again." }));
       if (!result.success) {
         toast.error(result.error);
         return;
@@ -169,7 +170,7 @@ export function McpToolsDialog({ connector, open, onOpenChange }: McpToolsDialog
           </Button>
           {state?.discoveredAt && (
             <p className="text-xs text-muted-foreground">
-              Last discovered {new Date(state.discoveredAt).toLocaleString()}
+              Last discovered {formatTimestamp(state.discoveredAt)}
             </p>
           )}
 

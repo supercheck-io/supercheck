@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { AccessRow, ROLE_ICONS } from "@/components/first-run/member-screen";
 import { isFirstScreenRole, roleWords } from "@/lib/first-run/role-words";
 import { useSession } from "@/utils/auth-client";
 import { parseInviteToken } from "@/lib/validations/auth";
+import { rememberInviteAccepted, takeInviteAccepted } from "@/lib/auth/invite-accepted";
 import { signOutAndClear } from "@/lib/auth/sign-out";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { clearProjectsCache } from "@/hooks/use-project-context";
@@ -106,38 +107,8 @@ export default function InvitePage({
     if (redirectTimer.current) clearTimeout(redirectTimer.current);
   }, []);
 
-  // Fetch invitation details
-  useEffect(() => {
-    if (!token) return;
-
-    async function fetchInvitation() {
-      try {
-        const response = await fetch(`/api/invite/${token}`);
-        const data = await response.json();
-
-        if (data.success) {
-          setInvitation(data.data);
-        } else {
-          const dead = data.code === "INVITE_UNAVAILABLE" || response.status === 404;
-          if (dead) setInviteDead(true);
-          setErrorTitle(dead ? "Invalid invitation" : "Couldn't load invitation");
-          setError(data.error || "Failed to load invitation");
-        }
-      } catch (error) {
-        console.error("Error fetching invitation:", error);
-        setErrorTitle("Couldn't load invitation");
-        setError("Failed to load invitation");
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    fetchInvitation();
-  }, [token]);
-
-  const handleAcceptInvitation = async () => {
-    if (!token) return;
-
+  /** `returning`: Accept was pressed before signing in, and this is the way back. */
+  const accept = useCallback(async (token: string, email: string | undefined, returning = false) => {
     setAccepting(true);
     try {
       const response = await fetch(`/api/invite/${token}`, {
@@ -155,7 +126,7 @@ export default function InvitePage({
       } else {
         if (data.code === "EMAIL_NOT_VERIFIED") {
           const inviteQuery = encodeURIComponent(token);
-          router.push(`/verify-email?email=${encodeURIComponent(invitation?.email || "")}&invite=${inviteQuery}`);
+          router.push(`/verify-email?email=${encodeURIComponent(email || "")}&invite=${inviteQuery}`);
           return;
         }
         // The signed-in account is not the invitee: sign out is the only way forward, never sign-up.
@@ -180,6 +151,7 @@ export default function InvitePage({
         ) {
           // Sign-up is the common case; an existing account is told how to sign in by email,
           // and sign-up links to sign-in. Which one applies is deliberately not revealed here.
+          if (!returning) rememberInviteAccepted(token);
           router.push(`/sign-up?invite=${encodeURIComponent(token)}`);
         } else {
           setErrorTitle(data.code === "INVITE_MEMBER_LIMIT" ? "Member limit reached" : "Couldn't accept invitation");
@@ -193,7 +165,38 @@ export default function InvitePage({
     } finally {
       setAccepting(false);
     }
-  };
+  }, [router]);
+
+  // Fetch invitation details
+  useEffect(() => {
+    if (!token) return;
+
+    async function fetchInvitation() {
+      try {
+        const response = await fetch(`/api/invite/${token}`);
+        const data = await response.json();
+
+        if (data.success) {
+          setInvitation(data.data);
+          // The email is sent only to the invited account, so nobody else is joined or sees an error for it.
+          if (takeInviteAccepted(token) && data.data.email) await accept(token, data.data.email, true);
+        } else {
+          const dead = data.code === "INVITE_UNAVAILABLE" || response.status === 404;
+          if (dead) setInviteDead(true);
+          setErrorTitle(dead ? "Invalid invitation" : "Couldn't load invitation");
+          setError(data.error || "Failed to load invitation");
+        }
+      } catch (error) {
+        console.error("Error fetching invitation:", error);
+        setErrorTitle("Couldn't load invitation");
+        setError("Failed to load invitation");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    fetchInvitation();
+  }, [token, accept]);
 
   const handleDecline = async () => {
     setDeclining(true);
@@ -231,7 +234,7 @@ export default function InvitePage({
   };
 
   // Loading State
-  if (loading) return <AuthLoading label="Loading invitation…" />;
+  if (loading) return <AuthLoading label={accepting ? "Joining…" : "Loading invitation…"} />;
 
   // Error State
   if (error) {
@@ -252,7 +255,7 @@ export default function InvitePage({
               onClick={() => router.push(`/sign-up${inviteQuery}`)}
               className="w-full"
             >
-              Create new account
+              Create account
             </Button>
           </Field>
         </FieldGroup>
@@ -367,7 +370,7 @@ export default function InvitePage({
           {declineError && <AuthCallout variant="error">{declineError}</AuthCallout>}
 
           <Field className="flex gap-3">
-            <Button size="lg" onClick={handleAcceptInvitation} disabled={accepting || declining} className="flex-1">
+            <Button size="lg" onClick={() => void accept(token, invitation.email)} disabled={accepting || declining} className="flex-1">
               {accepting ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />

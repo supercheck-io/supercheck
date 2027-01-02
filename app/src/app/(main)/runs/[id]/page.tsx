@@ -1,9 +1,11 @@
 import { RunDetails } from "@/components/runs/run-details";
+import { RunFailureLine, RunFailureLineSkeleton } from "@/components/runs/run-failure-line";
 import { getRun } from "@/actions/get-runs";
-import { requireProjectContext } from "@/lib/project-context";
+import { requirePageContext } from "@/lib/require-page-context";
 import { notFound } from "next/navigation";
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { Suspense } from "react";
+import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { isUuid } from "@/lib/uuid";
 import { getBackTarget } from "@/lib/run-navigation";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -34,10 +36,11 @@ export default async function RunPage({ params, searchParams }: Params) {
 
   if (!isUuid(id)) notFound();
   // A failed load goes to the error page, where it can be tried again.
-  const { project } = await requireProjectContext();
+  const { project } = await requirePageContext(`/runs/${id}`);
   const run = await getRun(id, { projectId: project.id });
   if (!run) notFound();
 
+  const failed = ["failed", "error"].includes(run.status) && run.errorDetails !== RUN_CANCELLATION_MARKER;
   const jobLabel =
     run.jobName && run.jobName.length > 20
       ? `${run.jobName.substring(0, 20)}...`
@@ -54,11 +57,18 @@ export default async function RunPage({ params, searchParams }: Params) {
   ];
 
   return (
-    <div data-fit-viewport className="flex min-h-0 flex-1 flex-col lg:min-h-[560px] lg:overflow-hidden">
+    <div data-fit-viewport className={`flex min-h-0 flex-1 flex-col lg:overflow-hidden ${failed ? "lg:min-h-[650px]" : "lg:min-h-[560px]"}`}>
       <PageBreadcrumbs items={breadcrumbs} />
       <div className="m-4 flex min-h-0 flex-1 flex-col">
         <Suspense fallback={<DetailSkeleton />}>
-          <RunDetails key={run.id} run={run} back={back} />
+          <RunDetails
+            key={run.id}
+            run={run}
+            back={back}
+            failureLine={failed && (
+              <Suspense fallback={<RunFailureLineSkeleton />}><RunFailureLine runId={run.id} /></Suspense>
+            )}
+          />
         </Suspense>
       </div>
     </div>

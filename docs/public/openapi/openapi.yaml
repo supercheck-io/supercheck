@@ -376,7 +376,6 @@ paths:
                     - recommendations_ready
                     - user_applying_fix
                     - verifying
-                    - resolved
                 title:
                   type: string
                   minLength: 1
@@ -691,9 +690,10 @@ paths:
         "200":
           description: Incident resolved; timeline and audit events recorded, assignee and
             project notification channels notified. With `publishToStatusPages`,
-            the body also has `statusPages` (`published` and `failed` page
-            names, `forbidden`), `statusPageMessage`, and `warning` when
-            something was not published.
+            and when this call resolved the incident, the body also has
+            `statusPages` (`published` and `failed` page names, `forbidden`),
+            `statusPageMessage`, and `warning` when something was not published
+            or subscribers were not notified.
         "400":
           description: Invalid ID or opening time, or missing/oversized resolution summary
         "401":
@@ -1219,7 +1219,7 @@ paths:
           description: 'Server-sent event stream of named events (`event:` line, JSON
             `data:`): `conversation` `{ id, incidentId, status }`; `message` for
             the stored user message `{ id, role }`; `agent.step` per agent step
-            (tool names and redacted argument summaries); `agent.fallback` `{
+            (tool names and redacted result summaries); `agent.fallback` `{
             reason: "ai_unavailable" }` when the model failed and a fallback
             reply is stored; `message` for the reply `{ id, role, content,
             modelId }`. The stream always ends with `done` `{ ok: true }` or
@@ -2686,7 +2686,8 @@ paths:
                         type: string
                         format: date-time
         "400":
-          description: The body is not a JSON object, or fails validation
+          description: The body is not a JSON object, or fails validation, or the project
+            has 20 CLI tokens
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -2818,6 +2819,8 @@ paths:
                     type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
   /api/context:
@@ -3042,8 +3045,8 @@ paths:
     get:
       operationId: getJob
       summary: Get job details
-      description: Retrieve full details for a job including its tests and last run
-        information.
+      description: Retrieve full details for a job including its tests. The last run
+        comes only from `GET /api/jobs`.
       tags:
         - Jobs
       responses:
@@ -3435,6 +3438,7 @@ paths:
                   type: string
                   description: Human-readable name for the trigger key
                   example: GitHub Actions
+                  maxLength: 100
                 expiresIn:
                   type: integer
                   description: Optional expiration duration in seconds
@@ -3479,7 +3483,8 @@ paths:
                         type: string
                         format: date-time
         "400":
-          description: The body is not a JSON object, or fails validation
+          description: The body is not a JSON object, or fails validation, or the job has
+            10 trigger keys
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3537,7 +3542,23 @@ paths:
                   success:
                     type: boolean
                   apiKey:
-                    $ref: "#/components/schemas/TriggerKey"
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      name:
+                        type: string
+                      enabled:
+                        type: boolean
+                      jobId:
+                        type: string
+                        format: uuid
+                      expiresAt:
+                        type:
+                          - string
+                          - "null"
+                        format: date-time
         "400":
           description: The body is not a JSON object, or fails validation
         "401":
@@ -3570,6 +3591,8 @@ paths:
                     type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
   /api/runs:
@@ -4311,8 +4334,19 @@ paths:
                     type: boolean
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The run is still active. Cancel it first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
   /api/runs/{runId}/permissions:
     parameters:
       - name: runId
@@ -4431,6 +4465,9 @@ paths:
                   runId:
                     type: string
                     format: uuid
+                  cancellationComplete:
+                    type: boolean
+                    description: False while the run is still stopping.
         "202":
           description: "Run marked for cancellation, but Redis is unavailable so the stop
             signal was not sent: no worker starts the run, but one already
@@ -4653,13 +4690,7 @@ paths:
                 properties:
                   error:
                     type: string
-                  message:
-                    type: string
                   details:
-                    type:
-                      - string
-                      - "null"
-                  status:
                     type: string
         "206":
           description: The requested byte range
@@ -4782,10 +4813,9 @@ paths:
           in: query
           schema:
             type: string
-            enum:
-              - flaky
-          description: Adds 30-day flaky-run counts (`flakyRuns`, `flakyWindowRuns`) to
-            each test.
+          description: "Comma-separated extras for each test: `flaky` adds 30-day
+            flaky-run counts (`flakyRuns`, `flakyWindowRuns`), `lastResult` adds
+            its last result."
       responses:
         "200":
           description: Paginated list of tests
@@ -4814,7 +4844,7 @@ paths:
       operationId: createTest
       summary: Create a test
       description: "Create a new test with a script. Supported types: `browser`
-        (Playwright), `api`, `performance` (k6), `database`, `custom`."
+        (Playwright), `api`, `performance` (k6), `database`, `custom`, `agent`."
       tags:
         - Tests
       requestBody:
@@ -4865,7 +4895,7 @@ paths:
                   success:
                     type: boolean
                   test:
-                    $ref: "#/components/schemas/Test"
+                    $ref: "#/components/schemas/TestRecord"
         "400":
           description: Missing title, invalid priority, or a body that is not a JSON object
           content:
@@ -4877,6 +4907,8 @@ paths:
         "402":
           description: "Cloud only: the organization needs an active subscription. Body is
             `{ error, code }`"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           description: A test with this title already exists in this project.
         "413":
@@ -4895,8 +4927,8 @@ paths:
       summary: Get test details
       description: Retrieve full details for a test including its script content. The
         response carries `id`, `title`, `description`, `script`, `priority`,
-        `type`, `createdAt` and `updatedAt`; `name`, `tags`, `projectId`,
-        `organizationId` and the creator fields come only from `GET /api/tests`.
+        `type`, `createdAt` and `updatedAt`; `name`, `tags` and the creator
+        fields come only from `GET /api/tests`.
       tags:
         - Tests
       responses:
@@ -4961,7 +4993,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Test"
+                $ref: "#/components/schemas/TestRecord"
         "400":
           description: Invalid priority or body
           content:
@@ -4970,6 +5002,8 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -5051,7 +5085,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Test"
+                $ref: "#/components/schemas/TestRecord"
         "400":
           description: Invalid priority or body
           content:
@@ -5060,6 +5094,8 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -5368,6 +5404,14 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/MonitorLimit"
+        - name: include
+          in: query
+          schema:
+            type: string
+            enum:
+              - last24h
+          description: "Adds `last24h` to each monitor: uptime, checks and one bar per
+            hour."
       responses:
         "200":
           description: Paginated list of monitors
@@ -6080,11 +6124,14 @@ paths:
           description: The body is not a JSON object, or fails validation
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "Rename or secret-to-plain change refused: a live monitor
-            references the secret. The error names up to five monitors."
+          description: "The key already exists, or the rename or secret-to-plain change
+            was refused: a live monitor references the secret. The error names
+            up to five monitors."
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
     delete:
@@ -6096,8 +6143,19 @@ paths:
       responses:
         "200":
           description: Variable deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -6868,6 +6926,8 @@ paths:
             invalid provider configuration
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
   /api/notification-providers/{id}:
@@ -6967,9 +7027,12 @@ paths:
         "200":
           description: Provider deleted
         "400":
-          description: The provider is still used by a monitor or job.
+          description: The provider is still used by a monitor, a job, the incident policy
+            or an on-call policy.
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
   /api/notification-providers/{id}/usage:
@@ -7005,6 +7068,12 @@ paths:
                         type: integer
                       jobs:
                         type: integer
+                      policy:
+                        type: boolean
+                        description: The project's incident policy uses this channel.
+                      onCall:
+                        type: boolean
+                        description: An on-call policy pages this channel.
                       details:
                         type: object
                         properties:
@@ -7081,6 +7150,24 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          description: Too many connection tests. Try again later.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+        "503":
+          description: The limit for connection tests could not be checked. Try again later.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
   /api/alerts/history:
     get:
       operationId: getAlertHistory
@@ -7197,7 +7284,46 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AlertHistoryEntry"
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  type:
+                    type: string
+                  message:
+                    type: string
+                  target:
+                    type: string
+                  targetType:
+                    type: string
+                  projectId:
+                    type: string
+                    format: uuid
+                  monitorId:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  jobId:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  provider:
+                    type: string
+                    description: ID of the notification channel
+                  status:
+                    type: string
+                  sentAt:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  errorMessage:
+                    type:
+                      - string
+                      - "null"
         "400":
           description: Missing required fields
         "401":
@@ -7334,6 +7460,15 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 255
+                address:
+                  type: string
+                  maxLength: 40
+                  description: Name before the status page domain, such as `acme-status`. 3 to 40
+                    lowercase letters, numbers or hyphens. Refused when it is
+                    reserved (400), taken, or held for another organization for
+                    30 days after a change or deletion (409). Omit it or send an
+                    empty string to use only the generated `subdomain`.
+                  example: acme-status
                 headline:
                   type: string
                   maxLength: 255
@@ -7367,10 +7502,17 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The address is taken
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
-          description: Too many concurrent requests
+          description: Too many concurrent requests, or too many address changes in the
+            last hour
           content:
             application/json:
               schema:
@@ -7395,7 +7537,7 @@ paths:
           required: true
           schema:
             type: string
-          description: Status page subdomain
+          description: Status page subdomain or chosen address
       responses:
         "200":
           description: Status page lookup
@@ -7572,13 +7714,19 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: Custom domain already in use by another status page
+          description: Custom domain or address already in use by another status page
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          description: Too many address changes in the last hour
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Failed to update status page
           content:
@@ -7690,7 +7838,7 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-        "500":
+        "503":
           description: Failed to generate RSS feed
   /api/validate-script:
     post:
@@ -7741,9 +7889,10 @@ paths:
       summary: Update monitor status
       description: Pause, resume, or otherwise set a monitor's status (`up`, `down`,
         `paused` or `pending`; `maintenance` and `error` are not accepted).
-        Requires monitor manage or update permission. Automated status changes
-        from checks are handled separately. Read current monitor status with
-        `GET /api/monitors/{id}`; this route does not support GET.
+        Requires monitor manage or update permission. A paused monitor that you
+        set to any other status is `pending` until its first check. Automated
+        status changes from checks are handled separately. Read current monitor
+        status with `GET /api/monitors/{id}`; this route does not support GET.
       tags:
         - Monitors
       requestBody:
@@ -7893,7 +8042,20 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/MonitorNotificationLink"
+                  type: object
+                  properties:
+                    providerId:
+                      type: string
+                      format: uuid
+                    providerType:
+                      type: string
+                    providerName:
+                      type: string
+                    createdAt:
+                      type:
+                        - string
+                        - "null"
+                      format: date-time
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -8017,15 +8179,6 @@ paths:
           type: string
           format: uuid
         description: Monitor ID
-      - name: days
-        in: query
-        required: false
-        schema:
-          type: integer
-          minimum: 1
-          maximum: 90
-          default: 7
-        description: Number of days to look back (1-90)
     get:
       operationId: getMonitorLocationStats
       summary: Get monitor location stats
@@ -9366,9 +9519,10 @@ paths:
       operationId: removeOrganizationMember
       summary: Remove a member
       description: Remove a member and their project assignments in this organization.
-        Cannot remove the owner or yourself. Only org_owner can remove org_admin
-        members. Requires an interactive browser session. Project-scoped CLI
-        tokens receive 403.
+        Their CLI tokens and connected MCP apps for its projects are deleted and
+        their trigger keys disabled. Cannot remove the owner or yourself. Only
+        org_owner can remove org_admin members. Requires an interactive browser
+        session. Project-scoped CLI tokens receive 403.
       tags:
         - Organizations
       responses:
@@ -9438,8 +9592,8 @@ paths:
     post:
       operationId: inviteOrganizationMember
       summary: Invite a member
-      description: Create a pending invitation and send email. Counts accepted
-        invitations per user (`INVITE_RATE_LIMIT_MAX`, default 10/hour).
+      description: Create a pending invitation and send email. Counts invitations
+        created per user (`INVITE_RATE_LIMIT_MAX`, default 10/hour).
         Authorization, invalid or duplicate requests, and rejected inserts do
         not consume quota. Requires org_admin or org_owner. Only org_owner can
         invite org_admin. Requires an interactive browser session.
@@ -9588,8 +9742,9 @@ paths:
         "500":
           description: Internal server error
         "503":
-          description: Another invitation change for this organization is in progress;
-            retry after `Retry-After`
+          description: Invitations are temporarily unavailable, or another invitation
+            change for this organization is in progress; retry after
+            `Retry-After`
           headers:
             Retry-After:
               schema:
@@ -10052,11 +10207,12 @@ paths:
       description: Leave the active organization as a non-owner using an interactive
         browser session and a same-origin request. Removes the caller's
         membership and project assignments, clears this organization's selected
-        context from all their sessions, and records member_left in the audit
-        log. Owners cannot leave; they transfer ownership or delete the
-        organization first. Project-scoped CLI tokens receive 403. The supplied
-        organization ID must match the active organization resolved from the
-        session; stale confirmations receive 409.
+        context from all their sessions, deletes their CLI tokens and connected
+        MCP apps for its projects, disables their trigger keys, and records
+        member_left in the audit log. Owners cannot leave; they transfer
+        ownership or delete the organization first. Project-scoped CLI tokens
+        receive 403. The supplied organization ID must match the active
+        organization resolved from the session; stale confirmations receive 409.
       security:
         - sessionCookie: []
       responses:
@@ -10577,6 +10733,75 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      operationId: patchRequirementTags
+      summary: Add or remove requirement tags
+      tags:
+        - Requirements
+      description: Atomically add and/or remove individual tags without replacing the
+        whole set, so concurrent changes are not lost. Requires
+        `requirement:update`. Removed tags are applied first; adding an
+        already-assigned tag or removing an unassigned tag is a no-op. Added
+        tags must exist in the current project and the result may hold at most
+        10 tags (400 otherwise). The same tag cannot be in both lists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                add:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: string
+                    format: uuid
+                remove:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        "200":
+          description: Requirement tags after the change
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    name:
+                      type: string
+                    color:
+                      type:
+                        - string
+                        - "null"
+                    createdByUserId:
+                      type:
+                        - string
+                        - "null"
+        "400":
+          description: Invalid input, tag not in this project, or more than 10 tags
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/documents/{id}/download:
     parameters:
       - name: id
@@ -11013,11 +11238,19 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: opening
+          in: query
+          description: "When the outage the caller saw began: the time the incident was
+            created, or last opened again. The call is refused when it opened
+            again since."
+          schema:
+            type: string
+            format: date-time
       responses:
         "200":
           description: Incident acknowledged, or already acknowledged
         "400":
-          description: Invalid incident or run ID
+          description: Invalid incident ID, run ID or opening time
         "401":
           description: Authentication required
           content:
@@ -11035,6 +11268,7 @@ paths:
           description: Incident not found in the active project
         "409":
           description: Incident is already resolved, or opened again since the given run
+            or opening time
         "429":
           description: Too many updates to this incident; retry after the Retry-After delay
           content:
@@ -11207,6 +11441,15 @@ paths:
           description: Body too large
         "429":
           description: Too many tests
+        "503":
+          description: The limit for connection tests could not be checked. Try again later.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
   /api/notification-policy:
     get:
       operationId: getIncidentPolicy
@@ -11226,6 +11469,13 @@ paths:
                 properties:
                   policy:
                     $ref: "#/components/schemas/IncidentPolicy"
+                  updatedAt:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                    description: When the policy was last saved; null if it never was. Send it as
+                      expectedUpdatedAt when you save.
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -11257,12 +11507,22 @@ paths:
                 properties:
                   policy:
                     $ref: "#/components/schemas/IncidentPolicy"
+                  updatedAt:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                    description: When the policy was last saved; null if it never was. Send it as
+                      expectedUpdatedAt when you save.
         "400":
           description: Validation failed
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           description: Insufficient permissions, or the organization is pending deletion
+        "409":
+          description: The policy changed since the expectedUpdatedAt you sent. Nothing
+            was saved; read it again and retry
         "413":
           description: Body too large
   /api/monitors/{id}/heartbeat-url:
@@ -12952,6 +13212,19 @@ paths:
       summary: Post an update to a public status page incident
       tags:
         - Status Pages
+      parameters:
+        - name: expectedStatus
+          in: query
+          description: The status the caller saw the incident at. The update is refused
+            when the incident has another status now.
+          schema:
+            type: string
+            enum:
+              - investigating
+              - identified
+              - monitoring
+              - resolved
+              - scheduled
       description: "Posts a status update with the same behaviour as the dashboard.
         Requires `status_page:update`. Status `resolved` resolves the incident.
         Unless `restoreComponentStatus` is false, the first resolve returns its
@@ -13034,7 +13307,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: A newer automatic incident is already open for this component;
-            update that one instead
+            update that one instead. Or the incident no longer has
+            `expectedStatus`
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
@@ -13276,10 +13550,10 @@ paths:
       operationId: updateOnCallSettings
       summary: Choose which severities page people
       description: Sets which incident severities page people for the whole project,
-        or `null` to use the organization's default. At least one severity is
-        required and each may appear once. This also applies to unacknowledged
-        incidents of an added severity opened in the last 2 days. Needs
-        permission to configure incidents.
+        or `null` to go back to the default. At least one severity is required
+        and each may appear once. This also applies to unacknowledged incidents
+        of an added severity opened in the last 2 days. Needs permission to
+        configure incidents.
       tags:
         - AI SRE
       requestBody:
@@ -13304,7 +13578,7 @@ paths:
                       - sev2
                       - sev3
                       - sev4
-                  description: Null uses the organization's default severities.
+                  description: Null goes back to `defaultSeverities`.
               required:
                 - severities
       responses:
@@ -13373,9 +13647,8 @@ paths:
       operationId: getOnCallSettings
       summary: Show which severities page people
       description: "Which incident severities page people in the active project: the
-        project's own or the organization's default, the organization's default
-        severities, and whether the project uses the default. Needs permission
-        to view incidents."
+        project's own or the default, the default severities, and whether the
+        project uses the default. Needs permission to view incidents."
       tags:
         - AI SRE
       responses:
@@ -13417,110 +13690,14 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-  /api/on-call/settings/default:
-    put:
-      operationId: updateOnCallDefaultSettings
-      summary: Choose which severities page people by default
-      description: Sets which incident severities page people in every project that
-        does not choose its own. At least one severity is required and each may
-        appear once. This also applies to unacknowledged incidents of an added
-        severity opened in the last 2 days. Needs an organization owner or admin
-        signed in to the browser; CLI tokens are refused.
-      tags:
-        - AI SRE
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              properties:
-                severities:
-                  type: array
-                  minItems: 1
-                  maxItems: 4
-                  uniqueItems: true
-                  items:
-                    type: string
-                    enum:
-                      - sev1
-                      - sev2
-                      - sev3
-                      - sev4
-              required:
-                - severities
-      responses:
-        "200":
-          description: Saved default severities
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                  severities:
-                    type: array
-                    items:
-                      type: string
-                      enum:
-                        - sev1
-                        - sev2
-                        - sev3
-                        - sev4
-                  defaultSeverities:
-                    type: array
-                    items:
-                      type: string
-                      enum:
-                        - sev1
-                        - sev2
-                        - sev3
-                        - sev4
-                  usesDefault:
-                    type: boolean
-                required:
-                  - success
-                  - severities
-                  - defaultSeverities
-                  - usesDefault
-        "400":
-          description: Invalid body or field value
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "402":
-          description: 'Needs an active subscription or trial (Supercheck Cloud only).
-            Body: `{ error, code: "subscription_required" }`.'
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                  code:
-                    type: string
-                    enum:
-                      - subscription_required
-                required:
-                  - error
-                  - code
-        "403":
-          description: Not an organization owner or admin, or insufficient permissions
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "429":
-          description: Too many on-call changes. Retry after the Retry-After delay.
   /api/on-call/policies:
     get:
       operationId: listEscalationPolicies
       summary: List escalation policies
       description: Escalation policies of the active project with their steps, which
         services they are used for, whether one is used for the whole project,
-        the project's paged severities, the organization's default severities
-        and whether the project uses the default. Needs permission to view
-        incidents.
+        the project's paged severities, the default severities and whether the
+        project uses the default. Needs permission to view incidents.
       tags:
         - AI SRE
       responses:
@@ -13616,8 +13793,12 @@ paths:
                         const: true
                         description: "Only on a schedule step, after a step that pages the same
                           schedule: page the next person in turn who was not
-                          paged since the first step. With nobody left, the
-                          remaining steps run once and the steps do not repeat."
+                          paged since the first step. With only one person to
+                          page in all schedules that have such a step, all steps
+                          repeat until someone acknowledges, up to 10 times,
+                          whatever `repeatCount` is. With more people but nobody
+                          left, the remaining steps run once and the steps do
+                          not repeat."
                     required:
                       - targetType
                       - targetId
@@ -13801,8 +13982,12 @@ paths:
                         const: true
                         description: "Only on a schedule step, after a step that pages the same
                           schedule: page the next person in turn who was not
-                          paged since the first step. With nobody left, the
-                          remaining steps run once and the steps do not repeat."
+                          paged since the first step. With only one person to
+                          page in all schedules that have such a step, all steps
+                          repeat until someone acknowledges, up to 10 times,
+                          whatever `repeatCount` is. With more people but nobody
+                          left, the remaining steps run once and the steps do
+                          not repeat."
                     required:
                       - targetType
                       - targetId
@@ -13834,6 +14019,10 @@ paths:
                     after they were paged, for SEV1 and SEV2. Only people with a
                     verified number are called, and only on a plan with phone
                     calls.
+                keepCurrent:
+                  type: boolean
+                  description: "With `wholeProject: true`, answer 409 instead of replacing another
+                    policy that already covers the project."
                 wholeProject:
                   type: boolean
                   default: false
@@ -13886,7 +14075,8 @@ paths:
         "404":
           description: Escalation policy not found
         "409":
-          description: An escalation policy with that name already exists
+          description: An escalation policy with that name already exists, or
+            `keepCurrent` was sent and another policy covers the project
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
@@ -13998,7 +14188,9 @@ paths:
       description: Creates a schedule and an escalation policy for the whole project,
         together or not at all. The policy pages whoever is on call, then the
         next person in turn after `waitMinutes`, then the project admins after
-        `waitMinutes` more. Both get the project's name. Refused when the
+        `waitMinutes` more. With one person, that person is paged again every
+        `waitMinutes`, up to 10 pages, and the other project admins are told
+        after the first wait. Both get the project's name. Refused when the
         project already has an escalation policy. Organization owners and admins
         only.
       tags:
@@ -14138,7 +14330,7 @@ paths:
       description: Creates a schedule shared by every project in the organization.
         People take turns in the order of `memberIds`; each must be able to work
         on incidents in at least one project. Weekly rotations need
-        `handoffWeekday` (0 is Sunday); daily rotations ignore it. Once an
+        `handoffWeekday` (0 is Sunday); daily rotations reject it. Once an
         escalation policy uses the schedule, the next person is told when their
         shift starts. Needs an organization owner or admin.
       tags:
@@ -14840,10 +15032,6 @@ components:
             - string
             - "null"
           format: date-time
-        scheduledJobId:
-          type:
-            - string
-            - "null"
         jobType:
           type:
             - string
@@ -15007,6 +15195,11 @@ components:
           type: string
         subdomain:
           type: string
+        address:
+          type:
+            - string
+            - "null"
+          description: Chosen address. The page also opens at its `subdomain`.
         status:
           type: string
         pageDescription:
@@ -15214,7 +15407,9 @@ components:
           type: object
           properties:
             id:
-              type: string
+              type:
+                - string
+                - "null"
               format: uuid
             name:
               type:
@@ -15309,16 +15504,6 @@ components:
             - string
             - "null"
           description: Test script content
-        projectId:
-          type:
-            - string
-            - "null"
-          format: uuid
-        organizationId:
-          type:
-            - string
-            - "null"
-          format: uuid
         tags:
           type: array
           items:
@@ -15353,9 +15538,83 @@ components:
             - "null"
           description: Present only with `include=flaky`; null when the counts could not
             be loaded.
+        lastResult:
+          type:
+            - object
+            - "null"
+          description: Present only with `include=lastResult`; null when it could not be
+            loaded.
+          properties:
+            jobs:
+              type: array
+              items:
+                type: string
+              description: Names of the jobs that use the test.
+            monitors:
+              type: array
+              items:
+                type: string
+              description: Names of the synthetic monitors that use the test.
+            used:
+              type: boolean
+              description: False when no job and no monitor uses the test.
+            latest:
+              type:
+                - object
+                - "null"
+              description: Latest finished job run or monitor check that used the test. Null
+                when there is none.
+              properties:
+                outcome:
+                  type: string
+                  enum:
+                    - passed
+                    - failed
+                    - unknown
+                  description: "`unknown`: no result was recorded for this test."
+                at:
+                  type: string
+                  format: date-time
+                href:
+                  type:
+                    - string
+                    - "null"
+                  description: Path of that run or monitor in the app.
     Monitor:
       type: object
       properties:
+        last24h:
+          type:
+            - object
+            - "null"
+          description: Present only with `include=last24h`; null when it could not be
+            loaded.
+          properties:
+            uptime:
+              type:
+                - number
+                - "null"
+              description: Percent of the last 24 hours; null without a check.
+            checks:
+              type: integer
+            failed:
+              type: integer
+            avgResponseMs:
+              type:
+                - integer
+                - "null"
+            bars:
+              type: array
+              items:
+                type: string
+                enum:
+                  - up
+                  - partial
+                  - down
+                  - maintenance
+                  - none
+              description: "24 hours, oldest first. `partial`: some checks of the hour
+                failed."
         id:
           type: string
           format: uuid
@@ -15378,10 +15637,12 @@ components:
           type:
             - string
             - "null"
+          description: List responses only.
         createdByImage:
           type:
             - string
             - "null"
+          description: List responses only.
         name:
           type: string
         description:
@@ -15603,8 +15864,9 @@ components:
         value:
           type: string
           description: Plaintext for regular variables and empty for file variables. For
-            secrets, list and get responses omit `value`; create and update
-            responses return `"[ENCRYPTED]"`.
+            secrets, list responses and `GET /api/variables/{id}` omit `value`;
+            create and update responses and `GET
+            /api/projects/{id}/variables/{variableId}` return `"[ENCRYPTED]"`.
         isSecret:
           type: boolean
         description:
@@ -15620,10 +15882,12 @@ components:
           type:
             - string
             - "null"
+          description: Returned only by `GET /api/projects/{id}/variables`.
         createdByImage:
           type:
             - string
             - "null"
+          description: Returned only by `GET /api/projects/{id}/variables`.
         fileName:
           type:
             - string
@@ -15761,18 +16025,20 @@ components:
           type:
             - string
             - "null"
+          description: List responses only.
         createdByImage:
           type:
             - string
             - "null"
+          description: List responses only.
         createdAt:
           type: string
           format: date-time
         health:
           type: object
-          description: "Channel health from the newest delivery in the last 7 days.
-            auth_failed: the receiver rejected the integration key (HTTP
-            401/403, never retried)."
+          description: "List responses only. Channel health from the newest delivery in
+            the last 7 days. auth_failed: the receiver rejected the integration
+            key (HTTP 401/403, never retried)."
           properties:
             state:
               type: string
@@ -15841,7 +16107,9 @@ components:
         name:
           type: string
         region:
-          type: string
+          type:
+            - string
+            - "null"
         code:
           type: string
           description: Location code used by `location` fields
@@ -15874,6 +16142,7 @@ components:
           maximum: 100
         customMessage:
           type: string
+          maxLength: 1000
         incidentEnabled:
           type: boolean
           default: true
@@ -15949,8 +16218,10 @@ components:
         name:
           type: string
           example: Nightly E2E Suite
+          maxLength: 255
         description:
           type: string
+          maxLength: 2000
         cronSchedule:
           type: string
           description: Standard five-field cron expression (one-minute minimum interval).
@@ -15962,6 +16233,7 @@ components:
             $ref: "#/components/schemas/JobTestRef"
           minItems: 1
           description: Array of test references to include in this job
+          maxItems: 50
         jobType:
           type: string
           enum:
@@ -16013,9 +16285,11 @@ components:
       properties:
         name:
           type: string
+          maxLength: 255
         description:
           type: string
           description: An empty string clears it.
+          maxLength: 2000
         cronSchedule:
           type: string
           description: Standard five-field cron expression (one-minute minimum interval).
@@ -16026,6 +16300,7 @@ components:
           items:
             $ref: "#/components/schemas/JobTestRef"
           minItems: 1
+          maxItems: 50
         alertConfig:
           $ref: "#/components/schemas/JobAlertConfig"
     JobUpdateResponse:
@@ -16903,15 +17178,17 @@ components:
     MonitorNotificationLink:
       type: object
       properties:
-        id:
-          type: string
-          format: uuid
         monitorId:
           type: string
           format: uuid
         notificationProviderId:
           type: string
           format: uuid
+        createdAt:
+          type:
+            - string
+            - "null"
+          format: date-time
     MonitorPermissionsResponse:
       type: object
       properties:
@@ -17630,6 +17907,15 @@ components:
           type: string
           minLength: 1
           maxLength: 255
+        address:
+          type: string
+          maxLength: 40
+          description: Name before the status page domain, such as `acme-status`. 3 to 40
+            lowercase letters, numbers or hyphens. Refused when it is reserved
+            (400), taken, or held for another organization for 30 days after a
+            change or deletion (409). An empty string goes back to the generated
+            `subdomain`. The old address keeps opening the page for 30 days.
+          example: acme-status
         headline:
           type: string
           maxLength: 255
@@ -18003,6 +18289,14 @@ components:
           description: A project member who can act on incidents; emailed
         autoInvestigateOnOpen:
           type: boolean
+        expectedUpdatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: The updatedAt you read (null if it was null). The save fails with
+            409 if the policy changed since. Omit the field to save without this
+            check.
       required:
         - channelIds
         - emailServiceOwnersOnSev12
@@ -18237,6 +18531,11 @@ components:
                 properties:
                   orderPosition:
                     type: integer
+                  script:
+                    type:
+                      - string
+                      - "null"
+                    description: Test script content, Base64-encoded in this response
           description: Tests associated with this job
         lastRunAt:
           type:
@@ -18339,8 +18638,8 @@ components:
           type:
             - string
             - "null"
-          description: Path of the run's console log (k6 runs with a report), served to
-            project members; null otherwise
+          description: Path of the run's console log (k6 runs), served to project members;
+            null otherwise
         errorDetails:
           type:
             - string
@@ -18580,8 +18879,8 @@ components:
         emailOnly:
           type: boolean
           description: True when no phone with the mobile app can be alerted, so pages
-            reach this person by email only. Always false on servers without the
-            mobile app.
+            reach this person by email only. Always true on a self-hosted server
+            where the mobile app is turned off.
       required:
         - id
         - name
@@ -18653,7 +18952,8 @@ components:
           items:
             $ref: "#/components/schemas/OnCallPerson"
           description: People in the schedule or on cover without the mobile app on a
-            phone. They are paged by email only.
+            phone. They are paged by email only. Everyone on a self-hosted
+            server where the mobile app is turned off.
         quietPhone:
           type: array
           items:
@@ -18768,6 +19068,10 @@ components:
           type: boolean
         wholeProject:
           type: boolean
+        onePersonRounds:
+          type: integer
+          description: "Only while one person is all there is to page in turn: how many
+            times the steps run at most, whatever `repeatCount` is."
         steps:
           type: array
           items:
@@ -18892,7 +19196,8 @@ components:
           description: Why paging stopped. No message was sent for this entry.
         note:
           type: string
-          description: Set when the check failed again after it had passed.
+          description: "Why this page came again: the check is failing again, or paging
+            started again after the incident was acknowledged."
         quiet:
           type: boolean
           description: True for an update without an alarm. Left out for a page.
@@ -19123,3 +19428,58 @@ components:
         - acknowledged
         - medianAcknowledgeMinutes
         - people
+    TestRecord:
+      type: object
+      description: A test as returned when it is created or updated.
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+        priority:
+          type: string
+          enum:
+            - low
+            - medium
+            - high
+          description: Test priority
+        type:
+          type: string
+          enum:
+            - browser
+            - api
+            - performance
+            - database
+            - custom
+            - agent
+          description: Test type. `browser` = Playwright, `performance` = k6
+        script:
+          type:
+            - string
+            - "null"
+          description: Test script content
+        projectId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        organizationId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        createdAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time

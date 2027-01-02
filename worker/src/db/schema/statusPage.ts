@@ -38,7 +38,7 @@ import type {
 } from './types';
 
 /**
- * Stores status page configurations with UUID-based subdomains
+ * Stores status page configurations with UUID-based subdomains and an optional chosen address
  */
 export const statusPages = pgTable('status_pages', {
   id: uuid('id')
@@ -55,6 +55,7 @@ export const statusPages = pgTable('status_pages', {
   }),
   name: varchar('name', { length: 255 }).notNull(),
   subdomain: varchar('subdomain', { length: 36 }).unique().notNull(),
+  address: varchar('address', { length: 40 }),
   status: varchar('status', { length: 50 })
     .$type<StatusPageStatus>()
     .notNull()

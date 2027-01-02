@@ -16,21 +16,21 @@ describe("availabilityState", () => {
 describe("formatPointTime", () => {
   it("shows a bucket as a range and a single check as a time", () => {
     const t = new Date(2026, 11, 3, 14, 0).getTime();
-    expect(formatPointTime({ t, end: t + 15 * 60_000 })).toBe("Dec 3, 14:00 – 14:15");
-    expect(formatPointTime({ t, end: t + 12 * 3_600_000 })).toBe("Dec 3, 14:00 – Dec 4, 02:00");
-    expect(formatPointTime({ t })).toBe("Dec 3, 14:00");
+    expect(formatPointTime({ t, end: t + 15 * 60_000 })).toBe("Dec 3, 2:00 PM – 2:15 PM");
+    expect(formatPointTime({ t, end: t + 12 * 3_600_000 })).toBe("Dec 3, 2:00 PM – Dec 4, 2:00 AM");
+    expect(formatPointTime({ t })).toBe("Dec 3, 2:00 PM");
   });
 
   it("names the end date when a bucket ends at midnight", () => {
     const t = new Date(2026, 11, 3, 18, 0).getTime();
-    expect(formatPointTime({ t, end: t + 6 * 3_600_000 })).toBe("Dec 3, 18:00 – Dec 4, 00:00");
+    expect(formatPointTime({ t, end: t + 6 * 3_600_000 })).toBe("Dec 3, 6:00 PM – Dec 4, 12:00 AM");
   });
 });
 
 describe("summaryText", () => {
   it("counts visible bars and reports outside buckets apart", () => {
-    expect(summaryText([{ state: "outside" }, { state: "up" }])).toBe("1 bars: 1 up. 1 earlier period has no data.");
-    expect(summaryText([{ state: "outside" }, { state: "outside" }, { state: "down" }])).toBe("1 bars: 1 down. 2 earlier periods have no data.");
+    expect(summaryText([{ state: "outside" }, { state: "up" }])).toBe("1 bar: 1 up. 1 earlier period has no data.");
+    expect(summaryText([{ state: "outside" }, { state: "outside" }, { state: "down" }])).toBe("1 bar: 1 down. 2 earlier periods have no data.");
   });
 });
 
@@ -107,7 +107,7 @@ describe("AvailabilityTooltip", () => {
 
   it("shows a bucket's range, status in words, uptime and checks", () => {
     render(<AvailabilityTooltip point={{ t, end: t + 15 * 60_000, total: 3, up: 2 }} />);
-    expect(screen.getByText("Dec 3, 14:00 – 14:15")).toBeInTheDocument();
+    expect(screen.getByText("Dec 3, 2:00 PM – 2:15 PM")).toBeInTheDocument();
     expect(screen.getByText("Some failed")).toBeInTheDocument();
     expect(screen.getByText("66.66%")).toBeInTheDocument();
     expect(screen.getByText("2 of 3")).toBeInTheDocument();
@@ -126,7 +126,7 @@ describe("AvailabilityTooltip", () => {
 
   it("shows a single ping with its location and no bucket counts", () => {
     render(<AvailabilityTooltip point={{ t, total: 1, up: 0, locationName: "Frankfurt", locationFlag: "🇩🇪" }} />);
-    expect(screen.getByText("Dec 3, 14:00")).toBeInTheDocument();
+    expect(screen.getByText("Dec 3, 2:00 PM")).toBeInTheDocument();
     expect(screen.getByText("Down")).toBeInTheDocument();
     expect(screen.getByText(/Frankfurt/)).toBeInTheDocument();
     expect(screen.queryByText("Checks up")).toBeNull();

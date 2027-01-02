@@ -182,7 +182,7 @@ export function CicdSettings({ jobId, onChange }: CicdSettingsProps) {
     const expiry = new Date(expiresAt);
     const daysUntilExpiry = Math.ceil((expiry.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
 
-    if (daysUntilExpiry < 0) {
+    if (expiry <= now) {
       return { status: "expired", text: "Expired", className: "bg-failure/10 text-failure" };
     } else if (daysUntilExpiry <= 7) {
       return { status: "expiring", text: `Expires in ${daysUntilExpiry}d`, className: "bg-warning/10 text-warning" };
@@ -197,7 +197,7 @@ export function CicdSettings({ jobId, onChange }: CicdSettingsProps) {
         <CardHeader>
           <CardTitle className="text-lg font-semibold flex items-center gap-2">
             <Key className="h-5 w-5 text-muted-foreground" />
-            API Keys
+            API keys
           </CardTitle>
           <CardDescription>
             Create and manage API keys for automated job execution
@@ -229,7 +229,7 @@ export function CicdSettings({ jobId, onChange }: CicdSettingsProps) {
               <div className="space-y-1">
                 <CardTitle className="text-lg font-semibold flex items-center gap-2">
                   <Key className="h-5 w-5 text-muted-foreground" />
-                  API Keys
+                  API keys
                 </CardTitle>
                 <CardDescription>
                   Create and manage API keys for automated job execution
@@ -374,7 +374,7 @@ export function CicdSettings({ jobId, onChange }: CicdSettingsProps) {
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-medium flex items-center gap-2">
               <Shield className="h-4 w-4 text-muted-foreground" />
-              Security Best Practices
+              Security best practices
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -407,7 +407,7 @@ export function CicdSettings({ jobId, onChange }: CicdSettingsProps) {
                 <div className="flex h-8 w-8 items-center justify-center rounded-full bg-failure/10">
                   <AlertTriangle className="h-4 w-4 text-failure" />
                 </div>
-                Delete API Key
+                Delete API key
               </AlertDialogTitle>
               <AlertDialogDescription className="pt-2">
                 Are you sure you want to delete this API key? Any CI/CD pipelines using
@@ -428,7 +428,7 @@ export function CicdSettings({ jobId, onChange }: CicdSettingsProps) {
                     Deleting...
                   </>
                 ) : (
-                  'Delete Key'
+                  'Delete key'
                 )}
               </AlertDialogAction>
             </AlertDialogFooter>

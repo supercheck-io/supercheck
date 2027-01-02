@@ -5,10 +5,12 @@ import { RunRow } from "@/components/rows";
 import { Screen } from "@/components/screen";
 import { Button, Empty, Heading, List, Segments } from "@/components/ui";
 import { useHome, useProject, useRuns, type RunFilter } from "@/lib/queries";
+import { useNow } from "@/lib/use-now";
 
 const FILTERS = [["all", "All"], ["failed", "Failed"], ["error", "Error"], ["running", "Running"], ["passed", "Passed"]] as const;
 
 export default function RunsScreen() {
+  useNow();
   const [filter, setFilter] = useState<RunFilter>("all");
   const runs = useRuns(filter);
   const home = useHome();

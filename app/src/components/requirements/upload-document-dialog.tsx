@@ -35,6 +35,7 @@ import {
 import { toast } from "sonner";
 import { extractRequirementsFromDocument } from "@/actions/extract-requirements";
 import { createRequirement } from "@/actions/requirements";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { createExtractedRequirements, withoutCreated } from "./create-extracted-requirements";
 import { REQUIREMENTS_QUERY_KEY } from "@/hooks/use-requirements";
 import { useQueryClient } from "@tanstack/react-query";
@@ -221,6 +222,7 @@ export function UploadDocumentDialog({
     onComplete,
 }: UploadDocumentDialogProps) {
     const queryClient = useQueryClient();
+    const openedProjectId = useOpenedProjectId();
     const [state, setState] = useState<UploadState>("idle");
     const [progress, setProgress] = useState(0);
     const [file, setFile] = useState<File | null>(null);
@@ -282,7 +284,7 @@ export function UploadDocumentDialog({
             const formData = new FormData();
             formData.append("file", uploadedFile);
 
-            const result = await extractRequirementsFromDocument(formData);
+            const result = await extractRequirementsFromDocument(formData, openedProjectId);
 
             if (!result.success || !result.requirements) {
                 throw new Error(result.error || "Failed to extract requirements");
@@ -318,7 +320,7 @@ export function UploadDocumentDialog({
             setError(getUserFriendlyError(err));
             setState("error");
         }
-    }, []);
+    }, [openedProjectId]);
 
     const { getRootProps, getInputProps, isDragActive } = useDropzone({
         onDrop,
@@ -356,19 +358,19 @@ export function UploadDocumentDialog({
         const { created, failure } = await createExtractedRequirements(
             selectedRequirements,
             documentId,
-            createRequirement,
+            (data) => createRequirement(data, openedProjectId),
             (done) => setProgress(Math.round((done / selectedRequirements.length) * 100)),
         );
         if (failure !== undefined) {
             console.error("Error creating requirements:", failure);
             const reason = getUserFriendlyError(failure);
+            // The first `created` selected rows exist now. Take them off the list and go back to the
+            // review step, so trying again can only create what is still missing (no duplicates).
+            setExtractedRequirements((prev) => withoutCreated(prev, selectedRequirements, created));
+            setProgress(0);
+            setState("review");
+            toast.error(created > 0 ? `Created ${created} of ${selectedRequirements.length} requirements before it failed: ${reason}` : reason);
             if (created > 0) {
-                // The first `created` selected rows exist now. Take them off the list and go back to the
-                // review step, so trying again can only create what is still missing (no duplicates).
-                setExtractedRequirements((prev) => withoutCreated(prev, selectedRequirements, created));
-                setProgress(0);
-                setState("review");
-                toast.error(`Created ${created} of ${selectedRequirements.length} requirements before it failed: ${reason}`);
                 // Those rows exist, so refresh the list even though the batch stopped.
                 try {
                     await queryClient.invalidateQueries({ queryKey: REQUIREMENTS_QUERY_KEY, refetchType: 'all' });
@@ -376,9 +378,6 @@ export function UploadDocumentDialog({
                     console.error("Error refreshing requirements:", refreshError);
                 }
                 onComplete?.();
-            } else {
-                setError(reason);
-                setState("error");
             }
             return;
         }
@@ -406,7 +405,7 @@ export function UploadDocumentDialog({
                 <DialogHeader className="pb-2">
                     <DialogTitle className="flex items-center gap-2 text-xl">
                         <Sparkles className="h-6 w-6 text-ai" />
-                        Extract Requirements from Document
+                        Extract requirements from document
                     </DialogTitle>
                     <DialogDescription className="text-sm">
                         Upload a PRD, spec, or requirements document. Our AI will extract testable requirements.
@@ -542,7 +541,7 @@ export function UploadDocumentDialog({
                                 </div>
                                 {extractedRequirements.length > 0 && (
                                     <Button variant="ghost" size="sm" onClick={toggleAll}>
-                                        {extractedRequirements.every((r) => r.selected) ? "Deselect All" : "Select All"}
+                                        {extractedRequirements.every((r) => r.selected) ? "Deselect all" : "Select all"}
                                     </Button>
                                 )}
                             </div>
@@ -634,7 +633,7 @@ export function UploadDocumentDialog({
                             {extractedRequirements.length === 0 && (
                                 <div className="flex justify-center pt-4">
                                     <Button variant="outline" onClick={resetState}>
-                                        Try Another Document
+                                        Try another document
                                     </Button>
                                 </div>
                             )}
@@ -734,7 +733,7 @@ export function UploadDocumentDialog({
                             <p className="text-sm text-muted-foreground mb-5 max-w-md mx-auto">{error}</p>
                             <Button variant="outline" onClick={resetState} className="gap-2">
                                 <X className="h-4 w-4" />
-                                Try Again
+                                Try again
                             </Button>
                         </div>
                     )}

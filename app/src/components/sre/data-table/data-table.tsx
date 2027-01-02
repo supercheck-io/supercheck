@@ -34,6 +34,7 @@ import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import { cn } from "@/lib/utils";
 import { fillColumnClass, fillColumnStyle } from "@/components/ui/table-fill";
 import { useFitPagination } from "@/hooks/use-fit-page-size";
+import { useKeptFilters } from "@/hooks/use-kept-filters";
 
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
@@ -45,10 +46,12 @@ interface DataTableProps<TData, TValue> {
   ) => React.ReactNode;
   entityLabel?: string;
   /** Shown instead of "No results." when no row is visible. */
-  emptyMessage?: string;
+  emptyMessage?: React.ReactNode;
   /** Sort applied on first render; header clicks then change it. */
   initialSorting?: SortingState;
   initialColumnFilters?: ColumnFiltersState;
+  /** Text the search field starts with. */
+  initialSearch?: string;
   initialColumnVisibility?: VisibilityState;
   skeletonColumns?: number;
   onRowPrefetch?: (row: Row<TData>) => void;
@@ -116,6 +119,29 @@ function genericGlobalFilterFn(
     return false;
   });
 }
+
+const isInteractiveTarget = (target: HTMLElement) =>
+  !!(
+    target.closest("button") ||
+    target.closest("a") ||
+    target.closest("input") ||
+    target.closest("select") ||
+    target.closest("textarea") ||
+    target.closest('[role="button"]') ||
+    target.closest('[role="menu"]') ||
+    target.closest('[role="menuitem"]')
+  );
+
+/** Enter or Space on a focused row opens it. Keys from a control in the row, or from a menu or dialog it opened, do not. */
+export function openRowOnKey(event: React.KeyboardEvent, open: () => void) {
+  const target = event.target as HTMLElement;
+  if (isInteractiveTarget(target) || !event.currentTarget.contains(target)) return;
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    open();
+  }
+}
+
 export function DataTable<TData, TValue>({
   columns,
   data,
@@ -126,6 +152,7 @@ export function DataTable<TData, TValue>({
   emptyMessage = "No results.",
   initialSorting = [],
   initialColumnFilters = [],
+  initialSearch,
   initialColumnVisibility = { updatedAt: false },
   skeletonColumns = 5,
   onRowPrefetch,
@@ -143,11 +170,9 @@ export function DataTable<TData, TValue>({
   React.useEffect(() => {
     setColumnVisibility(JSON.parse(visibilityKey) as VisibilityState);
   }, [visibilityKey]);
-  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
-    initialColumnFilters,
-  );
-  const [sorting, setSorting] = React.useState<SortingState>(initialSorting);
-  const [globalFilter, setGlobalFilter] = React.useState("");
+  // Only the main list of a page gets a search from a link, so a page's other tables do not take its filters.
+  const { search: globalFilter, setSearch: setGlobalFilter, columns: columnFilters, setColumns: setColumnFilters, sorting, setSorting } =
+    useKeptFilters(initialSearch !== undefined, { search: initialSearch ?? "", columns: initialColumnFilters, sorting: initialSorting });
   const [mounted, setMounted] = React.useState(false);
   const { bodyRef, pagination, onPaginationChange } = useFitPagination(data.length, fixedPageSize, minFitRows);
 
@@ -191,7 +216,7 @@ export function DataTable<TData, TValue>({
         setSorting(updaterOrValue);
       }
     },
-    [mounted],
+    [mounted, setSorting],
   );
 
   const safeSetColumnFilters = React.useCallback(
@@ -204,7 +229,7 @@ export function DataTable<TData, TValue>({
         setColumnFilters(updaterOrValue);
       }
     },
-    [mounted],
+    [mounted, setColumnFilters],
   );
 
   const safeSetColumnVisibility = React.useCallback(
@@ -226,7 +251,7 @@ export function DataTable<TData, TValue>({
         setGlobalFilter(updaterOrValue);
       }
     },
-    [mounted],
+    [mounted, setGlobalFilter],
   );
 
   const table = useReactTable({
@@ -294,35 +319,12 @@ export function DataTable<TData, TValue>({
     return <DataTableSkeleton columns={skeletonColumns} rows={3} />;
   }
 
-  const isInteractiveTarget = (target: HTMLElement) =>
-    !!(
-      target.closest("button") ||
-      target.closest("a") ||
-      target.closest("input") ||
-      target.closest("select") ||
-      target.closest("textarea") ||
-      target.closest('[role="button"]') ||
-      target.closest('[role="menu"]') ||
-      target.closest('[role="menuitem"]')
-    );
-
   const handleRowClick = (event: React.MouseEvent, row: Row<TData>) => {
     const target = event.target as HTMLElement;
     if (isInteractiveTarget(target)) {
       return;
     }
     onRowClick?.(row);
-  };
-
-  const handleRowKeyDown = (event: React.KeyboardEvent, row: Row<TData>) => {
-    const target = event.target as HTMLElement;
-    if (isInteractiveTarget(target)) {
-      return;
-    }
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onRowClick?.(row);
-    }
   };
 
   return (
@@ -382,7 +384,7 @@ export function DataTable<TData, TValue>({
                     )}
                     tabIndex={onRowClick ? 0 : undefined}
                     onClick={(event) => handleRowClick(event, row)}
-                    onKeyDown={(event) => handleRowKeyDown(event, row)}
+                    onKeyDown={(event) => openRowOnKey(event, () => onRowClick?.(row))}
                     onMouseEnter={() => {
                       if (rowId && onRowClick) {
                         // Clear any existing timer for this row

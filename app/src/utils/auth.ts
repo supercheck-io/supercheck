@@ -124,7 +124,7 @@ async function deliverPasswordResetEmail({
   if (!emailRateLimit.allowed) {
     const resetTime = emailRateLimit.resetTime ? new Date(emailRateLimit.resetTime) : new Date();
     const remainingTime = Math.ceil((resetTime.getTime() - Date.now()) / 1000 / 60);
-    throw new Error(`Too many password reset attempts. Please try again in ${remainingTime} minutes.`);
+    throw new Error(`Too many password reset attempts. Please try again in ${remainingTime} minute${remainingTime === 1 ? "" : "s"}.`);
   }
 
   // Rate limit by IP address as additional protection. An unknown address would put every such
@@ -134,7 +134,7 @@ async function deliverPasswordResetEmail({
     const resetTime = "resetTime" in ipRateLimit && ipRateLimit.resetTime ? new Date(ipRateLimit.resetTime) : new Date();
     const remainingTime = Math.ceil((resetTime.getTime() - Date.now()) / 1000 / 60);
     throw new Error(
-      `Too many password reset attempts from this location. Please try again in ${remainingTime} minutes.`,
+      `Too many password reset attempts from this location. Please try again in ${remainingTime} minute${remainingTime === 1 ? "" : "s"}.`,
     );
   }
 
@@ -173,7 +173,7 @@ export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET!,
   baseURL: process.env.BETTER_AUTH_URL,
   // Trusted origins for CORS and CSRF protection
-  // In production, defaults to APP_URL and STATUS_PAGE_DOMAIN
+  // In production, defaults to the app URL. Never the status page domain: customers choose the names under it
   // Can be extended via TRUSTED_ORIGINS env var (comma-separated)
   trustedOrigins:
     process.env.NODE_ENV === "production"
@@ -185,15 +185,6 @@ export const auth = betterAuth({
             origins.push(process.env.NEXT_PUBLIC_APP_URL);
           } else if (process.env.BETTER_AUTH_URL) {
             origins.push(process.env.BETTER_AUTH_URL);
-          }
-
-          // Add status page domain if configured
-          const statusDomain = process.env.STATUS_PAGE_DOMAIN;
-          if (statusDomain) {
-            // Support wildcard subdomains for status pages
-            origins.push(
-              `https://*.${statusDomain.replace(/^https?:\/\//, "")}`,
-            );
           }
 
           // Add any additional trusted origins from env (comma-separated)
@@ -249,7 +240,7 @@ export const auth = betterAuth({
               (resetTime.getTime() - Date.now()) / 1000 / 60,
             );
             throw new APIError("TOO_MANY_REQUESTS", {
-              message: `Too many verification email requests. Please try again in ${remainingTime} minutes.`,
+              message: `Too many verification email requests. Please try again in ${remainingTime} minute${remainingTime === 1 ? "" : "s"}.`,
             });
           }
 
@@ -267,7 +258,7 @@ export const auth = betterAuth({
               (resetTime.getTime() - Date.now()) / 1000 / 60,
             );
             throw new APIError("TOO_MANY_REQUESTS", {
-              message: `Too many verification email requests from this location. Please try again in ${remainingTime} minutes.`,
+              message: `Too many verification email requests from this location. Please try again in ${remainingTime} minute${remainingTime === 1 ? "" : "s"}.`,
             });
           }
 

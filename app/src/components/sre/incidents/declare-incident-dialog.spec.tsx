@@ -18,11 +18,15 @@ jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/actions/sre-incidents", () => ({ createManualSreIncident: jest.fn() }));
 jest.mock("@/actions/sre-services", () => ({ getSreServices: jest.fn() }));
 jest.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: { services: [{ id: "svc-1", name: "Checkout API", status: "active" }] } }),
+  useQuery: () => mockServices,
   useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
 }));
+const mockRefetch = jest.fn();
+const servicesRead = { data: { services: [{ id: "svc-1", name: "Checkout API", status: "active" }] }, error: null };
+let mockServices: { data?: unknown; error: Error | null; refetch?: () => void } = servicesRead;
 let mockRole = "project_editor";
 jest.mock("@/hooks/use-project-context", () => ({
+  useOpenedProjectId: () => "p-opened",
   useProjectContext: () => ({ projectId: "p-1", currentProject: { userRole: mockRole } }),
 }));
 jest.mock("@/hooks/use-all-monitors", () => ({ useAllMonitors: () => ({ data: [{ id: "m-1", name: "Checkout monitor" }], isLoading: false, error: null }) }));
@@ -45,6 +49,7 @@ jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => mockToast.su
 beforeEach(() => {
   jest.clearAllMocks();
   mockRole = "project_editor";
+  mockServices = servicesRead;
 });
 
 describe("DeclareIncidentDialog", () => {
@@ -57,7 +62,7 @@ describe("DeclareIncidentDialog", () => {
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/incidents/i-1"));
     expect(createManualSreIncident).toHaveBeenCalledWith(expect.objectContaining({
       title: "Down", severity: "sev3", primaryServiceId: null, affected: { monitorIds: ["m-1"] }, commanderUserId: null, statusPage: null,
-    }));
+    }), "p-opened");
     expect(mockToast.success).toHaveBeenCalledWith("Incident #5 created");
     expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ["dashboard", "open-incidents", "p-1"] });
   });
@@ -68,6 +73,7 @@ describe("DeclareIncidentDialog", () => {
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Down" } });
     fireEvent.click(screen.getByRole("switch", { name: /post to a status page/i }));
     const declare = screen.getByRole("button", { name: "Declare incident" });
+    expect(screen.getByText("Visitors see the incident title and the public message. Initial notes stay private.")).toBeInTheDocument();
     expect(declare).toBeDisabled();
     expect(declare).toHaveAccessibleDescription("Choose a status page, or turn off Post to a status page.");
     fireEvent.click(screen.getByRole("combobox", { name: /status page/i }));
@@ -157,7 +163,7 @@ describe("DeclareIncidentDialog", () => {
     expect(createManualSreIncident).toHaveBeenCalledWith(expect.objectContaining({
       summary: "Users report 500s",
       statusPage: { statusPageId: "sp-1", componentIds: ["c-1"], impact: "minor", message: "Investigating", notifySubscribers: true },
-    }));
+    }), "p-opened");
     // The dialog opens the incident, whose Properties hold the retry.
     expect(mockToast.warning).toHaveBeenCalledWith(expect.stringContaining("status page post failed"), { description: "Post it again with Post to status page on the incident, or from the status page's Status updates tab." });
   });
@@ -173,7 +179,7 @@ describe("DeclareIncidentDialog", () => {
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Down" } });
     fireEvent.click(screen.getByRole("button", { name: "Declare incident" }));
     await waitFor(() => expect(createManualSreIncident).toHaveBeenCalled());
-    expect(createManualSreIncident).toHaveBeenCalledWith(expect.objectContaining({ primaryServiceId: "svc-1", commanderUserId: "u-2" }));
+    expect(createManualSreIncident).toHaveBeenCalledWith(expect.objectContaining({ primaryServiceId: "svc-1", commanderUserId: "u-2" }), "p-opened");
     expect(jest.mocked(createManualSreIncident).mock.calls[0]![0]).not.toHaveProperty("affected.monitorIds");
   });
 
@@ -186,5 +192,48 @@ describe("DeclareIncidentDialog", () => {
     await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith(expect.stringMatching(/draft is kept/)));
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
     expect(screen.getByLabelText("Title")).toHaveValue("Down");
+  });
+
+  it("sends the same request id again after a lost answer, and a new one for the next incident", async () => {
+    jest.mocked(createManualSreIncident).mockRejectedValueOnce(new Error("network")).mockResolvedValue({ success: true, incident: { id: "i-1", incidentNumber: 5, title: "Down" }, message: "Incident #5 created" });
+    render(<DeclareIncidentDialog open onOpenChange={jest.fn()} />);
+    const declare = async (sends: number) => {
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Down" } });
+      await waitFor(() => expect(screen.getByRole("button", { name: "Declare incident" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "Declare incident" }));
+      await waitFor(() => expect(createManualSreIncident).toHaveBeenCalledTimes(sends));
+    };
+    await declare(1);
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalled());
+    await declare(2);
+    await waitFor(() => expect(mockPush).toHaveBeenCalled());
+    await declare(3);
+    const [first, again, next] = jest.mocked(createManualSreIncident).mock.calls.map(([input]) => input.requestId);
+    expect(first).toEqual(expect.any(String));
+    expect(again).toBe(first);
+    expect(next).not.toBe(first);
+  });
+
+  it("sends a new request id when the draft changed after a lost answer", async () => {
+    jest.mocked(createManualSreIncident).mockRejectedValueOnce(new Error("network")).mockResolvedValue({ success: true, incident: { id: "i-1", incidentNumber: 5, title: "Database down" }, message: "Incident #5 created" });
+    render(<DeclareIncidentDialog open onOpenChange={jest.fn()} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Checkout down" } });
+    fireEvent.click(screen.getByRole("button", { name: "Declare incident" }));
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Database down" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Declare incident" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Declare incident" }));
+    await waitFor(() => expect(createManualSreIncident).toHaveBeenCalledTimes(2));
+    const [first, second] = jest.mocked(createManualSreIncident).mock.calls.map(([input]) => input.requestId);
+    expect(second).toEqual(expect.any(String));
+    expect(second).not.toBe(first);
+  });
+
+  it("says that services could not be read, with Retry", () => {
+    mockServices = { error: new Error("Failed to fetch services"), refetch: mockRefetch };
+    render(<DeclareIncidentDialog open onOpenChange={jest.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Services could not be loaded.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(mockRefetch).toHaveBeenCalledTimes(1);
   });
 });

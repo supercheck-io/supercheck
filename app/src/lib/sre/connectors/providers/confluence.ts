@@ -16,6 +16,7 @@ import {
   stripSearchHighlights,
   type KnowledgeConnectorOptions,
 } from "./knowledge-shared";
+import { answerList } from "./provider-core";
 
 type ConfluenceHit = {
   content?: {
@@ -72,14 +73,14 @@ export class ConfluenceConnector extends KnowledgeConnector {
     return { endpoint, ...auth };
   }
 
-  protected validationRequest() {
+  protected async validationRequest() {
     const { endpoint, headers } = this.auth();
-    return knowledgeRequest({
+    return answerList(await knowledgeRequest({
       provider: "Confluence",
       url: `${endpoint}/rest/api/space?limit=1`,
       headers,
       timeoutMs: this.timeoutMs(),
-    });
+    }), "results");
   }
 
   private buildCql(query: string) {
@@ -141,9 +142,9 @@ export class ConfluenceConnector extends KnowledgeConnector {
       url: url.toString(),
       headers,
       timeoutMs,
-    })) as { results?: unknown; _links?: { base?: string } };
+    })) as { _links?: { base?: string } };
     const hits = this.capped(
-      Array.isArray(payload.results) ? (payload.results as ConfluenceHit[]) : [],
+      answerList(payload, "results") as ConfluenceHit[],
       limit,
     );
     const base = sameOriginBase(payload._links?.base, endpoint);

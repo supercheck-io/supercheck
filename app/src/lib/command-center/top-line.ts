@@ -53,6 +53,8 @@ export type OpenIncident = {
   openingAt: string;
   acknowledgedAt: string | null;
   assignee: { id: string; name: string } | null;
+  /** Who stopped the paging. Not always the assignee: acknowledging keeps the one it has. */
+  acknowledgedBy?: { id: string; name: string } | null;
 };
 export type Paging = {
   /** The outage on screen, so an old page never acknowledges a later one. */
@@ -79,8 +81,10 @@ export type TopLineInput = {
     planned: { names: string[]; until: string | null };
   }>;
   /** The worst open incident, with its paging and the state of its monitors. */
-  incident: Part<{ worst: OpenIncident; paging: Part<Paging>; cause: string | null; monitors: { up: number; total: number; /** Names of those that are down now. */ down: string[]; closesItself: boolean } } | null>;
+  incident: Part<{ worst: OpenIncident; paging: Part<Paging>; cause: string | null; monitors: { up: number; total: number; /** Names of those that are down now. */ down: string[]; closesItself: boolean; /** Its monitor alerts opened it and have all recovered. */ alertsRecovered?: boolean } } | null>;
   failedJobs: Part<Array<{ jobId: string; jobName: string; runId: string; at: string }>>;
+  /** How the jobs of a project without monitors did: how many there are, and how many passed their last run. */
+  jobResults: Part<{ total: number; passed: number }>;
   /** Services that do not work well by their own page's count. */
   services: Part<Array<{ id: string; name: string; state: "failing" | "degraded" }>>;
   /** Published status pages that show visitors an open problem. */
@@ -94,9 +98,14 @@ export type TopLineInput = {
 const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 const upper = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 
+/** Acknowledged by one person and assigned to another: neither may be told that the other has it. */
+export const splitHolders = ({ acknowledgedAt, acknowledgedBy, assignee }: OpenIncident) => (acknowledgedAt && acknowledgedBy && acknowledgedBy.id !== assignee?.id ? acknowledgedBy : null);
+
 function handledBy(input: TopLineInput, incident: OpenIncident, paging: Part<Paging>): Words {
   const mine = incident.assignee?.id === input.userId;
   if (incident.acknowledgedAt) {
+    const by = splitHolders(incident);
+    if (by) return [`${by.id === input.userId ? "You" : by.name} acknowledged it. ${incident.assignee ? `It is assigned to ${mine ? "you" : incident.assignee.name}.` : "It is assigned to nobody."}`];
     if (mine) return ["You are handling it. Nobody else is paged."];
     return [incident.assignee ? `${incident.assignee.name} is handling it.` : "It is acknowledged."];
   }
@@ -114,6 +123,8 @@ function handledBy(input: TopLineInput, incident: OpenIncident, paging: Part<Pag
 }
 
 function pagerOf(incident: OpenIncident, paging: Part<Paging>): Pager[] {
+  const by = splitHolders(incident);
+  if (by) return [{ ...by, note: ["Acknowledged ", { at: incident.acknowledgedAt!, as: "clock" }] }, ...(incident.assignee ? [{ ...incident.assignee, note: ["Assigned"] }] : [])];
   if (incident.acknowledgedAt) return incident.assignee ? [{ ...incident.assignee, note: ["Has it since ", { at: incident.acknowledgedAt, as: "clock" }] }] : [];
   if (!paging || paging === "failed") return [];
   const { now, next } = paging.data;
@@ -123,17 +134,28 @@ function pagerOf(incident: OpenIncident, paging: Part<Paging>): Pager[] {
   ];
 }
 
-function incidentLine(input: TopLineInput, found: NonNullable<Exclude<TopLineInput["incident"], "failed" | null>["data"]>): TopLine {
+type Found = NonNullable<Exclude<TopLineInput["incident"], "failed" | null>["data"]>;
+
+/** Somebody has it and what opened it has recovered: it stays open until a person resolves it, but nothing is broken now. */
+function hasRecovered({ worst, monitors }: Found) {
+  return worst.displayStatus !== "monitoring" && Boolean(worst.acknowledgedAt) && Boolean(monitors.alertsRecovered) && monitors.total > 0 && monitors.up === monitors.total;
+}
+
+function incidentLine(input: TopLineInput, found: Found): TopLine {
   const { worst, paging, cause, monitors } = found;
   const open: TopLineAction = { type: "open_incident", incidentId: worst.id };
-  const failing = worst.displayStatus === "monitoring" ? monitors.down : [];
-  if (worst.displayStatus === "monitoring" && !failing.length) {
+  const monitoring = worst.displayStatus === "monitoring";
+  const failing = monitoring ? monitors.down : [];
+  const recovered = hasRecovered(found);
+  if (recovered || (monitoring && !failing.length)) {
     const back = monitors.total > 0 && monitors.up === monitors.total;
-    const ups = monitors.total === 1 ? "Its monitor is up." : monitors.total === 2 ? "Both monitors are up." : `All ${monitors.total} monitors are up.`;
+    const again = recovered ? " again" : "";
+    const ups = monitors.total === 1 ? `Its monitor is up${again}.` : monitors.total === 2 ? `Both monitors are up${again}.` : `All ${monitors.total} monitors are up${again}.`;
     return {
-      key: `watching:${worst.id}:${back}`, kind: "watching", tone: "warning", state: ["Watching the fix"],
+      key: `watching:${worst.id}:${recovered ? "recovered" : back}`, kind: "watching", tone: "warning", state: [recovered ? "Recovered" : "Watching the fix"],
       title: [back && worst.serviceName ? `${worst.serviceName} is working again` : worst.title],
       text: [back ? `${ups} ${monitors.closesItself ? "The incident closes when it stays that way." : "Resolve the incident when you are sure."}` : "A fix is in place, and we are checking that it holds."],
+      ...(recovered ? { ...(cause ? { cause } : {}), pager: pagerOf(worst, paging) } : {}),
       actions: [open],
     };
   }
@@ -154,8 +176,8 @@ function downLine(input: TopLineInput, down: DownMonitor[]): TopLine {
   const known = input.incident !== null && input.incident !== "failed";
   const text = !known ? "Open it to see what failed."
     : !single ? "No incident is open for them."
-    : first.opensIncidents ? "No incident is open for it."
-    : "No incident is open. Incidents are switched off for this monitor.";
+    : first.opensIncidents ? "No incident yet. One opens if checks keep failing."
+    : "No incident is open. This monitor is set not to open one.";
   return {
     key: `down:${down.map((monitor) => monitor.id).sort().join()}`, kind: "down", tone: "failure",
     state: single && first.since ? ["Down for ", { at: first.since, as: "for" }] : ["Down now"],
@@ -179,7 +201,7 @@ function serviceLine(input: TopLineInput, bad: Array<{ id: string; name: string;
   };
 }
 
-/** In this order: checks stopped, the worst incident, down without an incident, an incident whose fix is being watched, a service that fails, nothing watched, planned work, nobody on call, a failed job, one check overdue, an update left open, all clear. */
+/** In this order: checks stopped, the worst incident, down without an incident, an incident whose fix is being watched, a service that fails, nobody on call, a failed job, nothing watched, planned work, no result yet, one check overdue, an update left open, all clear. */
 export function topLine(input: TopLineInput): TopLine {
   const monitors = input.monitors && input.monitors !== "failed" ? input.monitors.data : null;
   const incident = input.incident && input.incident !== "failed" ? input.incident.data : null;
@@ -192,7 +214,7 @@ export function topLine(input: TopLineInput): TopLine {
       actions: input.isCloud ? [{ type: "system_status" }] : [{ type: "open_monitors" }],
     };
   }
-  const watching = incident?.worst.displayStatus === "monitoring" && !incident.monitors.down.length;
+  const watching = incident && (hasRecovered(incident) || (incident.worst.displayStatus === "monitoring" && !incident.monitors.down.length));
   if (incident && !watching) return incidentLine(input, incident);
   if (monitors?.down.length) return downLine(input, monitors.down);
   if (incident) return incidentLine(input, incident);
@@ -210,32 +232,10 @@ export function topLine(input: TopLineInput): TopLine {
   if (input.services && input.services !== "failed" && input.services.data.length) return serviceLine(input, input.services.data);
 
   const counts = monitors?.counts;
-  if (counts && !counts.up && !counts.planned && !counts.pending) {
-    if (counts.paused) {
-      return { key: "nothing_watched:paused", kind: "nothing_watched", tone: "neutral", state: ["Nothing is watched"], title: ["All monitors are paused"], text: ["Resume one to see if it works."], actions: [{ type: "open_monitors" }] };
-    }
-    return {
-      key: "nothing_watched", kind: "nothing_watched", tone: "neutral", state: ["Nothing is watched yet"], title: ["Add the first thing to watch"],
-      text: ["A website, an API or a nightly script. The first result takes a few seconds."],
-      actions: input.can.createMonitor ? [{ type: "add_website" }, { type: "add_other" }] : [],
-    };
-  }
-
   const unchecked = monitors?.unchecked ?? [];
   // A service can fail while its monitors are up.
-  const allUp = Boolean(counts && !counts.pending && !unchecked.length && input.services !== "failed");
-  if (counts?.planned) {
-    const { names, until } = monitors!.planned;
-    const subject = names.length === 1 ? `${names[0]} is` : `${plural(counts.planned, "monitor")} ${counts.planned === 1 ? "is" : "are"}`;
-    return {
-      key: "planned", kind: "planned", tone: "planned", state: ["Planned work"],
-      title: until ? [`${subject} in planned work until `, { at: until, as: "clock" }] : [`${subject} in planned work`],
-      text: [`${counts.up && allUp ? "Everything else is working. " : ""}Nobody is paged for this work.`], actions: [{ type: "open_maintenance" }],
-    };
-  }
-  if (counts && !counts.up) {
-    return { key: "pending", kind: "pending", tone: "neutral", state: ["Waiting for checks"], title: ["No results yet"], text: ["The first result takes a few seconds."], actions: [{ type: "open_monitors" }] };
-  }
+  const working = Boolean(counts?.up && !counts.pending && !unchecked.length && input.services !== "failed");
+  const allUp = working && !counts!.planned;
 
   const jobs = input.failedJobs && input.failedJobs !== "failed" ? input.failedJobs.data : [];
   const but = allUp ? "Everything is up, but " : "";
@@ -249,13 +249,40 @@ export function topLine(input: TopLineInput): TopLine {
   }
   if (jobs.length) {
     const [job] = jobs as [(typeof jobs)[number]];
-    const working = allUp ? " Everything we watch is working." : "";
+    const rest = allUp ? " Everything we watch is working." : "";
     return {
       key: `job_failed:${jobs.map((failed) => failed.runId).join()}`, kind: "job_failed", tone: "warning", state: [`${plural(jobs.length, "thing")} to look at`],
       title: [but + (jobs.length === 1 ? `${job.jobName} failed` : `${jobs.length} jobs failed`)],
-      text: jobs.length === 1 ? ["The last run failed ", { at: job.at, as: "ago" }, `.${working}`] : [`The last run of each one failed.${working}`],
+      text: jobs.length === 1 ? ["The last run failed ", { at: job.at, as: "ago" }, `.${rest}`] : [`The last run of each one failed.${rest}`],
       actions: jobs.length === 1 ? [{ type: "open_run", runId: job.runId }, ...(input.can.runJobs ? [{ type: "run_again", jobId: job.jobId, jobName: job.jobName } as const] : [])] : [],
     };
+  }
+
+  // A project can have only jobs: then those say how it does.
+  const jobsOnly = counts && !counts.up && !counts.planned && !counts.pending && !counts.paused && (input.jobResults === "failed" || input.jobResults?.data.total) ? input.jobResults : null;
+  if (counts && !counts.up && !counts.planned && !counts.pending && !jobsOnly) {
+    if (counts.paused) {
+      return { key: "nothing_watched:paused", kind: "nothing_watched", tone: "neutral", state: ["Paused"], title: ["All monitors are paused"], text: ["Resume one to see if it works."], actions: [{ type: "open_monitors" }] };
+    }
+    return {
+      key: "nothing_watched", kind: "nothing_watched", tone: "neutral", state: ["Nothing is watched yet"], title: ["Add the first thing to watch"],
+      text: ["A website, an API or a nightly script. The first result takes a few seconds."],
+      actions: input.can.createMonitor ? [{ type: "add_website" }, { type: "add_other" }] : [],
+    };
+  }
+
+  if (counts?.planned) {
+    const { names, until } = monitors!.planned;
+    const subject = names.length === 1 ? `${names[0]} is` : `${plural(counts.planned, "monitor")} ${counts.planned === 1 ? "is" : "are"}`;
+    const restWorks = working && ![input.failedJobs, input.nobodyOnCall, input.waiting].includes("failed");
+    return {
+      key: "planned", kind: "planned", tone: "planned", state: ["Planned work"],
+      title: until ? [`${subject} in planned work until `, { at: until, as: "clock" }] : [`${subject} in planned work`],
+      text: [`${restWorks ? "Everything else is working. " : ""}Nobody is paged for this work.`], actions: [{ type: "open_maintenance" }],
+    };
+  }
+  if (counts?.pending && !counts.up) {
+    return { key: "pending", kind: "pending", tone: "neutral", state: ["Waiting for checks"], title: ["No results yet"], text: ["The first result takes a few seconds."], actions: [{ type: "open_monitors" }] };
   }
 
   if (unchecked.length) {
@@ -279,16 +306,30 @@ export function topLine(input: TopLineInput): TopLine {
   if (!monitors) {
     return { key: "clear:no_monitors", kind: "clear", tone: "neutral", state: ["No open incidents"], title: ["Nobody has reported a problem"], text: ["You do not have access to this project's monitors."], actions: [] };
   }
+  // A page here without its incident: it opened between the two reads, so this is not an all clear.
+  if (input.waiting && input.waiting !== "failed" && input.waiting.data.here.length) {
+    return { key: "clear:changing", kind: "clear", tone: "neutral", state: ["Something just changed"], title: ["A new incident is waiting for you"], text: ["It shows here in a moment."], actions: [] };
+  }
   const waitingFirst = counts!.pending ? `${plural(counts!.pending, "monitor")} still ${counts!.pending === 1 ? "waits" : "wait"} for a first check.` : null;
   // What is up may be said; that nothing else needs you may not.
   const lost = [
-    ...(input.failedJobs === "failed" ? ["failed jobs"] : []), ...(input.services === "failed" ? ["services"] : []), ...(input.openUpdates === "failed" ? ["status pages"] : []),
+    ...(jobsOnly === "failed" ? ["jobs"] : input.failedJobs === "failed" ? ["failed jobs"] : []), ...(input.services === "failed" ? ["services"] : []), ...(input.openUpdates === "failed" ? ["status pages"] : []),
     ...(input.nobodyOnCall === "failed" || input.waiting === "failed" ? ["on-call"] : []),
   ];
   if (lost.length) {
     return {
-      key: `clear:lost:${lost.join()}`, kind: "clear", tone: "neutral", state: ["No problem found so far"], title: [input.services === "failed" ? "No monitor is down" : "Everything we watch is working"],
+      key: `clear:lost:${lost.join()}`, kind: "clear", tone: "neutral", state: ["No problem found so far"], title: [input.services === "failed" || !counts!.up ? "No monitor is down" : "Everything we watch is working"],
       text: [`${upper([lost.slice(0, -1).join(", "), lost.at(-1)].filter(Boolean).join(" and "))} could not be loaded. We keep trying.`], actions: [],
+    };
+  }
+  if (jobsOnly && jobsOnly !== "failed") {
+    const { total, passed } = jobsOnly.data;
+    const all = passed === total;
+    return {
+      // Phones hide a green line while a page waits, unless its key says that the page is in another project.
+      key: elsewhere ? "clear:elsewhere" : "clear:jobs", kind: "clear", tone: all ? "success" : "neutral", state: [all ? "All clear" : "No problem found so far"],
+      title: [!passed ? "No job has a recent result" : !all ? `${passed} of ${total} jobs passed their last run` : total === 1 ? "Your job passed its last run" : `All ${total} jobs passed their last run`],
+      text: [`${passed && !all ? "The others have no recent result. " : ""}This project has no monitors.${elsewhere ? " The incident above is in another project." : ""}`], actions: [],
     };
   }
   if (elsewhere) {
@@ -306,17 +347,24 @@ export function topLine(input: TopLineInput): TopLine {
 export const NOT_LIVE_AFTER_MS = 2 * 60_000;
 
 /** The screen decides this one: a page that gets no answer cannot be told so. `lastAt` is null when there never was an answer. */
-export function notLiveLine(lastAt: string | null): TopLine {
+/** Bad news that this line takes the place of: it is nowhere else on the page. Only links, since what an action would answer is old. */
+const lastNews = (last?: TopLine) => last && ["failure", "warning"].includes(last.tone)
+  ? { text: [" Last known: ", ...last.title, "."], actions: last.actions.filter(({ type }) => type.startsWith("open_")) }
+  : { text: [], actions: [] };
+
+export function notLiveLine(lastAt: string | null, last?: TopLine): TopLine {
+  const news = lastNews(last);
   return {
-    key: "not_live", kind: "not_live", tone: "neutral", state: ["Not live"], actions: [],
+    key: "not_live", kind: "not_live", tone: "neutral", state: ["Not live"], actions: news.actions,
     title: lastAt ? ["This page stopped updating ", { at: lastAt, as: "ago" }] : ["This page could not be loaded"],
-    text: lastAt ? ["What you see below is from ", { at: lastAt, as: "clock" }, ". We keep trying, and it comes back by itself."] : ["We keep trying, and it comes back by itself."],
+    text: lastAt ? ["What you see below is from ", { at: lastAt, as: "clock" }, ". We keep trying, and it comes back by itself.", ...news.text] : ["We keep trying, and it comes back by itself."],
   };
 }
 
 /** Back on a tab that was away for a while: the old answer is not green, and not yet lost either. */
-export function updatingLine(lastAt: string): TopLine {
-  return { key: "updating", kind: "not_live", tone: "neutral", state: ["Updating"], title: ["Getting the latest"], text: ["What you see below is from ", { at: lastAt, as: "clock" }, "."], actions: [] };
+export function updatingLine(lastAt: string, last?: TopLine): TopLine {
+  const news = lastNews(last);
+  return { key: "updating", kind: "not_live", tone: "neutral", state: ["Updating"], title: ["Getting the latest"], text: ["What you see below is from ", { at: lastAt, as: "clock" }, ".", ...news.text], actions: news.actions };
 }
 
 const LEFT = ["", "One step makes", "Two steps make", "Three steps make", "Four steps make"];

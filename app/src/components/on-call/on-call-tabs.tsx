@@ -59,7 +59,7 @@ export function OnCallTabs({ canConfigure, canManage, paging, projectName }: Omi
   }
   return (
     <Tabs value={tab} onValueChange={select} activationMode="manual">
-      <TabsContent value="schedules" className="mt-0"><SchedulesPanel canConfigure={canConfigure} canManage={canManage} header={header} /></TabsContent>
+      <TabsContent value="schedules" className="mt-0"><SchedulesPanel canConfigure={canConfigure} canManage={canManage} paging={paging} header={header} /></TabsContent>
       <TabsContent value="policies" className="mt-0"><PoliciesPanel canConfigure={canConfigure} canManage={canManage} header={header} /></TabsContent>
       <TabsContent value="log" className="mt-0"><PageLogPanel header={header} /></TabsContent>
     </Tabs>

@@ -193,7 +193,7 @@ const DEPLOYMENT_STATUS_LABELS: Record<SreDeploymentStatus, string> = {
 };
 
 function formatDate(value: Date | string) {
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat("en-US", {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));
@@ -1012,7 +1012,7 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                   setDirection(value as typeof direction)
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label="Direction">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1031,7 +1031,7 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                 value={relatedServiceId}
                 onValueChange={setRelatedServiceId}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label="Related service">
                   <SelectValue placeholder="Select service" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1080,7 +1080,7 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                   setResourceId("");
                 }}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label="Resource type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1099,7 +1099,7 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                 disabled={Boolean(editingResourceId)}
                 onValueChange={setResourceId}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label="Resource">
                   <SelectValue
                     placeholder={
                       availableResources.length
@@ -1125,7 +1125,7 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                   setRelationship(value as typeof relationship)
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label="Relationship">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

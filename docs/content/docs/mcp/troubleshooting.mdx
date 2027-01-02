@@ -17,7 +17,7 @@ The token expired and could not refresh. Sign in again or reconnect.
 </Accordion>
 <Accordion title="403 access_denied" id="mcp-t3">
 
-Access was removed. If the app was disconnected, reconnect and approve again. If you were removed from the organization or banned, ask an admin; access returns once restored, with no reconnect.
+Access was removed. If the app was disconnected, reconnect and approve again. If you left the organization, were removed from it or were suspended, ask an admin to restore your access, then connect the app again.
 
 </Accordion>
 <Accordion title="429 rate_limited or too_many_concurrent_requests" id="mcp-t4">
@@ -54,7 +54,7 @@ Bridge with `npx mcp-remote https://app.supercheck.io/api/mcp`.
 
 Incident, maintenance and AI SRE tools need a permission you tick when approving. `scope_required` names the missing scope; `get_context` lists all in `missingScopes`.
 
-1. Re-authenticate (in Claude Code: `/mcp`, choose **supercheck**, **Authenticate**) and tick **Manage incidents** or **AI SRE**.
+1. Re-authenticate (in Claude Code: `/mcp`, choose **supercheck**, **Authenticate**) and tick **Manage incidents** or **AI investigations**.
 2. If the client cannot, disconnect the app under **Connected apps** and connect again.
 3. If the tool is missing from the list, update the client or reconnect to reload it.
 

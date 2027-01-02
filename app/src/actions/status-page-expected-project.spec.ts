@@ -12,7 +12,7 @@ jest.mock("@/lib/project-context", () => ({
   PROJECT_MISMATCH_MESSAGE: "Project changed in another tab",
   requireProjectContext: jest.fn(async () => ({ userId: "u1", organizationId: "o1", project: { id: "p1", name: "P" } })),
 }));
-jest.mock("@/lib/rbac/middleware", () => ({ requirePermissions: jest.fn(async () => undefined) }));
+jest.mock("@/lib/rbac/middleware", () => ({ requirePermissions: jest.fn(async () => undefined), hasPermission: jest.fn(async () => true) }));
 jest.mock("@/lib/status-pages/service", () => ({
   statusPageSettingsFieldsSchema: jest.requireActual("zod").z.object({}),
   createStatusPage: (...a: unknown[]) => mockCreate(...a),
@@ -61,6 +61,6 @@ describe("status page writes and the expected project", () => {
 
     expect(await firstStatusPage(PAGE_ID, "p1")).toEqual({ success: true, id: PAGE_ID, review: true });
     expect(requirePermissions).toHaveBeenLastCalledWith({ status_page: ["create", "update"] }, { organizationId: "o1", projectId: "p1" });
-    expect(mockFirst).toHaveBeenCalledWith(expect.objectContaining({ organizationId: "o1", projectId: "p1" }), PAGE_ID);
+    expect(mockFirst).toHaveBeenCalledWith(expect.objectContaining({ organizationId: "o1", projectId: "p1" }), PAGE_ID, undefined);
   });
 });

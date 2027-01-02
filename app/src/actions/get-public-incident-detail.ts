@@ -110,9 +110,7 @@ export async function getPublicIncidentDetail(
     };
   } catch (error) {
     console.error("Error fetching public incident detail:", error);
-    return {
-      success: false,
-      message: "Failed to fetch incident details",
-    };
+    // Not "not found": the page would answer 404 for one that exists.
+    throw error;
   }
 }

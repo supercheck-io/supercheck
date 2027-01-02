@@ -84,7 +84,7 @@ export async function requireSreApiPermissions(
   if (deniedPermission) {
     return {
       success: false,
-      response: await permissionDeniedResponse(context.organizationId, "Insufficient permissions for SRE API request"),
+      response: await permissionDeniedResponse(context.organizationId, "Your role cannot do this in this project"),
     };
   }
 

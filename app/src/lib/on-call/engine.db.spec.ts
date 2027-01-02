@@ -17,7 +17,7 @@ jest.mock("./page-send", () => ({ sendDelivery: (...a: unknown[]) => mockSend(..
 const mockNotify = jest.fn().mockResolvedValue(true);
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: (...a: unknown[]) => mockNotify(...a) }));
 
-import { onCallTick, passRun, escalateRun, stopOnCallTimer } from "./engine";
+import { onCallTick, passRun, escalateRun, startOnCallTimer, stopOnCallTimer } from "./engine";
 import { onCallIsBehind } from "./health";
 import { reportProblem } from "@/lib/sentry-lazy";
 import { renotifyUnacknowledgedIncidents } from "@/lib/sre/incident-renotify";
@@ -317,6 +317,8 @@ describe("escalation", () => {
     const steps = async (count: number) => {
       for (let i = 0; i < count; i += 1) { await waitOver(); await onCallTick(); }
     };
+    /** Messages written together have no order among them. */
+    const logged = async (id: string) => (await log(id)).sort();
 
     it.each([[0, "sam", "priya"], [1, "priya", "you"], [2, "you", "sam"], [3, "sam", "priya"]])("is paged in week %i of the rotation, then the admins", async (weeks, first, second) => {
       await rotation([people.sam, people.priya, people.you], { weeks });
@@ -343,27 +345,141 @@ describe("escalation", () => {
       expect(await log(id)).toEqual(["page:0:priya:sent", "page:1:you:sent"]);
     });
 
-    it.each([[0], [2]])("with one person goes to the admins at once instead of paging them again (%i repeats)", async (repeats) => {
+    it.each([[0], [2]])("with one person pages them again until the limit, and the other admins after the first page and at the end (%i repeats)", async (repeats) => {
       await rotation([people.sam], { repeats });
       const id = await incident();
       await onCallTick();
       await steps(1);
-      expect(await log(id)).toEqual(["page:0:sam:sent", "page:1:null:nobody", "fallback:" + 2 * (repeats + 1) + ":you:sent"]);
+      const first = ["page:0:sam:sent", "page:1:null:nobody", "fallback:null:you:sent", "page:2:sam:sent"];
+      expect(await logged(id)).toEqual([...first].sort());
+      expect(await run(id)).toMatchObject({ status: "paging", position: 3 });
+      await steps(8);
+      const again = [...first, ...[4, 6, 8, 10, 12, 14, 16, 18].map((position) => `page:${position}:sam:sent`)];
+      expect(await logged(id)).toEqual([...again].sort());
+      expect((await notes(id)).filter(({ state }) => state === "nobody")).toHaveLength(1);
+      expect(await run(id)).toMatchObject({ status: "paging" });
+      const ends = async () => (await notes(id)).flatMap(({ state }) => (["admins_told", "exhausted"].includes(state) ? [state] : []));
+      expect(await ends()).toEqual(["admins_told"]);
+      // Not so soon after the first message to the admins that the two would go together.
+      await client`UPDATE on_call_deliveries SET sent_at = sent_at - interval '1 hour' WHERE status = 'sent'`;
+      await steps(1);
+      expect(await logged(id)).toEqual([...again, "fallback:20:you:sent"].sort());
+      expect(await ends()).toEqual(["admins_told", "exhausted"]);
       expect(await run(id)).toMatchObject({ status: "exhausted" });
     });
 
-    it.each([[0], [2]])("takes the steps after it when there is no next person, then the admins (%i repeats)", async (repeats) => {
-      await rotation([people.sam], { repeats, extra: [user(people.priya)] });
+    it("with one person stops as soon as they acknowledge", async () => {
+      await rotation([people.sam]);
+      const id = await incident();
+      await onCallTick();
+      await steps(2);
+      const before = await log(id);
+      expect(before).toContain("page:4:sam:sent");
+      await client`UPDATE sre_incidents SET acknowledged_at = now(), acknowledged_by_user_id = ${people.sam} WHERE id = ${id}`;
+      await steps(2);
+      expect(await log(id)).toEqual(before);
+      expect(await run(id)).toMatchObject({ status: "acknowledged" });
+    });
+
+    it("sends the one person no second message when they are the only admin too", async () => {
+      await rotation([people.you]);
+      const id = await incident();
+      await onCallTick();
+      await steps(1);
+      expect(await log(id)).toEqual(["page:0:you:sent", "page:1:null:nobody", "page:2:you:sent"]);
+      await steps(9);
+      expect((await log(id)).at(-1)).toBe("fallback:20:you:sent");
+      expect(await run(id)).toMatchObject({ status: "exhausted" });
+    });
+
+    it("sends an admin whom the first step pages again no second message", async () => {
+      const schedule = await rotation([people.sam]);
+      const onCall: Step = { targetType: "schedule", targetId: schedule, waitMinutes: 5 };
+      await client`UPDATE escalation_policies SET steps = ${JSON.stringify([user(people.you), onCall, { ...onCall, next: true }])}::text::jsonb`;
+      const id = await incident();
+      await onCallTick();
+      await steps(2);
+      expect(await log(id)).toEqual(["page:0:you:sent", "page:1:sam:sent", "page:2:null:nobody", "page:3:you:sent"]);
+    });
+
+    it("pages the steps after it again too while one person is on call", async () => {
+      await rotation([people.sam], { extra: [user(people.priya)] });
       const id = await incident();
       await onCallTick();
       await steps(1);
       const before = ["page:0:sam:sent", "page:1:null:nobody", "page:2:priya:sent"];
       expect(await log(id)).toEqual(before);
-      await steps(1);
-      expect(await log(id)).toEqual([...before, `fallback:${3 * (repeats + 1)}:you:sent`]);
+      await steps(2);
+      expect(await logged(id)).toEqual([...before, "fallback:null:you:sent", "page:3:sam:sent", "page:5:priya:sent"].sort());
     });
 
-    it("passes over a next person who lost access, and goes to the admins when nobody else is left", async () => {
+    it("pages someone added while the one person was paged again, then keeps to the repeats of the policy", async () => {
+      const schedule = await rotation([people.sam], { repeats: 1 });
+      const id = await incident();
+      await onCallTick();
+      await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${schedule}, ${people.priya}, 1)`;
+      await steps(4);
+      expect(await log(id)).toEqual(["page:0:sam:sent", "page:1:priya:sent", "page:2:sam:sent", "page:3:priya:sent", "fallback:4:you:sent"]);
+    });
+
+    it.each([[1, 0], [3, 0], [3, 1]])("pages someone added in the last wait of round %i, then ends (%i repeats)", async (rounds, repeats) => {
+      const schedule = await rotation([people.sam], { repeats, extra: [user(people.you)] });
+      const id = await incident();
+      await onCallTick();
+      await steps(rounds * 2 - 1);
+      await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${schedule}, ${people.priya}, 1)`;
+      const before = (await log(id)).length;
+      await steps(4);
+      const first = rounds * 3;
+      expect((await log(id)).slice(before)).toEqual([`page:${first}:sam:sent`, `page:${first + 1}:priya:sent`, `page:${first + 2}:you:sent`, expect.stringMatching(/^fallback:\d+:you:(sent|pending)$/)]);
+      expect(await run(id)).toMatchObject({ status: "exhausted" });
+    });
+
+    const swap = (schedule: string, from: string, to: string) => client`UPDATE on_call_schedule_members SET user_id = ${to} WHERE schedule_id = ${schedule} AND user_id = ${from}`;
+
+    it("pages whoever replaces the one person in the last wait of the last round, then ends", async () => {
+      const schedule = await rotation([people.sam], { extra: [user(people.you)] });
+      const id = await incident();
+      await onCallTick();
+      await steps(19);
+      await swap(schedule, people.sam, people.priya);
+      const before = (await log(id)).length;
+      await steps(4);
+      expect((await log(id)).slice(before)).toEqual(["page:30:priya:sent", "page:32:you:sent", expect.stringMatching(/^fallback:33:you:(sent|pending)$/)]);
+      expect(await run(id)).toMatchObject({ status: "exhausted" });
+    });
+
+    it.each([["two people", false], ["one person", true]])("ends after one more round when someone new comes in every last wait, starting with %s", async (_name, alone) => {
+      const schedule = await rotation(alone ? [people.sam] : [people.sam, people.priya]);
+      const next: Step = { targetType: "schedule", targetId: schedule, waitMinutes: 5, next: true };
+      await client`UPDATE escalation_policies SET steps = steps || ${JSON.stringify([...(alone ? [] : [next]), user(alone ? people.you : people.sam)])}::text::jsonb`;
+      const id = await incident();
+      await onCallTick();
+      let [out, back] = alone ? [people.sam, people.priya] : [people.priya, people.you];
+      // The person is replaced each time the last step of a round waits.
+      const size = alone ? 3 : 4;
+      for (let tick = 0; tick < 60; tick += 1) {
+        const { position, status } = await run(id);
+        if (status !== "paging") break;
+        if (position % size === 0) { await swap(schedule, out!, back!); [out, back] = [back, out]; }
+        await steps(1);
+      }
+      expect(await run(id)).toMatchObject({ status: "exhausted", position: alone ? 33 : 8 });
+      expect((await log(id)).at(-1)).toMatch(alone ? /^fallback:33:you/ : /^fallback:8:you/);
+    });
+
+    it.each([[0], [2]])("with two people goes to the admins at once when a step finds nobody left (%i repeats)", async (repeats) => {
+      const schedule = await rotation([people.sam, people.priya], { repeats });
+      const last: Step = { targetType: "schedule", targetId: schedule, waitMinutes: 5, next: true };
+      await client`UPDATE escalation_policies SET steps = steps || ${JSON.stringify([last])}::text::jsonb`;
+      const id = await incident();
+      await onCallTick();
+      await steps(2);
+      expect(await log(id)).toEqual(["page:0:sam:sent", "page:1:priya:sent", "page:2:null:nobody", `fallback:${3 * (repeats + 1)}:you:sent`]);
+      expect(await run(id)).toMatchObject({ status: "exhausted" });
+    });
+
+    it("passes over a next person who lost access, and pages the one person again when nobody else is left", async () => {
       await rotation([people.sam, people.priya, people.you]);
       await client`UPDATE "user" SET banned = true WHERE id = ${people.priya}`;
       const id = await incident();
@@ -377,7 +493,7 @@ describe("escalation", () => {
       await onCallTick();
       await waitOver();
       await onCallTick();
-      expect(await log(two)).toEqual(["page:0:sam:sent", "page:1:null:nobody", "fallback:2:you:sent"]);
+      expect(await logged(two)).toEqual(["fallback:null:you:sent", "page:0:sam:sent", "page:1:null:nobody", "page:2:sam:sent"]);
     });
 
     it("never pages the same person twice in a row when the turn changes between the steps", async () => {
@@ -675,6 +791,23 @@ describe("sending", () => {
     expect(most).toBe(5);
   });
 
+  it("opens at most one transaction for each lane while nothing is due", async () => {
+    const real = mockDatabase.transaction.bind(mockDatabase);
+    let now = 0;
+    let most = 0;
+    const spy = jest.spyOn(mockDatabase, "transaction").mockImplementation((async (...args: Parameters<typeof real>) => {
+      most = Math.max(most, (now += 1));
+      try { return await real(...args); } finally { now -= 1; }
+    }) as typeof real);
+    try {
+      await onCallTick();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(most).toBeLessThanOrEqual(2);
+  });
+
   it("does not let many incidents in one organization hold up another", async () => {
     const other = randomUUID();
     const theirs = randomUUID();
@@ -892,11 +1025,12 @@ describe("maintenance", () => {
     await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, frequency_minutes, status) VALUES (${monitor}, ${org}, ${project}, 'm', 'http_request', 'https://example.test', 5, 'down')`;
     await client`INSERT INTO sre_alert_events (id, organization_id, project_id, source_type, source_id, severity, title, status, dedup_key, fingerprint_hash, fired_at) VALUES (${event}, ${org}, ${project}, 'monitor', ${monitor}, 'sev1', 't', 'firing', ${event}, ${event}, now())`;
     await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${id}, ${event}, ${role})`;
-    if (!covered) return;
+    if (!covered) return monitor;
     const window = randomUUID();
     await client`INSERT INTO maintenance_windows (id, organization_id, project_id, title, scope, recurrence, timezone, local_start_time, duration_minutes, starts_on, occurrence_starts_at, occurrence_ends_at)
       VALUES (${window}, ${org}, ${project}, 'w', 'monitors', 'once', 'UTC', '00:00', 60, '2026-01-01', now() - interval '1 hour', now() + interval '1 hour')`;
     await client`INSERT INTO maintenance_window_targets (id, window_id, target_type, target_id) VALUES (${randomUUID()}, ${window}, 'monitor', ${monitor})`;
+    return monitor;
   }
 
   it.each([true, false])("cancels an old admin retry even on its second attempt (maintenance active: %s)", async (active) => {
@@ -1207,6 +1341,43 @@ describe("maintenance", () => {
     expect(await run(id)).toMatchObject({ position: 1 });
   });
 
+  it.each([
+    ["paused", "UPDATE monitors SET status = 'paused' WHERE id = $1"],
+    ["disabled", "UPDATE monitors SET enabled = false WHERE id = $1"],
+    ["deleted", "DELETE FROM monitors WHERE id = $1"],
+  ])("holds the page during maintenance when the only other check behind the incident is %s", async (_, switchOff) => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    await failing(id, true);
+    await client.unsafe(switchOff, [await failing(id, false, "related")]);
+    await onCallTick();
+    expect(mockSend).not.toHaveBeenCalled();
+    await client`DELETE FROM maintenance_windows`;
+    await waitOver();
+    await onCallTick();
+    expect(sentTo()).toEqual(["you"]);
+  });
+
+  it("holds the page during maintenance when the only other check behind the incident is a deleted job", async () => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    await failing(id, true);
+    const monitor = await failing(id, false, "related");
+    await client`UPDATE sre_alert_events SET source_type = 'job', source_id = ${randomUUID()} WHERE source_id = ${monitor}`;
+    await onCallTick();
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it("pages during maintenance when an alert from another tool is still firing", async () => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    await failing(id, true);
+    const monitor = await failing(id, false, "related");
+    await client`UPDATE sre_alert_events SET source_type = 'webhook', source_id = NULL WHERE source_id = ${monitor}`;
+    await onCallTick();
+    expect(sentTo()).toEqual(["you"]);
+  });
+
   it("pages when one failing monitor is not covered", async () => {
     await policy([user(people.you)]);
     const id = await incident();
@@ -1310,6 +1481,20 @@ describe("shift notices", () => {
     expect(await client`SELECT 1 FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift' AND user_id = ${people.sam}`).toHaveLength(1);
   });
 
+  it("tells whoever a project pages instead of a person without access to it, and not again at the next handover when it is them anyway", async () => {
+    const id = await schedule([otherDev, people.sam], 1, [project, otherProject]);
+    const shifts = () => told().filter((notice) => notice.startsWith("shift:"));
+    await onCallTick();
+    await again();
+    expect(shifts()).toEqual(["shift:otherDev", "shift:sam"]);
+    const [sams] = await client`SELECT project_id FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift' AND user_id = ${people.sam}`;
+    expect(sams).toMatchObject({ project_id: project });
+    // Sam had yesterday's turn too, and is the only one this project can page.
+    await client`UPDATE on_call_deliveries SET created_at = created_at - interval '2 days' WHERE schedule_id = ${id}`;
+    await again();
+    expect(shifts()).toEqual(["shift:otherDev", "shift:sam"]);
+  });
+
   it("tells the next person once, the day before", async () => {
     await schedule([people.sam, people.priya]);
     await onCallTick();
@@ -1344,12 +1529,26 @@ describe("shift notices", () => {
     }
     expect(told()).toEqual([...Array(3).fill("shift:priya"), ...Array(3).fill("shift:sam")]);
   });
+
+  it.each([["cancelled", 1], ["sent", 2]])("tells the person again only when they really heard the shift was gone (%s)", async (status, times) => {
+    const id = await schedule([people.sam]);
+    await onCallTick();
+    await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, schedule_id, user_id, kind, method, status) SELECT gen_random_uuid(), organization_id, project_id, schedule_id, user_id, 'removed', method, ${status} FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift' LIMIT 1`;
+    await client`UPDATE on_call_schedules SET announced_user_id = NULL WHERE id = ${id}`;
+    await again();
+    expect(told()).toEqual(Array(times).fill("shift:sam"));
+  });
 });
 
 // Last: nothing in this file runs again once the app is stopping.
-it("does not hang when the app stops while a tick is still working", async () => {
+it("takes no new page once the app is told to stop, and does not hang on a tick still working", async () => {
   await policy([user(people.you)]);
   await incident();
+  startOnCallTimer();
+  const stop = process.listeners("SIGTERM").at(-1) as () => void;
+  stop();
+  await onCallTick();
+  expect(mockSend).not.toHaveBeenCalled();
   const tick = onCallTick();
   await stopOnCallTimer();
   await tick;

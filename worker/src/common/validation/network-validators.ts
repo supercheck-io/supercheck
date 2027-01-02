@@ -83,8 +83,8 @@ export function validatePingTarget(target: string): ValidationResult {
     return { valid: false, error: 'Target must be a non-empty string' };
   }
 
-  // Remove leading/trailing whitespace
-  target = target.trim();
+  // Remove surrounding whitespace and the one trailing dot of a fully qualified name, so every check below sees the bare host
+  target = target.trim().replace(/\.$/, '');
 
   // Check length
   if (

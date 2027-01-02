@@ -227,7 +227,7 @@ describe("IncidentTimeline", () => {
     expect(addUpdate).not.toHaveBeenCalled();
   });
 
-  it("locks the composer while a draft is generating so typed text is not overwritten", async () => {
+  it("locks the composer while a draft is generating so typed text is not lost", async () => {
     let finish: (value: unknown) => void = () => undefined;
     (draftSreStatusUpdate as jest.Mock).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
     render(<IncidentTimeline incidentId="i1" canUpdate />);
@@ -236,8 +236,23 @@ describe("IncidentTimeline", () => {
     expect(screen.getByPlaceholderText("Add a note for your team...")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled();
     finish({ success: true, text: "Drafted" });
-    await waitFor(() => expect(screen.getByPlaceholderText("Add a note for your team...")).toHaveValue("Drafted"));
+    await waitFor(() => expect(screen.getByPlaceholderText("Add a note for your team...")).toHaveValue("typing\n\nDrafted"));
     expect(screen.getByPlaceholderText("Add a note for your team...")).not.toBeDisabled();
+  });
+
+  it("keeps the note and says why when the draft does not fit under it", async () => {
+    const box = () => screen.getByPlaceholderText("Add a note for your team...");
+    const draft = "d".repeat(1000);
+    (draftSreStatusUpdate as jest.Mock).mockResolvedValue({ success: true, text: draft });
+    render(<IncidentTimeline incidentId="i1" canUpdate />);
+    fireEvent.change(box(), { target: { value: "n".repeat(999) } });
+    fireEvent.click(screen.getByRole("button", { name: /Draft customer update with AI/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("The draft does not fit under your note. Add the note first, then draft again."));
+    expect(box()).toHaveValue("n".repeat(999));
+    // Exactly at the limit it fits.
+    fireEvent.change(box(), { target: { value: "n".repeat(998) } });
+    fireEvent.click(screen.getByRole("button", { name: /Draft customer update with AI/ }));
+    await waitFor(() => expect(box()).toHaveValue(`${"n".repeat(998)}\n\n${draft}`));
   });
 
   it("toasts and leaves the box alone when drafting is refused", async () => {

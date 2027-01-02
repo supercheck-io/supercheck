@@ -3,11 +3,11 @@
 import { ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PermissionMenuItem } from "@/components/ui/permission-menu-item";
 import {
     DropdownMenu,
     DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuSeparator,
+      DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -241,9 +241,9 @@ export const columns: ColumnDef<Requirement>[] = [
             }[status] || CircleDashed;
 
             return (
-                <div className="flex items-center w-[120px]">
-                    <StatusIcon className={`h-4 w-4 mr-2 ${config.color}`} />
-                    <span>{config.label}</span>
+                <div className="flex items-center min-w-[120px]">
+                    <StatusIcon className={`h-4 w-4 mr-2 shrink-0 ${config.color}`} />
+                    <span className="whitespace-nowrap">{config.label}</span>
                     {linkedCount > 0 && (
                         <Badge variant="secondary" className="ml-2 text-xs text-muted-foreground whitespace-nowrap flex-shrink-0">
                             {linkedCount}
@@ -366,33 +366,35 @@ export const columns: ColumnDef<Requirement>[] = [
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
                         <Button variant="ghost" className="h-8 w-8 p-0 data-[state=open]:bg-muted">
-                            <span className="sr-only">Open menu</span>
+                            <span className="sr-only">Open actions for {requirement.title}</span>
                             <MoreHorizontal className="h-4 w-4" />
                         </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-[160px]">
-                        <DropdownMenuItem
+                        <PermissionMenuItem
+                            allowed={canEdit}
+                            reason="Insufficient permissions to edit requirements"
                             onClick={(e) => {
                                 e.stopPropagation();
                                 meta?.onEditRequirement?.(requirement.id);
                             }}
-                            disabled={!canEdit}
                         >
                             <Pencil className={`mr-2 h-4 w-4 ${ACTION_ICON.edit}`} />
                             Edit
-                        </DropdownMenuItem>
+                        </PermissionMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem
+                        <PermissionMenuItem
+                            allowed={canDelete}
+                            reason="Insufficient permissions to delete requirements"
                             variant="destructive"
                             onClick={(e) => {
                                 e.stopPropagation();
                                 meta?.onDeleteRequirement?.(requirement.id);
                             }}
-                            disabled={!canDelete}
                         >
                             <Trash2 className="mr-2 h-4 w-4" />
                             Delete
-                        </DropdownMenuItem>
+                        </PermissionMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>
             );

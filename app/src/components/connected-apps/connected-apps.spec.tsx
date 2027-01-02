@@ -47,7 +47,7 @@ describe("ConnectedApps", () => {
     fetchMock.mockResolvedValue(json(200, { connections: [connection, unverified] }));
     render(<ConnectedApps />);
     const [first, second] = await screen.findAllByRole("list", { name: "Permissions" });
-    expect(within(first).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Read", "Manage incidents", "AI SRE"]);
+    expect(within(first).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Read", "Manage incidents", "AI investigations"]);
     expect(within(second).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Read"]);
   });
 

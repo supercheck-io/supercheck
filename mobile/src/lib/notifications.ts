@@ -110,7 +110,9 @@ export async function registerDevice(): Promise<void> {
       ...(Application.nativeApplicationVersion ? { appVersion: Application.nativeApplicationVersion.slice(0, 32) } : {}),
     },
   });
-  queryClient.setQueryData<Me>(["me"], (me) => me && { ...me, device });
+  // Only what registering decides: this answer can be older than a setting changed meanwhile.
+  const { pushEnabled, timezone } = device;
+  queryClient.setQueryData<Me>(["me"], (me) => me && { ...me, device: { ...me.device, pushEnabled, timezone } });
 }
 
 /**

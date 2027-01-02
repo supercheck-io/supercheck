@@ -7,7 +7,7 @@ const locks: unknown[] = [];
 
 function chain(result: unknown[]) {
   const node: Record<string, unknown> = {};
-  for (const name of ["from", "where", "limit", "leftJoin", "innerJoin", "orderBy", "set", "returning", "for"]) {
+  for (const name of ["from", "where", "limit", "leftJoin", "innerJoin", "orderBy", "set", "returning", "onConflictDoNothing", "for"]) {
     node[name] = jest.fn(() => node);
   }
   node.for = jest.fn((mode: unknown) => {
@@ -46,7 +46,10 @@ jest.mock("@/utils/db", () => ({
 }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("./incident-notifier", () => ({ notifyIncidentEvent: jest.fn().mockResolvedValue(undefined) }));
-jest.mock("./incident-watchers", () => ({ watchIncident: jest.fn().mockResolvedValue(undefined) }));
+jest.mock("./incident-watchers", () => ({
+  notSuspended: jest.requireActual("./incident-watchers").notSuspended,
+  watchIncident: jest.fn().mockResolvedValue(undefined),
+}));
 
 import { PgDialect } from "drizzle-orm/pg-core";
 
@@ -310,6 +313,20 @@ describe("addIncidentUpdate", () => {
     // The commenter follows the incident, and watchers are told about the note.
     expect(watchIncident).toHaveBeenCalledWith(expect.anything(), incidentId, actor.userId);
     expect(notifyIncidentEvent).toHaveBeenCalledWith(expect.objectContaining({ event: "commented", detail: "Checking logs", actorUserId: actor.userId }));
+  });
+
+  it("changes nothing when the same note is sent again, and refuses an id used for something else", async () => {
+    const requestId = "018f0000-0000-7000-8000-0000000000f9";
+    executor.insert.mockReturnValueOnce(chain([]));
+    selectQueue.push([ref], [{ id: requestId }]);
+    expect(await addIncidentUpdate(actor, incidentId, "Checking logs", requestId)).toEqual({ ok: true, incident: ref, eventId: requestId });
+    expect(inserts.at(-1)).toMatchObject({ id: requestId });
+    executor.insert.mockReturnValueOnce(chain([]));
+    selectQueue.push([ref], []);
+    expect(await addIncidentUpdate(actor, incidentId, "Checking logs", requestId)).toMatchObject({ ok: false, code: "invalid" });
+    expect(watchIncident).not.toHaveBeenCalled();
+    expect(notifyIncidentEvent).not.toHaveBeenCalled();
+    expect(logAuditEvent).not.toHaveBeenCalled();
   });
 });
 

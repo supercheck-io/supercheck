@@ -359,7 +359,7 @@ export default function AdminDashboard() {
                   </div>
                   <Button variant="outline" onClick={handleIframeRefresh}>
                     <RefreshCw className={cn("mr-2 h-4 w-4", ACTION_ICON.refresh)} />
-                    Try Again
+                    Try again
                   </Button>
                 </div>
               </div>

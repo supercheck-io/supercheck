@@ -1,4 +1,4 @@
-import { coverSpans, pagingText, shiftText, turns } from "@/lib/on-call";
+import { coverSpans, pagingText, shiftText, stepRows, turnEnd, turns } from "@/lib/on-call";
 import type { OnCall, OnCallSchedule, Paging } from "@/lib/types";
 
 const now = new Date(2026, 11, 25, 12);
@@ -47,9 +47,27 @@ it("says who is alerted, who is next and when", () => {
   expect(pagingText({ ...paging, status: "acknowledged" }, "me", now.getTime())).toBe("");
 });
 
+it("says that the steps repeat while one person is all there is to page", () => {
+  const policy = { id: "e", name: "Production", repeatCount: 0, wholeProject: true, services: [], steps: [{ targetType: "schedule" as const, targetId: "s", waitMinutes: 5, targetName: "Payments" }] };
+  const titles = (onePersonRounds?: number) => stepRows({ ...policy, onePersonRounds }, () => undefined, "me").map((row) => row.title);
+  expect(titles()).toEqual(["Payments", "Project admins"]);
+  expect(titles(10)).toEqual(["Payments", "Repeat, up to 10 rounds in all", "Project admins"]);
+});
+
 it("names the person covered for, and time without anyone", () => {
   const shift = { person: { id: "me", name: "Alex" }, startsAt: at(0), endsAt: at(1), coverId: "c", coveringFor: [sam] };
   expect(shiftText(shift, "me")).toBe("You, covering for Sam");
   expect(shiftText({ ...shift, coveringFor: [] }, undefined)).toBe("Alex, cover");
   expect(shiftText({ ...shift, person: null }, "me")).toBe("Nobody");
+});
+
+it("finds the end of shifts of one person that follow each other", () => {
+  const shift = (id: string, from: number, to: number) => ({ person: { id, name: id }, startsAt: at(from), endsAt: at(to), cover: false });
+  const [today, tomorrow, later] = [shift("sam", 0, 1), shift("sam", 1, 2), shift("alex", 2, 3)] as const;
+  expect(turnEnd(today, [today, tomorrow, later])).toBe(at(2));
+  expect(turnEnd(today, [today, later])).toBe(at(1));
+  // Past what the server sent, or not known to it.
+  expect(turnEnd(today, [today, tomorrow])).toBeNull();
+  expect(turnEnd(today, [shift("sam", 0, 5), later])).toBe(at(1));
+  expect(turnEnd(today)).toBe(at(1));
 });

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { MOBILE_ALERT_LEVELS, mobileDevices, session, type MobileDevice } from "@/db/schema";
+import { isMobileAppEnabled } from "@/lib/mobile/enabled";
 import { mobileSessionExpiry } from "@/lib/mobile/sign-in";
 import { getCachedAuthSession } from "@/lib/session-cache";
 import { db } from "@/utils/db";
@@ -26,7 +27,8 @@ export const deviceUpdateSchema = z
   .object({
     appVersion: z.string().trim().max(32),
     pushToken: z.string().regex(PUSH_TOKEN).nullable(),
-    timezone: z.string().max(64).refine(isTimeZone, "Unknown time zone"),
+    // Sent with the push token: a name this server does not know is left out, so the last one stays and the phone still gets connected. "GMT+05:30" is "+05:30" here.
+    timezone: z.string().max(64).transform((zone) => zone.replace(/^GMT(?=[+-]\d{2}:\d{2}$)/, "")).refine(isTimeZone).optional().catch(undefined),
     breakThrough: z.boolean(),
     criticalAllowed: z.boolean(),
     jobFailures: z.boolean(),
@@ -71,6 +73,11 @@ export async function requireMobileDevice(): Promise<{ device: MobileDevice; use
     .where(eq(session.token, current.session.token))
     .limit(1);
   if (!row) return NextResponse.json({ error: "This endpoint is for the mobile app", code: "NOT_A_PHONE" }, { status: 403 });
+  // The app was turned off on this server after the phone signed in. Left signed in, it would look connected and never ring.
+  if (!isMobileAppEnabled()) {
+    await revokeDevice(current.user.id, row.device.id);
+    return NextResponse.json({ error: "The mobile app is turned off on this server" }, { status: 401 });
+  }
   return { device: row.device, user: { id: current.user.id, name: current.user.name, email: current.user.email } };
 }
 

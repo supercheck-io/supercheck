@@ -7,7 +7,7 @@ icon: Tally4
 import { statusPageExplainer } from "../../../../src/lib/page-explainers";
 import { statusPageUpdatesWalkthrough } from "../../../../src/lib/walkthroughs";
 
-A status page is a public, no-sign-in page showing system health, incidents and scheduled maintenance. It notifies subscribers and is served from its own subdomain or a verified custom domain.
+A status page is a public, no-sign-in page showing system health, incidents and scheduled maintenance. It notifies subscribers and is served from an address you choose or a verified custom domain.
 
 <Explainer {...statusPageExplainer} />
 
@@ -36,9 +36,9 @@ flowchart LR
 
 <Steps>
 <Step>
-**Create the page.** Choose **Create status page** and enter a **Title** (internal), **Public Headline** and **Description**. It starts as a draft with a generated subdomain. Visitors and subscribers see the headline; if you leave it empty, they see the title.
+**Create the page.** Choose **Create status page** and enter a **Title** (internal), an [**Address**](#address), **Public Headline** and **Description**. It starts as a draft. Visitors and subscribers see the headline; if you leave it empty, they see the title.
 
-![Create Status Page](/screenshots/status-page-create.webp)
+![Create status page](/screenshots/status-page-create.webp)
 </Step>
 <Step>
 **Add components.** Publishing requires at least one public component.
@@ -113,7 +113,7 @@ A component is a public service. It can link to an internal service without publ
 | **Publish outage and recovery incidents automatically** | Optional, off by default. Posts a public incident and its recovery. Choose its **Incident impact** (default Major) and whether to **Notify subscribers** (default on) |
 | **Visibility** | Show on the public page, show only while degraded, link an internal service (never published) |
 
-![Add Component](/screenshots/status-page-add-component.webp)
+![Add component](/screenshots/status-page-add-component.webp)
 
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
@@ -176,17 +176,17 @@ Choose **New status update** (the page needs a component first).
 
 | Field | Notes |
 |---|---|
-| **Title** and **Initial Message** | The message is published immediately |
+| **Title** and **Initial message** | The message is published immediately |
 | **Status** and **Impact** | Current stage and severity |
-| **Affected Components** | At least one, plus the status they show while active |
+| **Affected components** | At least one, plus the status they show while active |
 | **Maintenance window** | **Scheduled** only. The end must be after the start and in the future |
-| **Link internal SRE incident** | Optional. Only your public title and message are published |
+| **Link internal incident** | Optional. Only your public title and message are published |
 
 **Notify subscribers** starts off, so a post emails no one until you select it. You can notify subscribers from a page up to 20 times in 10 minutes (automatic notices do not count); past that, post without notifying or try again later. Moving a post into **Scheduled** while its start and end notices are on also counts once. Post progress with **Post update** in the row's **...** menu.
 
 ### Post from CI
 
-A CLI token with status page update access can post and update public incidents with `supercheck status-incident` (see [CLI commands](/docs/cli/commands#status-page-incidents)) or the API (`POST /api/status-pages/{id}/incidents`, `POST /api/status-pages/{id}/incidents/{incidentId}/updates`). Subscribers are notified only when you ask. To record an outage after the fact, send a start and end time: the incident is posted resolved for that window (end not in the future, start at most 90 days back), never notifies subscribers, and leaves component status unchanged.
+A CLI token with status page update access can post and update public incidents with `supercheck status-incident` (see [CLI commands](/docs/cli/commands#status-page-incidents)) or the API (`POST /api/status-pages/{id}/incidents`, `POST /api/status-pages/{id}/incidents/{incidentId}/updates`). Subscribers are notified only when you ask. To link a new post to the incident your team is working on, send `sreIncidentId` when you create it through the API. To record an outage after the fact, send a start and end time: the incident is posted resolved for that window (end not in the future, start at most 90 days back), never notifies subscribers, and leaves component status unchanged.
 
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
@@ -215,7 +215,7 @@ flowchart LR
 | **Resolved** | Issue resolved | **Critical** | Complete outage |
 | **Scheduled** | Planned maintenance | | |
 
-A linked SRE incident stays private: investigation notes and evidence are never copied. Use **Internal incident** on the status update row, or the **Status page** row in the incident sidebar, to move between the two.
+A linked incident stays private: investigation notes and evidence are never copied. Use **Internal incident** on the status update row, or the **Status page** row in the incident sidebar, to move between the two.
 
 ### Scheduled maintenance
 
@@ -291,12 +291,24 @@ The **Subscribers** tab lists subscribers with verification status, search, CSV 
 
 | Card | Contains |
 |---|---|
-| **General** | **Title** (internal), **Headline** (public), description, support contact, language |
+| **General** | **Title** (internal), [**Address**](#address), **Headline** (public), description, support contact, language |
 | **Custom domain** | Hostname, verification status, DNS records |
 | **Subscriptions** | Page and incident subscriptions; email, webhook and Slack channels; **RSS and iCal feeds** |
 | **Branding** | Logo (630 × 420 px recommended, max 5 MB; also shown at the top of subscriber emails), favicon (96 × 96 px recommended, max 5 MB), status colors |
 
 **Reset** in Branding applies at once, without **Save changes**.
+
+### Address
+
+The address is where visitors open the page, such as `acme-status.supercheck.io`. It is filled in from the title, and checked while you type.
+
+- 3 to 40 lowercase letters, numbers and hyphens, starting and ending with a letter or number.
+- Some names are reserved, such as `login`, `www` and names that look like a sign-in page.
+- Leave it empty for a random address. A page's random address always keeps working, next to the one you choose.
+- After you change the address, the old one keeps opening the page for 30 days. Nobody outside your organization can take it in that time, also after you delete the page.
+- An organization can keep up to 20 addresses that no published page uses: those of drafts and archived pages, and old ones in their 30 days.
+
+New emails and feeds link to the custom domain if it is verified, otherwise to this address.
 
 ### Custom domain
 

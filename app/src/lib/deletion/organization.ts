@@ -242,6 +242,10 @@ export async function cancelOrganizationDeletion(input: { organizationId: string
     }).from(organization).where(eq(organization.id, input.organizationId)).for("update");
     if (!org?.pending) throw new OrganizationDeletionError("This organization is not scheduled for deletion", 409, "NOT_PENDING");
     if ((org.meta as DeletionMeta).purgeStartedAt || org.expired) throw tooLate();
+    // Asked again under the lock: an owner who deleted their account meanwhile would leave an active organization with nobody in it.
+    const [actor] = await tx.select({ role: member.role }).from(member)
+      .where(and(eq(member.organizationId, input.organizationId), eq(member.userId, input.actorUserId))).for("share");
+    if (actor?.role !== "org_owner") throw new OrganizationDeletionError("Only organization owners can cancel the deletion", 403, "NOT_OWNER");
     await tx.update(organization).set({ deletionRequestedAt: null, deletionPurgeAfter: null, deletionRequestedByUserId: null, deletionMeta: {} })
       .where(eq(organization.id, input.organizationId));
     // Pings were ignored while pending: heartbeats count their next deadline from the cancel, not from the last ping.
@@ -454,8 +458,8 @@ export async function getOrganizationDeletionState(organizationId: string): Prom
 }
 
 /** Organizations whose only member is this user (deleted together with the user). */
-export async function soleMemberOrganizations(userId: string) {
-  const rows = await db.select({ id: organization.id, name: organization.name, subscriptionId: organization.subscriptionId, pending: organization.deletionRequestedAt })
+export async function soleMemberOrganizations(userId: string, executor: Pick<typeof db, "select"> = db) {
+  const rows = await executor.select({ id: organization.id, name: organization.name, subscriptionId: organization.subscriptionId, pending: organization.deletionRequestedAt })
     .from(member).innerJoin(organization, eq(member.organizationId, organization.id))
     .where(and(eq(member.userId, userId), sql`not exists (select 1 from member other where other.organization_id = ${member.organizationId} and other.user_id <> ${userId})`));
   return rows.map(({ subscriptionId, pending, ...org }) => ({ ...org, hasActiveSubscription: hasCancellableSubscription({ subscriptionId }), alreadyPending: !!pending }));

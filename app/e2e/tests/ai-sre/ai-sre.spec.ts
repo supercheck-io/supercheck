@@ -48,6 +48,7 @@ test.describe("AI SRE service catalog @aisre @critical", () => {
       const dialog = page.getByRole("dialog", { name: "Add service" });
       await expect(dialog).toBeVisible();
       await dialog.getByLabel("Title *").fill(name);
+      await dialog.getByRole("button", { name: /^Advanced/ }).click();
       await dialog.getByLabel("Environment").fill("staging");
       await dialog.getByLabel("Description").fill(`Created service ${suffix}`);
       await checkpoint(page, "add service dialog");
@@ -74,6 +75,7 @@ test.describe("AI SRE service catalog @aisre @critical", () => {
         "Owner",
         "Repository",
         "Status",
+        "Health",
         "Incidents (30d)",
         "",
       ]);
@@ -276,7 +278,7 @@ test.describe("AI SRE investigation surfaces @aisre @critical", () => {
       await page.goto(`/copilot?${query}`);
       // Next.js can return HTTP 200 when notFound() follows streamed headers.
       await expect(
-        page.getByRole("heading", { name: "Page Not Found", exact: true }),
+        page.getByRole("heading", { name: "Page not found", exact: true }),
       ).toBeVisible();
       await expect(
         page.getByPlaceholder("Describe a symptom or paste evidence..."),
@@ -321,11 +323,11 @@ test.describe("AI SRE connector catalog @aisre @connectors @critical", () => {
       page.getByRole("tab", { name: "Integrations", exact: true }),
     ).toHaveAttribute("data-state", "active");
     await page
-      .getByRole("button", { name: "Add connector", exact: true })
+      .getByRole("button", { name: "Add integration", exact: true })
       .click();
-    const dialog = page.getByRole("dialog", { name: "Add connector" });
+    const dialog = page.getByRole("dialog", { name: "Add integration" });
     await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Connector type").click();
+    await dialog.getByLabel("Integration type").click();
 
     const implemented = [
       "GitHub",

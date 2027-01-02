@@ -32,7 +32,9 @@ import {
 
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { useFitPagination } from "@/hooks/use-fit-page-size";
+import { useKeptFilters } from "@/hooks/use-kept-filters";
 import { DataTableToolbar } from "./data-table-toolbar";
+import { openRowOnKey } from "@/components/sre/data-table/data-table";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import { cn } from "@/lib/utils";
 import { fillColumnClass, fillColumnStyle } from "@/components/ui/table-fill";
@@ -51,6 +53,8 @@ interface DataTableProps<TData, TValue> {
   hideToolbar?: boolean;
   hidePagination?: boolean;
   pageSize?: number;
+  /** Text the search field starts with. */
+  initialSearch?: string;
 }
 
 // Define the extended meta type locally
@@ -68,6 +72,7 @@ export function DataTable<TData, TValue>({
   hideToolbar = false,
   hidePagination = false,
   pageSize,
+  initialSearch = "",
 }: DataTableProps<TData, TValue>) {
   const [mounted, setMounted] = React.useState(false);
   const { bodyRef, pagination, onPaginationChange } = useFitPagination(data.length, pageSize);
@@ -76,9 +81,8 @@ export function DataTable<TData, TValue>({
     id: false,
     updatedAt: false,
   });
-  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
-  const [sorting, setSorting] = React.useState<SortingState>([]);
-  const [globalFilter, setGlobalFilter] = React.useState("");
+  const { search: globalFilter, setSearch: setGlobalFilter, columns: columnFilters, setColumns: setColumnFilters, sorting, setSorting } =
+    useKeptFilters(true, { search: initialSearch, columns: [], sorting: [] });
 
   const queryClient = useQueryClient();
 
@@ -111,13 +115,13 @@ export function DataTable<TData, TValue>({
     if (mounted) {
       setSorting(value);
     }
-  }, [mounted]);
+  }, [mounted, setSorting]);
 
   const safeSetColumnFilters = React.useCallback((value: ColumnFiltersState | ((old: ColumnFiltersState) => ColumnFiltersState)) => {
     if (mounted) {
       setColumnFilters(value);
     }
-  }, [mounted]);
+  }, [mounted, setColumnFilters]);
 
   const safeSetColumnVisibility = React.useCallback((value: VisibilityState | ((old: VisibilityState) => VisibilityState)) => {
     if (mounted) {
@@ -129,7 +133,7 @@ export function DataTable<TData, TValue>({
     if (mounted) {
       setGlobalFilter(value);
     }
-  }, [mounted]);
+  }, [mounted, setGlobalFilter]);
 
   const table = useReactTable({
     autoResetPageIndex: false,
@@ -226,7 +230,9 @@ export function DataTable<TData, TValue>({
                     key={row.id}
                     data-state={row.getIsSelected() && "selected"}
                     className={cn("h-[53px]", onRowClick && "cursor-pointer")}
+                    tabIndex={onRowClick ? 0 : undefined}
                     onClick={() => onRowClick?.(row)}
+                    onKeyDown={(event) => onRowClick && openRowOnKey(event, () => onRowClick(row))}
                     onMouseEnter={() => {
                       if (rowId && onRowClick) {
                         const existingTimer = hoverTimersRef.current.get(rowId);

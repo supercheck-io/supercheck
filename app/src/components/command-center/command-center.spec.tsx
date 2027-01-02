@@ -3,8 +3,10 @@ import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@
 
 import type { CommandCenter as Data, Uptime } from "@/lib/command-center/types";
 import type { TopLine } from "@/lib/command-center/top-line";
+import { AVATAR_PRESETS, defaultAvatarFor } from "@/lib/avatar-presets";
 import type { FirstSteps } from "@/lib/first-run/types";
 import { CommandCenter } from "./command-center";
+import { rowsFor } from "./paged-list";
 
 let role = "org_owner";
 const switchProject = jest.fn();
@@ -40,7 +42,7 @@ const incidentLine: TopLine = {
 const monitor = { id: "m1", name: "Website", type: "website", state: "up" as const, lastCheckAt: ago(1) };
 const answer = (over: Partial<Data> = {}): Data => ({
   at: new Date().toISOString(), userId: "me", project, line: clear, broken: false, elsewhere: { data: [] },
-  alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, moreJobs: false, jobsFailed: false, incidentsKnown: true },
+  alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, moreJobs: false, moreMonitors: false, jobsFailed: false, incidentsKnown: true },
   monitors: { data: { counts: { up: 5, down: 0, planned: 0, paused: 0, pending: 0 }, lastCheckAt: ago(1), stopped: false, list: [monitor] } },
   services: { data: { total: 0, list: [] } },
   onCall: { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: { id: "me", name: "Me" }, until: null, next: null }], direct: [] } },
@@ -91,7 +93,7 @@ it("says that all is well, with who is on call, what is watched and the uptime o
   expect(card("on-call")).toHaveTextContent("YouNo other turn is planned");
   expect(card("what-we-watch")).toHaveTextContent("5 monitors up");
   // Floored: 99.996 is not 100.
-  expect(await screen.findByText("Up 99.99% of the last 30 days")).toBeInTheDocument();
+  expect(await screen.findByText("99.99% up")).toBeInTheDocument();
   expect(screen.getByRole("img", { name: /^One bar for each of the last 30 days\. Lowest: 97\.50% on/ })).toBeInTheDocument();
   for (const id of ["also-open", "status-page", "recently-fixed"]) expect(card(id)).toBeNull();
   expect(screen.getByRole("button", { name: /Explore more/ })).toHaveAttribute("aria-expanded", "false");
@@ -118,6 +120,18 @@ it("says that the page could not be loaded, offers to try again, and recovers", 
 });
 
 describe("an incident", () => {
+  it("shows the own picture of who was paged and who is next", async () => {
+    // jsdom never loads images; this makes the avatar treat them as loaded.
+    jest.spyOn(window.HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
+    jest.spyOn(window.HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(1);
+    current = answer({ broken: true, line: incidentLine, pagerPictures: [{ userId: "me", image: AVATAR_PRESETS[3]! }, { userId: "sam", image: null }] });
+    await show();
+    const pictures = [...screen.getByRole("list", { name: "Who has it" }).querySelectorAll("img")].map((img) => img.getAttribute("src"));
+    // Without a picture, the same default as the member list: by id, not by name.
+    expect(pictures).toEqual([AVATAR_PRESETS[3], defaultAvatarFor("sam")]);
+    jest.restoreAllMocks();
+  });
+
   beforeEach(() => { current = answer({ line: incidentLine, broken: true }); });
 
   it("shows how long, who was paged, who is next and the likely cause", async () => {
@@ -187,7 +201,7 @@ describe("an answer the server read with the page", () => {
 });
 
 it("does not say that no incident is open when incidents were not read", async () => {
-  current = answer({ alsoOpen: { incidents: [], monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [], more: false, moreJobs: false, jobsFailed: false, incidentsKnown: false } });
+  current = answer({ alsoOpen: { incidents: [], monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [], more: false, moreJobs: false, moreMonitors: false, jobsFailed: false, incidentsKnown: false } });
   await show();
   expect(card("also-open")).toHaveTextContent("Nightly backup is downFor 5 hours");
   expect(card("also-open")).not.toHaveTextContent("No incident");
@@ -210,6 +224,17 @@ describe("no answer", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); await jest.advanceTimersByTimeAsync(15_000); });
     expect(line()).toHaveTextContent("All clear");
     expect(announced()).toMatch(/^All clear\./);
+  });
+
+  it("keeps the incident it takes the place of, with a link and no button that answers old news", async () => {
+    jest.useFakeTimers();
+    current = answer({ line: incidentLine, broken: true });
+    await show();
+    current = null;
+    await act(async () => { await jest.advanceTimersByTimeAsync(150_000); });
+    expect(line()).toHaveTextContent("Last known: Checkout is failing.");
+    expect(screen.getByRole("link", { name: "Open incident" })).toHaveAttribute("href", "/incidents/i1");
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
   });
 
   it("is also not live when the browser is offline", async () => {
@@ -235,7 +260,7 @@ describe("no answer", () => {
 
 it("keeps the page when parts fail, and names each one", async () => {
   uptime = "failed";
-  current = answer({ onCall: "failed", statusPages: "failed", fixed: "failed", services: "failed", alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, moreJobs: false, jobsFailed: true, incidentsKnown: true } });
+  current = answer({ onCall: "failed", statusPages: "failed", fixed: "failed", services: "failed", alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, moreJobs: false, moreMonitors: false, jobsFailed: true, incidentsKnown: true } });
   await show();
   expect(line()).toHaveTextContent("All clear");
   expect(card("on-call")).toHaveTextContent("On-call could not be loadedSomeone may be waiting for you.");
@@ -253,7 +278,11 @@ it("keeps what is watched when only the uptime fails", async () => {
   jest.useFakeTimers();
   await show();
   await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
-  expect(card("what-we-watch")).toHaveTextContent("The uptime of the last 30 days could not be loaded.Website");
+  expect(card("what-we-watch")).toHaveTextContent("The uptime of the last 30 days could not be loaded.Try againWebsite");
+  const calls = fetchMock.mock.calls.length;
+  fireEvent.click(within(card("what-we-watch")!).getByRole("button", { name: "Try again" }));
+  await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+  expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
 });
 
 it("leaves out every part this person may not see", async () => {
@@ -266,7 +295,7 @@ it("lists what else is open, by incident, monitor and job", async () => {
   current = answer({
     alsoOpen: {
       incidents: [{ id: "i2", number: 2, title: "Search is slow", severity: "sev3", displayStatus: "investigating", serviceName: null, openedAt: ago(60), openingAt: ago(60), acknowledgedAt: ago(50), assignee: { id: "sam", name: "Sam Ortiz" } }],
-      monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [{ jobId: "j1", jobName: "Sign-in tests", runId: "r1", at: ago(22) }], more: true, moreJobs: true, jobsFailed: false, incidentsKnown: true,
+      monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [{ jobId: "j1", jobName: "Sign-in tests", runId: "r1", at: ago(22) }], more: false, moreJobs: false, moreMonitors: false, jobsFailed: false, incidentsKnown: true,
     },
   });
   await show();
@@ -274,22 +303,92 @@ it("lists what else is open, by incident, monitor and job", async () => {
   expect(rows.map((row) => row.textContent)).toEqual([
     "Search is slowSEV3. Sam Ortiz has it, open for 1 hourInvestigating", "Nightly backup is downFor 5 hours. No incident is open for itDown", "Sign-in tests failedLast run, 22 minutes agoOpen run of Sign-in tests",
   ]);
-  expect(screen.getByRole("link", { name: "All open incidents" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "All jobs" })).toHaveAttribute("href", "/jobs");
 });
+
+it("says who acknowledged, and calls nobody the holder before that", async () => {
+  const one = (id: string, over: object) => ({ id, number: 2, title: id, severity: "sev3" as const, displayStatus: "investigating" as const, serviceName: null, openedAt: ago(60), openingAt: ago(60), acknowledgedAt: null, assignee: { id: "sam", name: "Sam Ortiz" }, ...over });
+  current = answer({ alsoOpen: { incidents: [one("a", {}), one("b", { acknowledgedAt: ago(50), acknowledgedBy: { id: "priya", name: "Priya" } })], monitors: [], jobs: [], more: false, moreJobs: false, moreMonitors: false, jobsFailed: false, incidentsKnown: true } });
+  await show();
+  const rows = within(card("also-open")!).getAllByRole("listitem").map((row) => row.textContent);
+  expect(rows[0]).toContain("Assigned to Sam Ortiz, open for");
+  expect(rows[1]).toContain("Priya acknowledged it, assigned to Sam Ortiz, open for");
+});
+
+it("puts a long list of open problems in pages, worst first", async () => {
+  const open = (n: number) => ({ id: `i${n}`, number: n, title: `Problem ${n}`, severity: "sev2" as const, displayStatus: "triggered" as const, serviceName: null, openedAt: ago(9), openingAt: ago(9), acknowledgedAt: null, assignee: null });
+  const jobs = ["Nightly", "Weekly"].map((jobName) => ({ jobId: jobName, jobName, runId: "r1", at: ago(3) }));
+  const alsoOpen = { ...answer().alsoOpen, more: true, moreJobs: true, moreMonitors: true, jobsFailed: true, incidents: [2, 3, 4, 5].map(open), monitors: [{ id: "m9", name: "Search", since: ago(2) }], jobs };
+  current = answer({ broken: true, line: incidentLine, alsoOpen });
+  await show();
+  const rows = () => within(card("also-open")!).getAllByRole("listitem").map((row) => row.textContent).filter((text) => !text!.startsWith("Failed jobs could not be loaded"));
+  expect(rows()).toHaveLength(5);
+  expect(rows()[4]).toContain("Search is down");
+  expect(screen.getByRole("link", { name: "All open incidents" })).toHaveAttribute("href", "/incidents");
+  expect(screen.getByRole("link", { name: "All jobs" })).toHaveAttribute("href", "/jobs");
+  const pager = screen.getByRole("navigation", { name: "Pages of what is also open" });
+  expect(pager).toHaveTextContent("Page 1 of 2");
+  expect(within(pager).getByRole("button", { name: "Go to previous page" })).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(within(pager).getByRole("button", { name: "Go to next page" }));
+  expect(screen.getByRole("link", { name: "All monitors" })).toHaveAttribute("href", "/monitors");
+  // What did not load is said on every page.
+  expect(card("also-open")).toHaveTextContent("Failed jobs could not be loaded");
+  expect(rows()).toEqual([expect.stringContaining("Nightly failed"), expect.stringContaining("Weekly failed")]);
+  expect(within(pager).getByRole("button", { name: "Go to next page" })).toHaveAttribute("aria-disabled", "true");
+
+  // The list got shorter while its last page was open: no empty page.
+  current = answer({ broken: true, line: incidentLine, alsoOpen: { ...alsoOpen, jobs: [] } });
+  await act(() => client.invalidateQueries());
+  await waitFor(() => expect(rows()).toHaveLength(5));
+  expect(screen.queryByRole("navigation", { name: "Pages of what is also open" })).toBeNull();
+});
+
+it("keeps what was fixed one tab away while something is open", async () => {
+  current = answer({
+    broken: true, line: incidentLine, fixed: { data: [{ id: "f1", title: "Search was down", openedAt: ago(74), resolvedAt: ago(60) }] },
+    alsoOpen: { ...answer().alsoOpen, monitors: [{ id: "m9", name: "Search", since: ago(2) }] },
+  });
+  await show();
+  expect(screen.getByRole("tab", { name: "Also open 1" })).toHaveAttribute("aria-selected", "true");
+  expect(card("also-open")).not.toHaveTextContent("after 14 minutes");
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Recently fixed 1" }), { button: 0 });
+  expect(card("recently-fixed")).toHaveTextContent(/Search was down.*after 14 minutes/);
+  // Tips on what else there is wait until it works again.
+  expect(card("explore-more")).toBeNull();
+});
+
+it("puts what is watched beside what is open, else in the wide column, with a link to all", async () => {
+  const list = [1, 2, 3, 4, 5, 6].map((n) => ({ ...monitor, id: `m${n}`, name: `Site ${n}` }));
+  const monitors = { data: { counts: { up: 6, down: 0, planned: 0, paused: 0, pending: 0 }, lastCheckAt: ago(1), stopped: false, list } };
+  const columns = () => Array.from(document.querySelectorAll("[data-fit-column]"), (column) => Array.from(column.querySelectorAll("section"), (section) => section.dataset.testid));
+  current = answer({ monitors });
+  await show();
+  expect(within(card("what-we-watch")!).getAllByRole("listitem")).toHaveLength(5);
+  expect(screen.getByRole("link", { name: "All 6 monitors" })).toHaveAttribute("href", "/monitors");
+  expect(columns()).toEqual([["what-we-watch"], ["on-call"]]);
+  // Without a bounded column, a long service name pushed the cards out of the page.
+  for (const column of document.querySelectorAll("[data-fit-column]")) expect(column).toHaveClass("min-w-0", "grid-cols-1");
+
+  current = answer({ monitors, broken: true, line: incidentLine, alsoOpen: { ...answer().alsoOpen, monitors: [{ id: "m9", name: "Search", since: ago(2) }] } });
+  await act(() => client.invalidateQueries());
+  await waitFor(() => expect(columns()).toEqual([["also-open"], ["on-call", "what-we-watch"]]));
+});
+
+it.each([
+  ["all fit, so no pager", 300, 61, 4, 4], ["the pager needs room too", 300, 61, 5, 4], ["a low window still shows two", 40, 61, 9, 2], ["a tall one stops at 15", 5000, 61, 50, 15], ["not laid out yet", 0, 0, 9, 5],
+])("rows for the window: %s", (_, room, row, count, rows) => expect(rowsFor(room, row, count)).toBe(rows));
 
 it("shows services instead of monitors, and that nothing was checked", async () => {
   current = answer({
     monitors: { data: { counts: { up: 3, down: 2, planned: 1, paused: 0, pending: 0 }, lastCheckAt: ago(18), stopped: true, list: [monitor] } },
-    services: { data: { total: 12, list: [{ id: "sv1", name: "Checkout", monitors: 2, state: "unchecked" }] } },
+    services: { data: { total: 12, list: [1, 2, 3, 4, 5, 6].map((n) => ({ id: `sv${n}`, name: `Checkout ${n}`, monitors: 2, state: "unchecked" as const })) } },
   });
   await show();
-  expect(card("what-we-watch")).toHaveTextContent(/Last check .*Checkout2 monitorsNot checkedAll 12 services/);
+  expect(card("what-we-watch")).toHaveTextContent(/Last check .*Checkout 12 monitorsNot checked.*All 12 services/);
   expect(card("what-we-watch")).not.toHaveTextContent("Website");
 });
 
 it("counts what is not up", async () => {
-  current = answer({ monitors: { data: { counts: { up: 3, down: 2, planned: 1, paused: 1, pending: 1 }, lastCheckAt: ago(1), stopped: false, list: [{ ...monitor, state: "down" }] } } });
+  current = answer({ monitors: { data: { counts: { up: 3, down: 2, planned: 1, paused: 1, pending: 1 }, lastCheckAt: ago(1), stopped: false, list: [1, 2, 3, 4, 5, 6].map((n) => ({ ...monitor, id: `m${n}`, state: "down" as const })) } } });
   await show();
   expect(card("what-we-watch")).toHaveTextContent("3 up, 2 down, 1 planned, 1 waiting, 1 paused");
   expect(screen.getByRole("link", { name: "All 8 monitors" })).toHaveAttribute("href", "/monitors");
@@ -300,7 +399,7 @@ describe("on call", () => {
     ["nobody, until the next turn", { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: null, until: ago(-30), next: { id: "sam", name: "Sam Ortiz" } }], direct: [] } }, "Nobody[Uu]ntil .*, then Sam Ortiz"],
     ["several schedules by name", { data: { kind: "turns", turns: ["Primary", "Backup"].map((schedule) => ({ scheduleId: schedule, schedule, now: { id: "sam", name: "Sam Ortiz" }, until: ago(-30), next: { id: "me", name: "Me" } })), direct: [] } }, "Sam OrtizPrimary. Until .*, then youSam OrtizBackup. Until"],
     ["an empty schedule and a person without one", { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: null, until: null, next: null }], direct: ["Sam Ortiz"] } }, "NobodyNo turn is plannedSam OrtizPaged without a schedule"],
-    ["nothing set up", { data: { kind: "none", canSetUp: true } }, "Nobody is on callIncidents send alerts, but wake nobody.Set up on-call"],
+    ["nothing set up", { data: { kind: "none", canSetUp: true } }, "^On call nowThis project pages nobody yetIncidents send alerts, but wake nobody.Set up on-call"],
     ["people without a schedule", { data: { kind: "direct", names: ["Sam Ortiz"] } }, "Sam OrtizPaged without a schedule"],
     ["channels only", { data: { kind: "direct", names: [] } }, "No person is paged"],
     ["on-call off", { data: { kind: "off", channels: ["Email address", "Slack channel"] } }, "Alerts go toEmail addressSlack channel"],
@@ -364,7 +463,7 @@ describe("a new project", () => {
   });
   it.each<[string, Partial<Data>, string]>([
     ["the monitors could not be read", { monitors: "failed", line: { ...clear, key: "unknown", kind: "unknown", tone: "warning" } }, "what-we-watch"],
-    ["jobs failed", { monitors: one, alsoOpen: { incidents: [], monitors: [], jobs: ["a", "b"].map((id) => ({ jobId: id, jobName: id, runId: id, at: ago(1) })), more: false, moreJobs: false, jobsFailed: false, incidentsKnown: true } }, "also-open"],
+    ["jobs failed", { monitors: one, alsoOpen: { incidents: [], monitors: [], jobs: ["a", "b"].map((id) => ({ jobId: id, jobName: id, runId: id, at: ago(1) })), more: false, moreJobs: false, moreMonitors: false, jobsFailed: false, incidentsKnown: true } }, "also-open"],
     ["a status page still shows a problem", { monitors: one, statusPages: { data: [{ id: "sp1", name: "Acme status", problem: "still_open", canPost: true }] } }, "status-page"],
     ["who is on call could not be read", { monitors: one, onCall: "failed" }, "on-call"],
   ])("never hides behind its steps that %s", async (_name, over, id) => {

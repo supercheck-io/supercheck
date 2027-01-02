@@ -1,5 +1,5 @@
 import { isActiveIncidentRunConflict } from "@/sre/lib/investigation-runner";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { sreEvidenceItems, sreIncidentTimelineEvents, sreIncidents, sreInvestigationRuns, sreServices } from "@/db/schema";
 import { getActualModelName } from "@/lib/ai/ai-provider";
@@ -13,6 +13,7 @@ import { insertSreRun, SreOrgConcurrencyError } from "@/sre/lib/run-insert";
 import { sreBillingErrorMessage } from "@/lib/sre/billing-error-messages";
 import { withSreTriageAdmission, SreInvestigationBillingError } from "@/lib/sre/investigation-billing";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
+import { nativeEvidenceMissing, runStart } from "@/lib/sre/incident-open-period";
 import { createLogger } from "@/lib/logger/index";
 import { logAuditEvent } from "@/lib/audit-logger";
 
@@ -52,6 +53,8 @@ type TriageIncident = {
   primaryServiceName: string | null;
   evidenceCount: number;
   connectorEvidenceCount: number;
+  latestNativeEvidenceAt: Date | string | null;
+  reopenedAt: Date | null;
 };
 
 export type StartedSreIncidentTriage = {
@@ -67,6 +70,8 @@ export type StartSreIncidentTriageResult =
   | Extract<RunSreIncidentTriageResult, { success: false }>;
 
 export async function startSreIncidentTriage(input: RunSreIncidentTriageInput): Promise<StartSreIncidentTriageResult> {
+  // Taken before the incident is read, so a reopen while this starts leaves the run on the old outage.
+  const requestedAt = new Date();
   const [incident] = await db
     .select({
       id: sreIncidents.id,
@@ -74,9 +79,11 @@ export async function startSreIncidentTriage(input: RunSreIncidentTriageInput): 
       severity: sreIncidents.severity,
       status: sreIncidents.status,
       primaryServiceId: sreIncidents.primaryServiceId,
+      reopenedAt: sreIncidents.reopenedAt,
       primaryServiceName: sreServices.name,
       evidenceCount: sql<number>`count(${sreEvidenceItems.id})::int`,
       connectorEvidenceCount: sql<number>`count(${sreEvidenceItems.id}) filter (where ${sreEvidenceItems.sourceType} != 'native')::int`,
+      latestNativeEvidenceAt: sql<string | null>`max(${sreEvidenceItems.createdAt}) filter (where ${sreEvidenceItems.sourceType} = 'native')`,
     })
     .from(sreIncidents)
     .leftJoin(sreServices, eq(sreIncidents.primaryServiceId, sreServices.id))
@@ -94,6 +101,7 @@ export async function startSreIncidentTriage(input: RunSreIncidentTriageInput): 
       sreIncidents.severity,
       sreIncidents.status,
       sreIncidents.primaryServiceId,
+      sreIncidents.reopenedAt,
       sreServices.name
     )
     .limit(1);
@@ -129,7 +137,7 @@ export async function startSreIncidentTriage(input: RunSreIncidentTriageInput): 
         },
         createdByUserId: input.userId,
         startedAt: new Date(startedAt),
-        createdAt: new Date(),
+        createdAt: runStart(incident, requestedAt),
       }));
   } catch (error) {
     if (error instanceof SreInvestigationBillingError) {
@@ -160,14 +168,14 @@ const NATIVE_EVIDENCE_TIMEOUT_MS = 15_000;
 
 /**
  * A new incident has no stored evidence until an investigation or brief collects it, so triage would
- * see nothing. Collect monitor, run and alert evidence first when none is stored. Best effort and bounded.
+ * see nothing. Collect monitor, run and alert evidence first when none is stored for the open outage. Best effort and bounded.
  */
 async function collectNativeEvidenceIfMissing(
   started: StartedSreIncidentTriage,
   input: RunSreIncidentTriageInput,
 ): Promise<number> {
   const stored = Number(started.incident.evidenceCount ?? 0);
-  if (stored > 0) return stored;
+  if (!nativeEvidenceMissing(started.incident, started.incident.latestNativeEvidenceAt)) return stored;
   const scope = { organizationId: input.organizationId, projectId: input.projectId, incidentId: started.incident.id };
   try {
     await persistNativeEvidenceWithin({ ...scope, userId: input.userId ?? null, investigationRunId: started.run.id }, NATIVE_EVIDENCE_TIMEOUT_MS);
@@ -207,7 +215,15 @@ export async function completeSreIncidentTriage(
       }),
       budget: { maxSteps: 4, maxOutputTokens: 1200, timeoutMs: 45_000 },
       finalStepWithoutTools: true,
+      finalStepNotice:
+        "The tool budget is spent. Answer now from the evidence gathered so far, and name what was not checked.",
     });
+    // As in an investigation: an answer forced by the step limit says so.
+    const partial = result.stepLimitReached === true;
+    // A heading is one only at the start of a line, so the first one makes way for the notice.
+    const summary = partial
+      ? `Partial: step limit reached. ${result.text.replace(/^#{1,6} .*\n+/, "")}`
+      : result.text;
 
     const completed = await db.transaction(async (tx) => {
       const updated = await tx
@@ -219,11 +235,12 @@ export async function completeSreIncidentTriage(
           completionTokens: result.usage.outputTokens,
           totalTokens: result.usage.totalTokens,
           // The full answer stays in agentStateSnapshot.summary; mark the clip so readers know there is more.
-          rootCauseHypothesis: result.text.length > 2000 ? `${result.text.slice(0, 1985)}… [truncated]` : result.text,
+          rootCauseHypothesis: summary.length > 2000 ? `${summary.slice(0, 1985)}… [truncated]` : summary,
           agentStateSnapshot: {
             mode: "sre_triage_api",
-            summary: result.text,
+            summary,
             finishReason: result.finishReason,
+            stepLimitReached: partial,
             evidenceCount,
             connectorEvidenceCount: Number(incident.connectorEvidenceCount ?? 0),
           },
@@ -233,9 +250,10 @@ export async function completeSreIncidentTriage(
         .where(and(eq(sreInvestigationRuns.id, run.id), eq(sreInvestigationRuns.status, "running")))
         .returning({ id: sreInvestigationRuns.id });
       // Stale recovery or a cancel already closed this run: write no finding and send no notification.
-      if (updated.length === 0) return false;
+      if (updated.length === 0) return null;
 
-      await tx
+      // Matches nothing when the incident was reopened since this run started: the result is about the closed outage.
+      const [published] = await tx
         .update(sreIncidents)
         .set({
           triageInvestigationRunId: run.id,
@@ -245,9 +263,11 @@ export async function completeSreIncidentTriage(
           and(
             eq(sreIncidents.id, incident.id),
             eq(sreIncidents.organizationId, input.organizationId),
-            eq(sreIncidents.projectId, input.projectId)
+            eq(sreIncidents.projectId, input.projectId),
+            incident.reopenedAt ? eq(sreIncidents.reopenedAt, incident.reopenedAt) : isNull(sreIncidents.reopenedAt),
           )
-        );
+        )
+        .returning({ id: sreIncidents.id });
 
       await tx.insert(sreIncidentTimelineEvents).values({
         incidentId: incident.id,
@@ -255,21 +275,23 @@ export async function completeSreIncidentTriage(
         eventData: {
           type: "sre_triage",
           investigationRunId: run.id,
-          summary: result.text,
+          summary,
           modelId: result.modelId,
           finishReason: result.finishReason,
+          partial,
+          ...(published ? {} : { beforeReopen: true }),
         },
         actorType: "agent",
         agentRunId: run.id,
         createdAt: new Date(),
       });
-      return true;
+      return { current: Boolean(published) };
     });
     if (!completed) {
       return { success: false, status: 409, error: "Triage run is no longer active", investigationRunId: run.id };
     }
 
-    void notifyIncidentEvent({
+    if (completed.current) void notifyIncidentEvent({
       organizationId: input.organizationId,
       projectId: input.projectId,
       incidentId: incident.id,
@@ -280,7 +302,7 @@ export async function completeSreIncidentTriage(
     return {
       success: true,
       investigationRunId: run.id,
-      summary: result.text,
+      summary,
       modelId: result.modelId,
       finishReason: result.finishReason,
     };

@@ -81,6 +81,8 @@ x-common-env: &common-env # Database Configuration
   # Let monitors target private, loopback and reserved addresses (app rejects them on save, worker refuses them on run).
   ALLOW_INTERNAL_TARGETS: ${ALLOW_INTERNAL_TARGETS:-false}
   MCP_DYNAMIC_CLIENT_REGISTRATION: ${MCP_DYNAMIC_CLIENT_REGISTRATION:-true}
+  # Let people sign in with the mobile app. Off by default: alert text then passes through Expo and Apple or Google.
+  MOBILE_APP_ENABLED: ${MOBILE_APP_ENABLED:-false}
 
   # CORS: Allow browser-based integrations (Azure DevOps widgets, Grafana panels, etc.)
   # Comma-separated origins. Supports wildcard subdomains (e.g., https://*.visualstudio.com)

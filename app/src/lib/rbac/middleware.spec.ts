@@ -23,6 +23,7 @@ jest.mock("next/server", () => ({
   NextResponse: {
     json: jest.fn((body, init) => ({
       status: init?.status || 200,
+      headers: new Headers(init?.headers),
       json: async () => body,
     })),
   },
@@ -90,6 +91,7 @@ import { db } from "@/utils/db";
 import { auth } from "@/utils/auth";
 import { headers } from "next/headers";
 import { NextRequest } from "next/server";
+import { logAuditEvent } from "@/lib/audit-logger";
 import { Role } from "./permissions";
 import { normalizeRole } from "./role-normalizer";
 import { isSuperAdmin } from "./super-admin";
@@ -1357,12 +1359,19 @@ describe("global run cancellation", () => {
 describe("rate limit boundary", () => {
   it("shares a limit across forwarded suffixes and never replays a failed handler", async () => {
     const limiter = withRateLimit(1, 60_000);
+    const clock = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
     const handler = jest.fn().mockRejectedValue(new Error("handler failed"));
     const request = (suffix: string) => ({ headers: new Headers({ "x-forwarded-for": `192.0.2.1, ${suffix}` }), url: "http://localhost", method: "POST" } as NextRequest);
     await expect(limiter(request("proxy-a"), handler)).rejects.toThrow("handler failed");
     expect(handler).toHaveBeenCalledTimes(1);
+    // The audit log takes five seconds, which the caller has then waited already.
+    jest.mocked(logAuditEvent).mockImplementationOnce(async () => void clock.mockReturnValue(1_005_000));
     const blocked = await limiter(request("proxy-b"), handler);
+    clock.mockRestore();
     expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("Retry-After")).toBe("55");
+    // The audit log's user column takes only a real user.
+    expect(jest.mocked(logAuditEvent).mock.lastCall![0]).not.toHaveProperty("userId");
     expect(handler).toHaveBeenCalledTimes(1);
   });
 });

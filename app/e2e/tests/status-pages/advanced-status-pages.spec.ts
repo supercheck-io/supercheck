@@ -16,9 +16,9 @@ test.describe('Status page publishing and management @status-pages @high', () =>
 
     await page.getByRole('tab', { name: 'Components', exact: true }).click();
     await page.getByRole('button', { name: /^add component$/i }).click();
-    const componentDialog = page.getByRole('dialog', { name: 'Add Component' });
+    const componentDialog = page.getByRole('dialog', { name: 'Add component' });
     await componentDialog.getByLabel('Title *').fill(`E2E public component ${Date.now()}`);
-    await componentDialog.getByRole('button', { name: 'Add Component', exact: true }).click();
+    await componentDialog.getByRole('button', { name: 'Add component', exact: true }).click();
     await expect(componentDialog).toBeHidden();
 
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
@@ -58,9 +58,9 @@ test.describe('Status page publishing and management @status-pages @high', () =>
     const componentName = `E2E visitor component ${Date.now()}`;
     await page.getByRole('tab', { name: 'Components', exact: true }).click();
     await page.getByRole('button', { name: /^add component$/i }).click();
-    const componentDialog = page.getByRole('dialog', { name: 'Add Component' });
+    const componentDialog = page.getByRole('dialog', { name: 'Add component' });
     await componentDialog.getByLabel('Title *').fill(componentName);
-    await componentDialog.getByRole('button', { name: 'Add Component', exact: true }).click();
+    await componentDialog.getByRole('button', { name: 'Add component', exact: true }).click();
     await expect(componentDialog).toBeHidden();
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
     await expect.poll(async () => statusFor(page.request, statusPage.id)).toBe('published');

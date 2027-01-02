@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableBadge } from "@/components/ui/table-badge";
 import { useAppConfig } from "@/hooks/use-app-config";
-import { formatDistanceToNow } from "@/lib/date-utils";
+import { formatDistanceToNow, formatTimestamp } from "@/lib/date-utils";
 
 export interface Phone {
   id: string;
@@ -30,12 +30,12 @@ const PHONES_KEY = ["mobile-devices"];
 
 function When({ value }: { value: string }) {
   const date = new Date(value);
-  return <time dateTime={value} title={date.toLocaleString()}>{formatDistanceToNow(date)}</time>;
+  return <time dateTime={value} title={formatTimestamp(date)}>{formatDistanceToNow(date)}</time>;
 }
 
 /** The signed-in person's phones with the mobile app. */
 export function Phones() {
-  const { isSelfHosted } = useAppConfig();
+  const { isMobileAppEnabled } = useAppConfig();
   const { data: phones, error, refetch } = useQuery({
     queryKey: PHONES_KEY,
     queryFn: async () => {
@@ -68,7 +68,7 @@ export function Phones() {
     <section aria-labelledby="app-phones">
       <h2 id="app-phones" className="mb-1 text-sm font-semibold">Supercheck app</h2>
       <p className="mb-3 max-w-prose text-sm text-muted-foreground">
-        {phones.length ? "Only you see your phones. Choose which projects alert each one in the app, under Settings." : isSelfHosted ? "The Supercheck app works with Supercheck Cloud, not with a self-hosted server." : "No phone is signed in. The Supercheck phone app is coming. Phones that are signed in to the Supercheck app appear here, and ring when you are paged."}
+        {phones.length ? "Only you see your phones. Choose which projects alert each one in the app, under Settings." : !isMobileAppEnabled ? "The Supercheck app is turned off on this server. The person who runs the server can turn it on." : "No phone is signed in. The iPhone and Android app is coming soon. Phones that are signed in to the Supercheck app appear here, and ring when you are paged."}
       </p>
       <ul className="@container grid gap-3">
         {phones.map((phone) => (

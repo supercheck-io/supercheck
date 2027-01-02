@@ -69,6 +69,7 @@ import { K6Logo } from "@/components/logo/k6-logo";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { ReportViewer } from "@/components/shared/report-viewer";
 import { AIK6AnalyzeButton, K6RunData } from "./ai-k6-analyze-button";
+import { latestRunsNote } from "./analytics-description";
 
 // Types
 interface K6Job {
@@ -115,6 +116,8 @@ function formatRunDuration(ms: number): string {
 
 interface K6Stats {
     totalRuns: number;
+    /** A run that failed before k6 started has none. */
+    runsWithResults: number;
     passedRuns: number;
     notPassedRuns: number;
     inFlightRuns: number;
@@ -577,13 +580,14 @@ export function K6AnalyticsTab({
                 icon={<K6Logo size={40} />}
                 action={
                     <Button asChild>
-                        <Link href="/jobs">View Jobs</Link>
+                        <Link href="/jobs">View jobs</Link>
                     </Button>
                 }
             />
         );
     }
 
+    const latestNote = latestRunsNote(data.chartData.length, data.stats.runsWithResults);
     const trendLabels = labelRunTrend(data.chartData);
     const trendData: K6TrendPoint[] = data.chartData.map((point, i) => ({
         ...point,
@@ -677,8 +681,8 @@ export function K6AnalyticsTab({
 
             {/* Response Time Trend Chart */}
             <K6TrendCard
-                title="Response Time Trend"
-                description="P95 response time per run"
+                title="Response time trend"
+                description={`P95 response time per run${latestNote}`}
                 emptyMessage="No response time data for the selected runs"
                 icon={<BarChart3 className="h-4 w-4 text-muted-foreground" />}
                 data={trendData}
@@ -691,8 +695,8 @@ export function K6AnalyticsTab({
 
             {/* Request Rate Trend Chart */}
             <K6TrendCard
-                title="Request Rate Trend"
-                description="Requests per second per run"
+                title="Request rate trend"
+                description={`Requests per second per run${latestNote}`}
                 emptyMessage="No request rate data for the selected runs"
                 icon={<TrendingUp className="h-4 w-4 text-muted-foreground" />}
                 data={trendData}
@@ -711,7 +715,7 @@ export function K6AnalyticsTab({
                             <div>
                                 <DialogTitle className="flex items-center gap-2">
                                     <ArrowRightLeft className="h-4 w-4 text-muted-foreground shrink-0" />
-                                    Run Comparison
+                                    Run comparison
                                 </DialogTitle>
                                 <DialogDescription>Compare metrics between two runs</DialogDescription>
                             </div>
@@ -728,12 +732,12 @@ export function K6AnalyticsTab({
                                         {showReportsView ? (
                                             <>
                                                 <ArrowLeft className="h-4 w-4" />
-                                                Back to Metrics
+                                                Back to metrics
                                             </>
                                         ) : (
                                             <>
                                                 <K6Logo className="h-4 w-4" />
-                                                View k6 Reports
+                                                View k6 reports
                                             </>
                                         )}
                                     </Button>
@@ -771,7 +775,7 @@ export function K6AnalyticsTab({
                                 <div className="space-y-1.5">
                                     <label className="text-xs font-medium text-muted-foreground">Baseline (Left)</label>
                                     <Select value={leftRunId ?? ""} onValueChange={setLeftRunId}>
-                                        <SelectTrigger>
+                                        <SelectTrigger aria-label="Baseline (Left)">
                                             <SelectValue placeholder="Select run" />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -781,7 +785,7 @@ export function K6AnalyticsTab({
                                                     <SelectItem key={run.runId} value={run.runId}>
                                                         <span className="flex items-center gap-2">
                                                             {run.status === "passed" ? <CheckCircle className="h-3 w-3 text-success" /> : <XCircle className="h-3 w-3 text-failure" />}
-                                                            {run.startedAt ? format(parseISO(run.startedAt), "MMM d, HH:mm") : "Unknown"}
+                                                            {run.startedAt ? format(parseISO(run.startedAt), "MMM d, h:mm a") : "Unknown"}
                                                             <span className="text-muted-foreground text-xs">p95: {run.metrics?.p95ResponseTimeMs ?? "-"}ms</span>
                                                             <span className="text-muted-foreground text-xs">Run ID: {run.runId}</span>
                                                         </span>
@@ -793,7 +797,7 @@ export function K6AnalyticsTab({
                                 <div className="space-y-1.5">
                                     <label className="text-xs font-medium text-muted-foreground">Compare To (Right)</label>
                                     <Select value={rightRunId ?? ""} onValueChange={setRightRunId}>
-                                        <SelectTrigger>
+                                        <SelectTrigger aria-label="Compare To (Right)">
                                             <SelectValue placeholder="Select run" />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -803,7 +807,7 @@ export function K6AnalyticsTab({
                                                     <SelectItem key={run.runId} value={run.runId}>
                                                         <span className="flex items-center gap-2">
                                                             {run.status === "passed" ? <CheckCircle className="h-3 w-3 text-success" /> : <XCircle className="h-3 w-3 text-failure" />}
-                                                            {run.startedAt ? format(parseISO(run.startedAt), "MMM d, HH:mm") : "Unknown"}
+                                                            {run.startedAt ? format(parseISO(run.startedAt), "MMM d, h:mm a") : "Unknown"}
                                                             <span className="text-muted-foreground text-xs">p95: {run.metrics?.p95ResponseTimeMs ?? "-"}ms</span>
                                                             <span className="text-muted-foreground text-xs">Run ID: {run.runId}</span>
                                                         </span>

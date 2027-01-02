@@ -4,7 +4,7 @@
  * one, so no code that opens an incident has to remember to page. A step and its messages are saved together before
  * anything is sent; a message is marked sent after the send, so a crash can repeat one but never lose it.
  */
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 
 import { onCallDeliveries, onCallOverrides, onCallRuns, onCallSchedules, sreIncidents, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
@@ -16,7 +16,7 @@ import { db } from "@/utils/db";
 
 import { makeCalls } from "./calls";
 import { isUpdate, lastRun, quietUntil, type LastRun } from "./flapping";
-import { loadRotation, noNextPerson, pagedThisRound, scheduleTarget } from "./load-rotation";
+import { loadRotation, onlyPerson, pagedThisRound, roundsOver, scheduleTarget } from "./load-rotation";
 import { afterSend, claimAdminMessages, claimGroupRing, claimHandledPages, claimPages, claimQuestions, joinedTo, LEASE_SECONDS, ownClaim, releaseEmails, ringAgainAt, type Batch } from "./page-group";
 import { ringAgain, sendDelivery, sendHandled } from "./page-send";
 import { canRespond, listResponders, messagesTo, pageablePerson } from "./people";
@@ -24,6 +24,7 @@ import { pagingHeld } from "./held";
 import { onCallAt, shiftsBetween } from "./rotation";
 import { hasOnCall } from "./plan";
 import { projectsUsing } from "./schedule-use";
+import { toldOften } from "./shift-changes";
 import { incidentsToPage, isQuestion, MAX_AGE_DAYS, messageNeeded, openedAt, runFresh, runStillNeeded, stepHeld, stepStillRuns, stillNeeded } from "./still-needed";
 import { askNext, note, startAgain } from "./still-working";
 
@@ -130,6 +131,16 @@ async function firstStep(tx: Tx, run: Run, now: Date): Promise<{ index: number; 
   }
 }
 
+/** Whether the steps from `position` on reach nobody before paging ends. */
+async function nobodyLeft(tx: Tx, run: Run, position: number, now: Date): Promise<boolean> {
+  for (let tried = 0; tried < run.steps.length; position += 1, tried += 1) {
+    if (await roundsOver(run, position, now, tx)) return true;
+    const target = await stepTarget(tx, run, position, now);
+    if (target.reachable && ((await existing(tx, "user", target.userId)) ?? (await existing(tx, "notification_providers", target.channelId)))) return false;
+  }
+  return true;
+}
+
 /** The check failed again soon after this person acknowledged it: they are told once, without an alarm. False when it has to ring. */
 async function keepQuiet(tx: Tx, run: Run, last: LastRun, now: Date): Promise<boolean> {
   if (!last.acknowledgedBy) return false;
@@ -164,12 +175,13 @@ async function goOn(tx: Tx, run: Run, last: LastRun, now: Date): Promise<boolean
   return true;
 }
 
-/** Nobody acknowledged. `position`: the end of the policy, or null when paging starts again, so it does not count as a page of a step. */
-async function tellAdmins(tx: Tx, run: Run, position: number | null) {
+/** Nobody acknowledged. `position`: the end of the policy, or null when paging goes on or starts again, so it does not count as a page of a step. `paged`: who is paged again now, so needs no second message; with no other admin nobody is told. */
+async function tellAdmins(tx: Tx, run: Run, position: number | null, paged?: string | null, state: "exhausted" | "admins_told" = "exhausted") {
   const message = { organizationId: run.organizationId, projectId: run.projectId, runId: run.id, kind: "fallback" as const, position };
-  const admins = await listProjectAdmins(run.organizationId, run.projectId, tx);
+  const admins = (await listProjectAdmins(run.organizationId, run.projectId, tx)).filter(({ id }) => id !== paged);
+  if (paged && !admins.length) return;
   await tx.insert(onCallDeliveries).values(admins.length ? await messagesTo(admins.map(({ id }) => id), message, tx) : [{ ...message, method: "email", status: "nobody" }]);
-  await note(tx, run.incidentId, { state: "exhausted", emailed: admins.length });
+  await note(tx, run.incidentId, { state, emailed: admins.length });
 }
 
 /** The longest the next step waits for this one's phone page to go out or be tried twice. Longer than a claim, so a page whose app died is sent by another. */
@@ -213,22 +225,30 @@ async function takeStep(skip: string[]): Promise<boolean> {
     if (due.position === 0) {
       const before = await lastRun(tx, due.id);
       if (before && (await keepQuiet(tx, due, before, now))) return true;
-      // The last wait ended while the check passed: the admins hear it now, and paging starts again.
-      const over = before?.goOn && !before.waiting && before.position === due.steps.length * (due.repeatCount + 1);
-      if (before?.goOn && !over && (await goOn(tx, due, before, now))) return true;
+      if (before?.goOn && (await goOn(tx, due, before, now))) return true;
+      // The last wait ended while the check passed, or its person can no longer be paged: the admins hear it now, and paging starts again.
+      const over = before?.goOn && (await nobodyLeft(tx, due, before.position, now));
+      if (over) due.position = 0;
       // It rings from here: an update that comes later would cut the alarm off.
       await tx.update(onCallDeliveries).set({ status: "cancelled" }).where(and(eq(onCallDeliveries.runId, due.id), isNull(onCallDeliveries.position), eq(onCallDeliveries.status, "pending")));
       // When nobody can be rung again, they are told below.
-      if (over && (await firstStep(tx, due, now))) await tellAdmins(tx, due, null);
+      const first = over ? await firstStep(tx, due, now) : undefined;
+      if (first) await tellAdmins(tx, due, null, first.target.userId);
     }
-    const last = due.firstPosition + due.steps.length * (due.repeatCount + 1);
-    for (let position = due.position, tried = 0; position < last && tried < due.steps.length; position += 1, tried += 1) {
-      if (await noNextPerson(due, position, tx)) break;
-      const step = due.steps[position % due.steps.length]!;
+    const size = due.steps.length;
+    let position = due.position;
+    for (let tried = 0; tried < size; position += 1, tried += 1) {
+      if (await roundsOver(due, position, now, tx)) break;
+      // One person is on call and did not answer: they are paged again, and the admins hear it already now.
+      const alone = position >= due.firstPosition + size ? await onlyPerson(due, now, tx) : null;
+      if (alone && position === due.firstPosition + size) await tellAdmins(tx, due, null, (await firstStep(tx, due, now))?.target.userId, "admins_told");
+      const step = due.steps[position % size]!;
       const target = await stepTarget(tx, due, position, now);
       const userId = await existing(tx, "user", target.userId);
       const channelId = await existing(tx, "notification_providers", target.channelId);
       const reachable = target.reachable && Boolean(userId ?? channelId);
+      // Said once, in the first round, that there is no next person.
+      if (alone && step.next && !reachable) continue;
       // Someone passed the held page to this same person already.
       if (!(reachable && userId && (await alreadyPaged(tx, due.id, position, userId)))) {
         const message = { ...ids, kind: "page" as const, position, scheduleId: target.scheduleId };
@@ -236,7 +256,7 @@ async function takeStep(skip: string[]): Promise<boolean> {
           reachable && userId ? await messagesTo([userId], message, tx)
             : [{ ...message, userId, channelId, method: step.targetType === "channel" ? "chat" : "email", status: reachable ? "pending" : "nobody" }],
         );
-        await note(tx, due.incidentId, { state: reachable ? "paged" : "nobody", step: (position % due.steps.length) + 1, ...(userId ? { assigneeUserId: userId } : {}), ...(channelId ? { channels: [{ providerId: channelId }] } : {}) });
+        await note(tx, due.incidentId, { state: reachable ? "paged" : "nobody", step: (position % size) + 1, ...(userId ? { assigneeUserId: userId } : {}), ...(channelId ? { channels: [{ providerId: channelId }] } : {}) });
       }
       if (!reachable) continue;
       await tx.update(onCallRuns).set({ position: position + 1, nextStepAt: waitFrom(step.waitMinutes) }).where(eq(onCallRuns.id, due.id));
@@ -244,6 +264,7 @@ async function takeStep(skip: string[]): Promise<boolean> {
     }
 
     // Nobody acknowledged, or no step reaches anyone.
+    const last = Math.max(position, due.firstPosition + size * (due.repeatCount + 1));
     await tellAdmins(tx, due, last);
     await tx.update(onCallRuns).set({ status: "exhausted", position: last, endedAt: sql`now()` }).where(eq(onCallRuns.id, due.id));
     return true;
@@ -279,11 +300,12 @@ async function announceShift(): Promise<boolean> {
     const tell = async (kind: "shift" | "upcoming", userId: string, shiftEndsAt: Date, quietHours: number, since?: Date) => {
       const recent = await tx.selectDistinct({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
         .where(and(eq(onCallDeliveries.scheduleId, schedule.id), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), isNull(onCallDeliveries.shiftStartsAt), sql`${onCallDeliveries.status} IN ('pending', 'sent')`, sql`${onCallDeliveries.createdAt} > now() - make_interval(hours => ${quietHours})`)).limit(MAX_SHIFT_NOTICES);
-      // Someone else was told it is theirs after that: this person must hear that they have it back.
+      // Someone else was told it is theirs after that, or this person that it is not theirs any more: they must hear that they have it back.
       if (kind === "shift") {
-        const [other] = await tx.select({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
-          .where(and(eq(onCallDeliveries.scheduleId, schedule.id), ne(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind))).orderBy(desc(onCallDeliveries.createdAt)).limit(1);
-        if (other && (!since || other.at > since)) since = other.at;
+        // A deleted account leaves its deliveries without a person.
+        const [changed] = await tx.select({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
+          .where(and(eq(onCallDeliveries.scheduleId, schedule.id), or(and(sql`${onCallDeliveries.userId} IS DISTINCT FROM ${userId}::uuid`, eq(onCallDeliveries.kind, kind)), and(eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, "removed"), sql`${onCallDeliveries.status} IN ('pending', 'sent')`)))).orderBy(desc(onCallDeliveries.createdAt)).limit(1);
+        if (changed && (!since || changed.at > since)) since = changed.at;
       }
       const told = since ? recent.length >= MAX_SHIFT_NOTICES || recent.some(({ at }) => at > since) : recent.length > 0;
       if (told) return;
@@ -292,6 +314,19 @@ async function announceShift(): Promise<boolean> {
       if (project) await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: schedule.organizationId, projectId: project.id, kind, scheduleId: schedule.id, shiftEndsAt }, tx));
     };
     if (shift && shift.userId !== schedule.announced) await tell("shift", shift.userId, shift.endsAt, 1, handedOver?.at);
+    // Pages go by project. Where the person above has no access someone else is paged, and hears it when their time begins.
+    const told = new Set([shift?.userId]);
+    for (const project of usedBy.length > 1 ? usedBy : []) {
+      const paged = await loadRotation({ organizationId: schedule.organizationId, projectId: project.id }, schedule.id, now, tx);
+      const own = paged && onCallAt(paged, now);
+      if (!own || told.has(own.userId)) continue;
+      told.add(own.userId);
+      // Theirs already before this handover, for example as the only one with access: one notice is enough.
+      const since = onCallAt(paged, new Date(own.startsAt.getTime() - 1))?.userId === own.userId ? new Date(0) : own.startsAt;
+      const [heard] = await tx.select({ id: onCallDeliveries.id }).from(onCallDeliveries)
+        .where(and(eq(onCallDeliveries.scheduleId, schedule.id), eq(onCallDeliveries.userId, own.userId), eq(onCallDeliveries.kind, "shift"), gte(onCallDeliveries.createdAt, since), sql`${onCallDeliveries.status} IN ('pending', 'sent')`)).limit(1);
+      if (!heard && !(await toldOften(tx, schedule.id, own.userId, "shift"))) await tx.insert(onCallDeliveries).values(await messagesTo([own.userId], { organizationId: schedule.organizationId, projectId: project.id, kind: "shift", scheduleId: schedule.id, shiftStartsAt: now, shiftEndsAt: own.endsAt }, tx));
+    }
     const next = rotation && shiftsBetween(rotation, shift?.endsAt ?? now, new Date(now.getTime() + DAY_MS)).find((s) => s.userId !== shift?.userId);
     if (next) await tell("upcoming", next.userId, next.endsAt, 24);
     // At least hourly, so a member who was deleted meanwhile does not leave the wrong person announced.
@@ -396,24 +431,31 @@ const sending = { mail: 0, phone: 0 };
 /** Organizations this app sent for, the latest last. */
 const servedBy: Record<Lane, string[]> = { mail: [], phone: [] };
 
-/** Sends everything that is due. Each sender takes the next message when it is done, so a slow one holds up only itself. Phones have their own senders: a mail server that hangs must not keep one from ringing. */
+/**
+ * Sends everything that is due. Each sender takes the next message when it is done, so a slow one holds up only itself. Phones have their own senders: a mail server that hangs must not keep one from ringing.
+ * It starts with one sender, and each one that finds a message starts the next: a tick with nothing due must not open a database connection for all of them.
+ */
 async function sendDue(lane: Lane, guarded: (work: () => Promise<unknown>) => Promise<unknown>) {
   const senders: Promise<void>[] = [];
-  while (!stopping && sending[lane] < SENDERS[lane]) {
+  const start = () => {
+    if (stopping || sending[lane] >= SENDERS[lane]) return;
     sending[lane] += 1;
     senders.push((async () => {
       try {
         for (let work: (() => Promise<unknown>) | undefined; !stopping; ) {
           await guarded(async () => { work = undefined; work = await nextWork(lane); });
           if (!work) return;
-          await work();
+          start();
+          await guarded(work);
         }
       } finally {
         sending[lane] -= 1;
       }
     })());
-  }
-  await Promise.all(senders);
+  };
+  start();
+  // Grows while it is read: a sender adds the next one before it ends.
+  for (const sender of senders) await sender;
 }
 
 async function runHeld(runId: string): Promise<boolean> {
@@ -659,6 +701,8 @@ export function startOnCallTimer() {
     unfinished.add(done);
   }, TICK_MS);
   timer.unref?.();
+  // At once: the shared shutdown first waits for other work, and pages taken meanwhile could be cut off and sent twice.
+  process.once("SIGTERM", () => void stopOnCallTimer());
 }
 
 export async function stopOnCallTimer() {

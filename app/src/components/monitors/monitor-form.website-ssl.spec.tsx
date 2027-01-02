@@ -18,6 +18,9 @@ jest.mock("next/navigation", () => ({
 }));
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn() }) }));
 jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1", useProjectContext: () => ({ currentProject: { id: "p1", userRole: "project_editor" } }) }));
+jest.mock("@/hooks/use-alerts", () => ({ useNotificationProviders: () => ({ providers: [], isLoading: false, error: null, invalidate: jest.fn() }) }));
+jest.mock("@/hooks/use-on-call", () => ({ useWhoIsPaged: () => ({}) }));
+jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: null }) }));
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ maxMonitorNotificationChannels: 5 }) }));
 jest.mock("@/hooks/use-locations", () => ({ useAvailableLocations: () => ({ locations: [], isLoading: false }) }));
 jest.mock("@/hooks/use-tests", () => ({ useTest: () => ({ data: undefined }) }));
@@ -25,28 +28,33 @@ jest.mock("@/hooks/use-tests", () => ({ useTest: () => ({ data: undefined }) }))
 import { MonitorCreationWizard } from "./monitor-creation-wizard";
 import { MonitorForm } from "./monitor-form";
 
+const openAdvanced = () => fireEvent.click(screen.getByRole("button", { name: /^Advanced/, expanded: false }));
+
 describe("website monitor SSL check while creating", () => {
   it("shows the SSL check controls before a target is entered, and turns them on for https", async () => {
     render(<MonitorCreationWizard />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Advanced/, expanded: false }));
     expect(await screen.findByText("SSL Check")).toBeInTheDocument();
     expect(screen.getByText("Available for https:// targets.")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "SSL Check" })).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://example.com" } });
     expect(screen.getByRole("switch")).toBeEnabled();
   });
 
   it("names the status code range select", async () => {
     render(<MonitorForm hideAlerts monitorType="website" onSave={jest.fn()} />);
+    openAdvanced();
     expect(await screen.findByRole("combobox", { name: "Expected status code range" })).toBeInTheDocument();
   });
 
   it("sends the SSL settings with the create payload", async () => {
     const onSave = jest.fn();
     render(<MonitorForm hideAlerts monitorType="website" onSave={onSave} />);
+    openAdvanced();
 
     fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "My site" } });
-    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://example.com" } });
     fireEvent.click(screen.getByRole("switch"));
     fireEvent.change(screen.getByPlaceholderText("30"), { target: { value: "7" } });
     fireEvent.click(screen.getByRole("button", { name: /next/i }));
@@ -60,16 +68,17 @@ describe("website monitor SSL check while creating", () => {
   });
 
   it.each([
-    ["website", /^Content Validation/],
-    ["http_request", /^Response Content Validation/],
-  ] as const)("expects a typed keyword to be present on a new %s monitor", async (monitorType, section) => {
+    ["website"],
+    ["http_request"],
+  ] as const)("expects a typed keyword to be present on a new %s monitor", async (monitorType) => {
     const onSave = jest.fn();
     mockParams.set("type", monitorType);
     render(<MonitorForm hideAlerts monitorType={monitorType} onSave={onSave} />);
+    openAdvanced();
 
     fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "My site" } });
-    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: section }));
+    fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://example.com" } });
+    expect(screen.getByRole("group", { name: "Content validation" })).toBeInTheDocument();
     fireEvent.change(await screen.findByLabelText("Keyword"), { target: { value: "Welcome" } });
     fireEvent.click(screen.getByRole("button", { name: /next/i }));
 
@@ -81,12 +90,13 @@ describe("website monitor SSL check while creating", () => {
   it("never saves the SSL check as on for an http:// target", async () => {
     const onSave = jest.fn();
     render(<MonitorForm hideAlerts monitorType="website" onSave={onSave} />);
+    openAdvanced();
 
     fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "My site" } });
-    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://example.com" } });
     fireEvent.click(screen.getByRole("switch"));
     // The switch stays on so it can be turned off, but the target is no longer https.
-    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "http://example.com" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "http://example.com" } });
     fireEvent.click(screen.getByRole("button", { name: /next/i }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
@@ -99,8 +109,9 @@ describe("website monitor SSL check while creating", () => {
     global.fetch = fetchMock as unknown as typeof fetch;
     try {
       render(<MonitorForm hideAlerts monitorType="website" />);
+      openAdvanced();
       fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "My site" } });
-      fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+      fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://example.com" } });
       fireEvent.click(screen.getByRole("button", { name: /next|create/i }));
 
       await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/monitors", expect.anything()));
@@ -113,9 +124,10 @@ describe("website monitor SSL check while creating", () => {
   it("accepts a bracketed IPv6 URL target", async () => {
     const onSave = jest.fn();
     render(<MonitorForm hideAlerts monitorType="website" onSave={onSave} />);
+    openAdvanced();
 
     fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "IPv6 site" } });
-    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "http://[2001:db8::1]:8080/health" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "http://[2001:db8::1]:8080/health" } });
     fireEvent.click(screen.getByRole("button", { name: /next/i }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
@@ -128,8 +140,9 @@ describe("website monitor SSL check while creating", () => {
     global.fetch = fetchMock as unknown as typeof fetch;
     try {
       render(<MonitorForm hideAlerts monitorType="website" />);
+      openAdvanced();
       fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "My site" } });
-      fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+      fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://example.com" } });
       const submit = screen.getByRole("button", { name: /next/i });
       fireEvent.click(submit);
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -161,7 +174,10 @@ describe("website monitor SSL check while creating", () => {
         />,
       );
       if (storedSsl) fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Renamed" } });
-      else fireEvent.click(await screen.findByRole("switch"));
+      else {
+        openAdvanced();
+        fireEvent.click(await screen.findByRole("switch"));
+      }
       fireEvent.submit(container.querySelector("form")!);
       await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/monitors/m1", expect.anything()));
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
@@ -190,7 +206,7 @@ describe("website monitor SSL check while creating", () => {
         />,
       );
       fireEvent.click(await screen.findByRole("switch"));
-      fireEvent.click(screen.getByRole("button", { name: "Configure Alerts" }));
+      fireEvent.click(screen.getByRole("button", { name: "Configure alerts" }));
       fireEvent.click(screen.getByRole("button", { name: "Load alerts panel" }));
       fireEvent.click(screen.getByRole("button", { name: "Back" }));
       fireEvent.click(await screen.findByRole("switch"));
@@ -224,11 +240,12 @@ describe("website monitor SSL check while creating", () => {
       );
       if (editForm) {
         fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Renamed" } });
+        openAdvanced();
         fireEvent.click(screen.getByRole("switch"));
       }
-      fireEvent.click(await screen.findByRole("button", { name: "Configure Alerts" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Configure alerts" }));
       fireEvent.click(screen.getByRole("button", { name: "Load alerts panel" }));
-      fireEvent.click(screen.getByRole("button", { name: "Update Monitor" }));
+      fireEvent.click(screen.getByRole("button", { name: "Update monitor" }));
       await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/monitors/m1", expect.anything()));
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
       expect(body.name).toBe(editForm ? "Renamed" : undefined);
@@ -277,8 +294,8 @@ describe("website monitor SSL check while creating", () => {
         />,
       );
       fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "" } });
-      fireEvent.click(screen.getByRole("button", { name: "Configure Alerts" }));
-      fireEvent.click(screen.getByRole("button", { name: "Update Monitor" }));
+      fireEvent.click(screen.getByRole("button", { name: "Configure alerts" }));
+      fireEvent.click(screen.getByRole("button", { name: "Update monitor" }));
       expect(await screen.findByLabelText("Title")).toHaveAttribute("aria-invalid", "true");
       expect(fetchMock).not.toHaveBeenCalled();
     } finally {

@@ -78,7 +78,7 @@ export class MonacoErrorBoundary extends Component<Props, State> {
           <div className="max-w-md text-center space-y-4">
             <div>
               <h3 className="text-lg font-semibold text-foreground">
-                Editor Error
+                Editor error
               </h3>
               <p className="text-sm text-muted-foreground mt-1">
                 The code editor encountered an unexpected error. This might be due to 
@@ -108,7 +108,7 @@ export class MonacoErrorBoundary extends Component<Props, State> {
                 size="sm"
                 variant="outline"
               >
-                Reload Page
+                Reload page
               </Button>
             </div>
 

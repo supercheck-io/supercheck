@@ -34,6 +34,10 @@ describe('upgrade package manager detection', () => {
     expect(spawnArgs('pnpm', ['add', '-g', '@supercheck/cli@latest'], 'win32')).toEqual(['pnpm add -g @supercheck/cli@latest', [], { stdio: 'inherit', shell: true }])
     expect(spawnArgs('pnpm', ['add', '-g', '@supercheck/cli@latest'], 'linux')).toEqual(['pnpm', ['add', '-g', '@supercheck/cli@latest'], { stdio: 'inherit', shell: false }])
   })
+
+  it('keeps what the package manager prints out of the JSON on stdout', () => {
+    expect(spawnArgs('npm', ['install'], 'linux', true)[2].stdio).toEqual(['inherit', 2, 'inherit'])
+  })
 })
 
 describe('upgrade confirmation', () => {

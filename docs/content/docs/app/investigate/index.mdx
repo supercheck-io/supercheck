@@ -22,8 +22,6 @@ Findings link to evidence. Weak evidence gives **Inconclusive**, not a guess
 </Card>
 </Cards>
 
-## Investigation workflow
-
 ## Native evidence
 
 Supercheck reads stored summaries and artifact references from its own data.
@@ -42,11 +40,11 @@ The agent reads bounded text evidence and artifact references. It doesn't watch 
 
 ## Service catalog
 
-Register systems in **Services** for causal discovery, dependency tracking and connector scoping. It's optional for stored-evidence investigations. See [AI SRE setup](/docs/app/admin/ai-sre-setup#services).
+Register systems in **Services** for causal discovery, dependency tracking and integration scoping. It's optional for stored-evidence investigations. See [AI SRE setup](/docs/app/admin/ai-sre-setup#services).
 
 ![Services Catalog](/screenshots/sre-services-catalog.webp)
 
-A service shows its health, incidents, alerts, deployments, linked resources and dependencies. Editors get edit and remove buttons on each row.
+The list shows the current health of every service. A service page shows its health, incidents, alerts, deployments, linked resources and dependencies. Editors can edit a service from its row. Project admins can also archive it.
 
 ![Service detail](/screenshots/sre-service-detail.webp)
 
@@ -59,7 +57,7 @@ A service shows its health, incidents, alerts, deployments, linked resources and
 | **Respond → [Incidents](/docs/app/investigate/incidents)** | Incident queue and workspaces: investigations, hypotheses, similar incidents, post-mortems |
 | **Respond → [Copilot](/docs/app/investigate/copilot)** | Ask questions about symptoms, logs, or active incident evidence |
 | **More → Services** | Service metadata, owners, repositories, and tiers |
-| **Settings → Organization → [Integrations](/docs/app/investigate/connectors)** | Read-only connectors to external tools |
+| **Settings → Organization → [Integrations](/docs/app/investigate/connectors)** | Read-only integrations to external tools |
 
 ## Get started
 
@@ -82,7 +80,7 @@ Follow the [incident guide](/docs/app/investigate/incidents).
 
 ### Add sources as needed
 
-[Connectors](/docs/app/investigate/connectors) are optional. Start with stored evidence.
+[Integrations](/docs/app/investigate/connectors) are optional. Start with stored evidence.
 
 </Step>
 </Steps>

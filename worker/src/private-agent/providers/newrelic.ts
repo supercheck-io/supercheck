@@ -177,17 +177,17 @@ export async function validateNewRelic(ctx: ProviderContext) {
   }
 }
 
-function recordType(nrql: string): ProviderEvidenceType {
-  // An aggregation over Log (count(*), timeseries) returns buckets, not log lines.
-  if (
-    /\bfrom\s+log\b/i.test(nrql) &&
-    !AGGREGATION_PATTERN.test(nrql) &&
-    !/\b(?:facet|timeseries)\b/i.test(nrql)
-  )
-    return 'log';
-  if (/\bfrom\s+(?:span|distributedtracing)\b/i.test(nrql)) return 'trace';
+function recordType(query: string): ProviderEvidenceType {
+  // A quoted value or name can hold these words too.
+  const nrql = query.replace(
+    /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`[^`]*`/g,
+    "''",
+  );
+  // First: an aggregation over Log or Span returns numbers, not log lines or traces.
   if (AGGREGATION_PATTERN.test(nrql) || /\b(?:facet|timeseries)\b/i.test(nrql))
     return 'metric';
+  if (/\bfrom\s+log\b/i.test(nrql)) return 'log';
+  if (/\bfrom\s+(?:span|distributedtracing)\b/i.test(nrql)) return 'trace';
   return 'event';
 }
 
@@ -211,6 +211,15 @@ function timeBucket({
   return { at: Number(beginTimeSeconds) * 1000, labels, values };
 }
 
+/** A text result such as latest(appVersion): neither a number to summarize nor the facet that names the series. */
+function hasTextResult(row: Record<string, unknown>) {
+  const facets = [row.facet].flat();
+  return Object.entries(row).some(
+    ([name, value]) =>
+      name !== 'facet' && typeof value === 'string' && !facets.includes(value),
+  );
+}
+
 export async function searchNewRelic(
   ctx: ProviderContext,
   params: ProviderSearchParams,
@@ -218,7 +227,8 @@ export async function searchNewRelic(
   const { apiKey, accountId } = nerdGraphAccess(ctx);
   const limit =
     recordType(params.query) === 'log' ? logRowLimit(params) : rowLimit(params);
-  const nrql = prepareNrql(params.query, params.timeWindow, limit);
+  // One more than kept, so a cut result is known to be cut.
+  const nrql = prepareNrql(params.query, params.timeWindow, limit + 1);
   const timeoutSeconds = clampInt(params.maxSeconds, 1, 30);
   const payload = await graphql(
     ctx,
@@ -229,15 +239,16 @@ export async function searchNewRelic(
     },
     timeoutSeconds * 1000,
   );
-  const results =
+  const account =
     isRecord(payload) &&
     isRecord(payload.data) &&
     isRecord(payload.data.actor) &&
-    isRecord(payload.data.actor.account) &&
-    isRecord(payload.data.actor.account.nrql) &&
-    Array.isArray(payload.data.actor.account.nrql.results)
-      ? (payload.data.actor.account.nrql.results as unknown[])
-      : [];
+    payload.data.actor.account;
+  const results =
+    isRecord(account) && isRecord(account.nrql) && account.nrql.results;
+  // An empty list is a real "no rows"; a missing one is not.
+  if (!Array.isArray(results))
+    throw new Error('New Relic returned no result for this query and account');
 
   const type = recordType(nrql);
   const host =
@@ -252,6 +263,7 @@ export async function searchNewRelic(
     type === 'metric' &&
     !bucketStarts.has(undefined) &&
     bucketStarts.size > 1 &&
+    !rows.some(hasTextResult) &&
     buckets.some(({ values }) => values.length > 0)
   )
     return timeSeriesResult('New Relic', buckets, limit, {

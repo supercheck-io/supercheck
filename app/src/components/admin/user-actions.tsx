@@ -103,7 +103,7 @@ export function UserActions({ user, onUserUpdate }: UserActionsProps) {
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" className="h-8 w-8 p-0">
-            <span className="sr-only">Open menu</span>
+            <span className="sr-only">Open actions for {user.name || user.email}</span>
             <MoreHorizontal className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
@@ -115,7 +115,7 @@ export function UserActions({ user, onUserUpdate }: UserActionsProps) {
             title={isSuperAdminRow ? "Super admins can't be impersonated" : undefined}
           >
             <UserCheck className="mr-2 h-4 w-4" />
-            {isCurrentUser ? "Can't Impersonate Yourself" : isSuperAdminRow ? "Can't Impersonate a Super Admin" : "Impersonate"}
+            {isCurrentUser ? "Can't impersonate yourself" : isSuperAdminRow ? "Can't impersonate a Super Admin" : "Impersonate"}
           </DropdownMenuItem>
           {user.twoFactorEnabled && !isCurrentUser && (
             <DropdownMenuItem onClick={() => setResetDialogOpen(true)} variant="destructive">
@@ -134,7 +134,7 @@ export function UserActions({ user, onUserUpdate }: UserActionsProps) {
               ) : (
                 <UserCheck className="mr-2 h-4 w-4" />
               )}
-              {isCurrentUser ? "Can't Unban Yourself" : "Unban User"}
+              {isCurrentUser ? "Can't unban yourself" : "Unban user"}
             </DropdownMenuItem>
           ) : (
             <DropdownMenuItem
@@ -143,7 +143,7 @@ export function UserActions({ user, onUserUpdate }: UserActionsProps) {
               disabled={isCurrentUser}
             >
               <UserX className="mr-2 h-4 w-4" />
-              {isCurrentUser ? "Can't Ban Yourself" : "Ban User"}
+              {isCurrentUser ? "Can't ban yourself" : "Ban user"}
             </DropdownMenuItem>
           )}
           <DropdownMenuItem
@@ -152,7 +152,7 @@ export function UserActions({ user, onUserUpdate }: UserActionsProps) {
             disabled={isCurrentUser}
           >
             <Trash2 className="mr-2 h-4 w-4" />
-            {isCurrentUser ? "Can't Delete Yourself" : "Delete User"}
+            {isCurrentUser ? "Can't delete yourself" : "Delete user"}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

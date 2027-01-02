@@ -1,6 +1,6 @@
 "use client";
 
-import { buildOAuthResumePath, sanitizeNextPath } from "@/lib/auth/safe-next-path";
+import { buildOAuthResumePath, sanitizeNextPath, signUpNextPath } from "@/lib/auth/safe-next-path";
 import { hardNavigate } from "@/lib/auth/hard-navigate";
 import { clearProjectsCache } from "@/hooks/use-project-context";
 import { announceProjectChange, reloadProjectContext } from "@/lib/project-navigation";
@@ -11,6 +11,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "rea
 import { SignupForm } from "@/components/auth/signup-form";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { AuthLoading } from "@/components/auth/auth-shell";
+import { takeInviteAccepted } from "@/lib/auth/invite-accepted";
 import { parseInviteToken, type SignupFormData } from "@/lib/validations/auth";
 import type { TurnstileCaptchaRef } from "@/components/auth/turnstile-captcha";
 
@@ -60,7 +61,7 @@ function SignUpPageContent() {
     if (host) setTimeout(() => setReferrerHost(host), 0);
   }, []);
   const nextPath = useMemo(
-    () => sanitizeNextPath(searchParams.get("next")) ?? attributionNextPath(searchParams.toString(), referrerHost),
+    () => signUpNextPath(searchParams.get("next")) ?? attributionNextPath(searchParams.toString(), referrerHost),
     [searchParams, referrerHost],
   );
   // The sign-in link keeps the campaign tags of this page, rebuilt from their sanitized values.
@@ -277,17 +278,18 @@ function SignUpPageContent() {
     // ════════════════════════════════════════════════════════════════════
 
     if ((inviteToken && emailVerification) || isCloudHosted) {
+      let notSent = "";
       if (inviteToken && isSelfHosted) {
         const verification = await sendVerificationEmail({
           email,
           callbackURL: `/sign-in?verified=true&invite=${encodeURIComponent(inviteToken)}`,
         }).catch(() => ({ error: true })); // The account exists by now, so go on to the resend page.
         if (verification.error) {
-          setError("Account created, but the verification email could not be sent. Use the resend option on the verification page.");
+          notSent = "&sent=no"; // The verify page says so and offers to send again.
         }
       }
       const inviteQuery = inviteToken ? `&invite=${encodeURIComponent(inviteToken)}&from=signup` : "";
-      router.push(`/verify-email?email=${encodeURIComponent(email)}${inviteQuery}`);
+      router.push(`/verify-email?email=${encodeURIComponent(email)}${inviteQuery}${notSent}`);
       return;
     }
 
@@ -315,6 +317,7 @@ function SignUpPageContent() {
     // If user signed up with an invite token, AUTO-ACCEPT the invitation
     // This eliminates the redundant step of showing the accept page again
     if (inviteToken) {
+      takeInviteAccepted(inviteToken);
       try {
         const acceptResponse = await fetch(`/api/invite/${inviteToken}`, {
           method: "POST",

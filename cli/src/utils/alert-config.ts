@@ -12,7 +12,8 @@ export function warningDefault(kind: string): boolean {
 export function normalizeAlertConfig(alert: Record<string, unknown>, monitorType?: unknown): Record<string, unknown> | undefined {
   const normalized = { ...alert }
 
-  // Remove empty/default values
+  // Remove empty/default values. The server trims a monitor's message before it stores it.
+  if (typeof normalized.customMessage === 'string') normalized.customMessage = normalized.customMessage.trim()
   if (normalized.customMessage === '' || normalized.customMessage === null) delete normalized.customMessage
   // The server trims the link before it stores it.
   if (typeof normalized.runbookUrl === 'string') normalized.runbookUrl = normalized.runbookUrl.trim()

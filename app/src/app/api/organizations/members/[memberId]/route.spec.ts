@@ -9,11 +9,13 @@ jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/sre/incident-lifecycle", () => ({ unassignRevokedUser: jest.fn(), unassignableProjectIds: jest.fn() }));
 import { unassignableProjectIds, unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
 import { PUT, DELETE } from "./route";
-import { apikey, invitation, member } from "@/db/schema";
+import { apikey, invitation, member, user } from "@/db/schema";
 import { db } from "@/utils/db";
 import { getUserOrgRole } from "@/lib/rbac/middleware";
 import { requireUserAuthContext } from "@/lib/auth-context";
 const lock = jest.fn();
+/** The member's row goes through `lock`; the caller's own row still holds the role read before. */
+const forLock = (strength: string) => (strength === "share" ? Promise.resolve([{ role: "org_owner" }]) : lock(strength));
 const returning = jest.fn();
 const tx = { select: jest.fn(), update: jest.fn(() => ({ set: () => ({ where: () => ({ returning }) }) })), delete: jest.fn(), insert: jest.fn() };
 const post = () => PUT(new NextRequest("http://localhost/api/organizations/members/target", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ role: "project_editor", projectAssignments: [{ projectId: "11111111-1111-4111-8111-111111111111" }] }) }), { params: Promise.resolve({ memberId: "0c11ab1e-7460-5139-b3b8-920f69f95082" }) });
@@ -23,7 +25,7 @@ beforeEach(() => {
   (getUserOrgRole as jest.Mock).mockResolvedValue("org_owner");
   (db.select as jest.Mock).mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ id: "0c11ab1e-7460-5139-b3b8-920f69f95082", role: "project_viewer" }] }) }) }) }).mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: async () => [] }) }) });
   (db.transaction as jest.Mock).mockImplementation(async fn => fn(tx));
-  tx.select.mockReturnValue({ from: () => ({ where: () => ({ for: lock }) }) });
+  tx.select.mockReturnValue({ from: () => ({ where: () => ({ for: forLock }) }) });
   lock.mockResolvedValue([]);
 });
 it("rechecks membership after a concurrent leave has acquired the membership lock", async () => {
@@ -54,7 +56,7 @@ it("cancels a demoted member's pending invitations in the same transaction", asy
   lock.mockResolvedValue([{ role: "org_admin" }]);
   returning.mockResolvedValue([{ id: "m1" }]);
   tx.delete.mockReturnValue({ where: jest.fn() });
-  tx.insert.mockReturnValue({ values: () => ({ onConflictDoUpdate: jest.fn() }) });
+  tx.insert.mockReturnValue({ values: () => ({ onConflictDoNothing: jest.fn() }) });
   await post();
   expect(tx.update).toHaveBeenCalledWith(invitation);
 });
@@ -69,9 +71,9 @@ describe("incidents on an org role change", () => {
     (db.select as jest.Mock).mockReturnValue({ from: () => ({ innerJoin: () => ({ where: async () => [] }) }) });
     lock.mockResolvedValue([{ role: "project_admin" }]);
     returning.mockResolvedValue([{ id: "m1" }]);
-    tx.select.mockImplementation(() => ({ from: () => ({ where: () => Object.assign(Promise.resolve(rows), { for: lock }) }) }));
+    tx.select.mockImplementation(() => ({ from: () => ({ where: () => Object.assign(Promise.resolve(rows), { for: forLock }) }) }));
     tx.delete.mockReturnValue({ where: jest.fn() });
-    tx.insert.mockReturnValue({ values: () => ({ onConflictDoUpdate: jest.fn() }) });
+    tx.insert.mockReturnValue({ values: () => ({ onConflictDoNothing: jest.fn() }) });
   });
 
   it("unassigns open incidents in projects where the new role cannot be assigned, after locking membership", async () => {
@@ -121,7 +123,7 @@ describe("DELETE", () => {
   const del = () => DELETE(new NextRequest("http://localhost/api/organizations/members/x", { method: "DELETE" }), { params: Promise.resolve({ memberId }) });
   const keyUpdateSet = jest.fn(() => ({ where: jest.fn() }));
   const delTx = {
-    select: jest.fn((_cols?: unknown) => ({ from: (table: unknown) => ({ where: () => (table === member ? { for: lock } : Promise.resolve([{ id: "p1" }])) }) })),
+    select: jest.fn((_cols?: unknown) => ({ from: (table: unknown) => ({ where: () => (table === member || table === user ? { for: forLock } : Promise.resolve([{ id: "p1" }])) }) })),
     delete: jest.fn(() => ({ where: jest.fn() })),
     update: jest.fn(() => ({ set: keyUpdateSet })),
   };

@@ -1,6 +1,6 @@
 {
   "name": "@supercheck/cli",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Open-source testing, monitoring, and AI SRE — as code",
   "keywords": [
     "monitoring",
@@ -89,6 +89,6 @@
     "esbuild": "^0.28.2",
     "handlebars": ">=4.7.10",
     "glob": "14.0.7",
-    "minimatch": "^11.0.10"
+    "minimatch": "^11.0.31"
   }
 }

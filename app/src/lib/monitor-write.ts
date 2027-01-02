@@ -7,6 +7,7 @@ import { isUuid } from "@/lib/uuid";
 import { channelsOptional } from "@/lib/incident-settings";
 import { alertThresholdError } from "@/lib/alert-thresholds";
 import { sanitizeString } from "@/lib/input-sanitizer";
+import { monitorTargetForRead } from "@/lib/monitor-read-config";
 import { MAX_CHECK_TIMEOUT_SECONDS } from "@/lib/monitor-validation";
 import catalog from "@/lib/billing/plan-catalog.json";
 import { normalizeWarningToggles } from "@/lib/alerts/warning-kinds";
@@ -177,9 +178,9 @@ export function withMcpAlertDefaults(type: unknown, raw: Raw): Raw {
   };
 }
 
-/** Audit trail records an MCP endpoint as its host only: the path can identify a tenant or carry a key. */
+/** The audit trail has no credentials of a target, and an MCP endpoint as its host only: the path can identify a tenant or carry a key. */
 export function monitorAuditTarget(type: unknown, target: string | null | undefined): string | null | undefined {
-  if (type !== "mcp_server" || !target) return target;
+  if (type !== "mcp_server" || !target) return monitorTargetForRead(target, false);
   try {
     return new URL(target.trim()).host;
   } catch {
@@ -495,7 +496,8 @@ export function sanitizeMonitorFields(body: Record<string, unknown>): void {
   if (typeof body.name === "string") body.name = body.name.trim();
   const alert = body.alertConfig as Record<string, unknown> | null | undefined;
   if (alert && typeof alert.customMessage === "string" && alert.customMessage) {
-    alert.customMessage = sanitizeString(alert.customMessage);
+    // Kept as typed, like a job's: every channel and page escapes it. PostgreSQL refuses \0 in jsonb.
+    alert.customMessage = alert.customMessage.slice(0, 100_000).replace(/[\0-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "").trim();
   }
 }
 

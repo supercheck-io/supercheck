@@ -145,7 +145,7 @@ export function createProjectColumns(): ColumnDef<Project>[] {
               <TableBadge tone="warning" compact>Deleted</TableBadge>
               {project.deleted.until && (
                 <span className="truncate whitespace-nowrap text-xs text-muted-foreground">
-                  until {new Date(project.deleted.until).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                  until {new Date(project.deleted.until).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
                 </span>
               )}
             </span>

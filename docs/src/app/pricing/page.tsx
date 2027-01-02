@@ -101,8 +101,8 @@ const comparisonFeatures: { category: string; description: string; icon: LucideI
             { name: 'AI credits/month', hint: 'Included, subject to fair use. No overage charges.', plus: `${Number(catalog.plus.limits.aiCreditsIncluded).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.aiCreditsIncluded).toLocaleString("en-US")}`, enterprise: CUSTOM },
             { name: 'AI SRE investigations/month', hint: 'Only completed investigation reports count', plus: `${Number(catalog.plus.limits.sreInvestigationUnitsIncluded).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.sreInvestigationUnitsIncluded).toLocaleString("en-US")}`, enterprise: CUSTOM },
             { name: 'Default overage cap', hint: 'Hard stop at the cap. Owners can raise or lower the cap, or turn off the hard stop.', plus: usd(catalog.plus.limits.defaultSpendingLimitCents), pro: usd(catalog.pro.limits.defaultSpendingLimitCents), enterprise: CUSTOM },
-            { name: 'Read-only evidence connectors', hint: 'AI SRE reads logs, metrics, traces and deploys from GitHub, Kubernetes, Prometheus, Grafana, Sentry, Datadog and more', plus: 'Included', pro: 'Included', enterprise: CUSTOM },
-            { name: 'Private Agent support', hint: 'Run connectors inside your own network without opening inbound access', plus: 'Included', pro: 'Included', enterprise: CUSTOM },
+            { name: 'Read-only evidence integrations', hint: 'AI SRE reads logs, metrics, traces and deploys from GitHub, Kubernetes, Prometheus, Grafana, Sentry, Datadog and more', plus: 'Included', pro: 'Included', enterprise: CUSTOM },
+            { name: 'Private Agent support', hint: 'Run integrations inside your own network without opening inbound access', plus: 'Included', pro: 'Included', enterprise: CUSTOM },
             { name: 'Concurrent runs', hint: 'Tests and jobs that run at once. Extra runs wait in the queue, up to the queued-runs limit.', plus: `${Number(catalog.plus.limits.runningCapacity).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.runningCapacity).toLocaleString("en-US")}`, enterprise: CUSTOM },
             { name: 'Queued runs', plus: `${Number(catalog.plus.limits.queuedCapacity).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.queuedCapacity).toLocaleString("en-US")}`, enterprise: CUSTOM },
             { name: 'Minimum check interval', plus: minutes(catalog.plus.limits.minCheckIntervalMinutes), pro: minutes(catalog.pro.limits.minCheckIntervalMinutes), enterprise: CUSTOM },
@@ -121,9 +121,11 @@ const comparisonFeatures: { category: string; description: string; icon: LucideI
         ]
     },
     {
-        category: 'Team and projects', description: 'People, projects and public status pages.', icon: Users, items: [
+        category: 'Team and projects', description: 'People, projects, on-call and public status pages.', icon: Users, items: [
             { name: 'Team members', plus: `${Number(catalog.plus.limits.maxTeamMembers).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxTeamMembers).toLocaleString("en-US")}, then ${usd(catalog.pro.extraMemberPriceCents)}/member/month up to ${fmt(catalog.pro.maxTotalMembers)}`, enterprise: CUSTOM },
             { name: 'Projects', plus: `${Number(catalog.plus.limits.maxProjects).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxProjects).toLocaleString("en-US")}`, enterprise: CUSTOM },
+            { name: 'On-call schedules', hint: 'Who is on call and when, for the whole organization', plus: `${catalog.plus.limits.maxOnCallSchedules}`, pro: 'Up to 50', enterprise: CUSTOM },
+            { name: 'Escalation policies', hint: 'Who is paged next when nobody acknowledges', plus: `${catalog.plus.limits.maxEscalationPolicies}`, pro: 'Up to 50 per project', enterprise: CUSTOM },
             { name: 'Status pages', plus: `${Number(catalog.plus.limits.maxStatusPages).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxStatusPages).toLocaleString("en-US")}`, enterprise: CUSTOM },
             { name: 'Subscribers per status page', plus: `${Number(catalog.plus.limits.maxStatusPageSubscribers).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxStatusPageSubscribers).toLocaleString("en-US")}`, enterprise: CUSTOM },
         ]
@@ -177,6 +179,10 @@ const trial = catalog.trial;
 const faqs = [
     ...trialFaqs(),
     ...SHARED_PRICING_FAQS,
+    {
+        question: 'Is there a mobile app?',
+        answer: 'An iPhone and Android app is coming soon. Until then, Supercheck works in your phone\'s browser, and on-call pages reach you by email, and in the chat channels you add to a policy.',
+    },
     {
         question: 'Can I change plans?',
         answer: 'You can change plans in the billing portal. Review the effective date and any prorated charge before confirming. If the new plan has lower limits, the newest monitors and published status pages above them are paused or archived; nothing is deleted, and you can choose which ones run by pausing others first.',

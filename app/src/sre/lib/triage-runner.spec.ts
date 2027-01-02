@@ -8,6 +8,8 @@ jest.mock("@/sre/lib/run-insert", () => ({
 }));
 jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), insert: jest.fn(), update: jest.fn() } }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+// The real one opens a Redis connection that keeps Jest running where there is no Redis.
+jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: jest.fn() }));
 jest.mock("@/lib/ai/ai-provider", () => ({ getActualModelName: () => "test-model" }));
 jest.mock("@/sre/lib/agent-runner", () => ({ runSreAgent: jest.fn() }));
 jest.mock("@/sre/tools/evidence-tools", () => ({ createSreEvidenceTools: jest.fn() }));
@@ -87,6 +89,23 @@ describe("incident triage admission", () => {
     }));
   });
 
+  it("dates the run before the incident is read, so a reopen meanwhile leaves it on the old outage", async () => {
+    let readAt = 0;
+    const chain: Record<string, unknown> = {};
+    for (const name of ["from", "leftJoin", "where", "groupBy"]) chain[name] = () => chain;
+    chain.limit = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      readAt = Date.now();
+      return [{ id: input.incidentId }];
+    };
+    (db.select as jest.Mock).mockReturnValue(chain);
+    const values = jest.fn(() => ({ returning: async () => [{ id: "run-1" }] }));
+    (db.insert as jest.Mock).mockReturnValue({ values });
+    await startSreIncidentTriage(input);
+    const [[row]] = values.mock.calls as unknown as [[{ createdAt: Date }]];
+    expect(row.createdAt.getTime()).toBeLessThan(readAt);
+  });
+
   it("records the tier the run was admitted under", async () => {
     admissionTier = "trial";
     const values = jest.fn(() => ({ returning: async () => { throw new Error("stop after insert"); } }));
@@ -132,6 +151,19 @@ describe("incident triage admission", () => {
     expect(stored.rootCauseHypothesis.length).toBeLessThanOrEqual(2000);
     expect(stored.rootCauseHypothesis.endsWith("… [truncated]")).toBe(true);
     expect(stored.agentStateSnapshot.summary).toBe(text);
+  });
+
+  it("says that a triage that reached its step limit is partial", async () => {
+    (db.insert as jest.Mock).mockReturnValue({ values: () => ({ returning: async () => [{ id: "run-1" }] }) });
+    (runSreAgent as jest.Mock).mockResolvedValue({ text: "## Summary\nLikely the database.", modelId: "m", finishReason: "stop", usage: {}, stepLimitReached: true });
+    const set = jest.fn(() => ({ where: () => ({ returning: async () => [{ id: "x" }] }) }));
+    const values = jest.fn();
+    (db as unknown as { transaction: unknown }).transaction = async (cb: (tx: unknown) => unknown) => cb({ update: () => ({ set }), insert: () => ({ values }) });
+    const summary = "Partial: step limit reached. Likely the database.";
+    await expect(runSreIncidentTriage(input)).resolves.toMatchObject({ success: true, summary });
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ rootCauseHypothesis: summary, agentStateSnapshot: expect.objectContaining({ summary, stepLimitReached: true }) }));
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ eventData: expect.objectContaining({ summary, partial: true }) }));
+    expect(runSreAgent).toHaveBeenCalledWith(expect.objectContaining({ finalStepNotice: expect.stringContaining("was not checked") }));
   });
 
   it("stores the token usage of a triage run that hit its output limit", async () => {
@@ -196,11 +228,24 @@ describe("incident triage admission", () => {
     it("skips collection when evidence is already stored", async () => {
       (db.select as jest.Mock).mockReturnValue({
         from: jest.fn().mockReturnThis(), leftJoin: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), groupBy: jest.fn().mockReturnThis(),
-        limit: jest.fn().mockResolvedValue([{ id: input.incidentId, evidenceCount: 3 }]),
+        limit: jest.fn().mockResolvedValue([{ id: input.incidentId, evidenceCount: 3, latestNativeEvidenceAt: "2026-12-01 10:00:00.123+00" }]),
       });
       await runSreIncidentTriage(input);
       expect(persistNativeEvidenceWithin).not.toHaveBeenCalled();
       expect(agentPrompt()).toContain("Stored evidence items: 3");
+    });
+
+    it.each([
+      ["the incident was reopened after it was stored", { evidenceCount: 3, latestNativeEvidenceAt: "2026-12-01 10:00:00.123+00", reopenedAt: new Date("2026-12-01T10:05:00Z") }],
+      ["only connector evidence is stored", { evidenceCount: 1, connectorEvidenceCount: 1 }],
+    ])("collects monitor and run evidence when %s", async (_name, row) => {
+      (db.select as jest.Mock).mockReturnValue({
+        from: jest.fn().mockReturnThis(), leftJoin: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), groupBy: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockResolvedValue([{ id: input.incidentId, ...row }]),
+      });
+      await runSreIncidentTriage(input);
+      expect(runSreAgent).toHaveBeenCalledTimes(1);
+      expect(persistNativeEvidenceWithin).toHaveBeenCalledTimes(1);
     });
 
     it("still triages when collection and the recount fail", async () => {

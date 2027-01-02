@@ -52,4 +52,4 @@ export function QuietHoursSheet({ start, end, onSave, onClose }: { start: number
   );
 }
 
-const styles = StyleSheet.create({ time: { flexDirection: "row", alignItems: "center" }, value: { minWidth: 52, textAlign: "center", fontVariant: ["tabular-nums"] } });
+const styles = StyleSheet.create({ time: { flexDirection: "row", alignItems: "center" }, value: { minWidth: 84, textAlign: "center", fontVariant: ["tabular-nums"] } });

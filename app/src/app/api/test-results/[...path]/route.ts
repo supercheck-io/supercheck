@@ -2,14 +2,17 @@ import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import {
+  k6PerformanceRuns,
   reports,
   runs,
   projects,
 } from "@/db/schema";
 import { and, eq, desc, or, sql } from "drizzle-orm";
-import { publicRunFailureReason } from "@/lib/run-failure-reason";
+import { publicConsoleLog, publicRunFailureReason } from "@/lib/run-failure-reason";
+import { isSelfHosted } from "@/lib/feature-flags";
 import { fetchFromS3 } from "@/lib/s3-proxy";
 import { guardReportDocument } from "@/lib/report-document-guard";
+import { isUuid } from "@/lib/uuid";
 import { notFound } from "next/navigation";
 import { hasPermissionForUser } from "@/lib/rbac/middleware";
 import { requireUserAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
@@ -132,6 +135,23 @@ async function fetchReportAssetWithRecovery(
   }
 }
 
+/** Where a k6 run without an `index.html` stored this file. Such a run, a crashed one for example, still has its console log. */
+async function storedK6File(runId: string, file: string): Promise<string | null> {
+  const column = {
+    "console.log": runs.logsS3Url,
+    "summary.json": k6PerformanceRuns.summaryS3Url,
+    "report.html": k6PerformanceRuns.reportS3Url,
+  }[file.replace(/^report\//, "")];
+  if (!column) return null;
+  const [row] = await db
+    .select({ url: column })
+    .from(runs)
+    .leftJoin(k6PerformanceRuns, eq(k6PerformanceRuns.runId, runs.id))
+    .where(eq(runs.id, runId))
+    .limit(1);
+  return row?.url ?? null;
+}
+
 export async function GET(request: Request) {
   // Require authentication (supports both Bearer tokens and session cookies)
   let userId: string;
@@ -146,10 +166,8 @@ export async function GET(request: Request) {
         { status: authErrorStatus(error) }
       );
     }
-    return NextResponse.json(
-      { error: "Authentication required" },
-      { status: 401 }
-    );
+    // Not a 401: the phone app signs out on it, and this person may well be signed in.
+    return NextResponse.json({ error: "Could not check your session. Try again." }, { status: 500 });
   }
 
   // Extract path parameters from the URL
@@ -218,7 +236,8 @@ export async function GET(request: Request) {
         .where(
           and(
             or(
-              eq(runs.id, entityId),
+              // The id of an extended execution is not a UUID, which Postgres refuses in this column.
+              isUuid(entityId) ? eq(runs.id, entityId) : undefined,
               sql`${runs.metadata}->>'testId' = ${entityId}`
             ),
             liveRunOfLiveJob(runs.jobId)
@@ -343,7 +362,11 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Insufficient permissions to view this report" }, { status: 403 });
     }
 
-    if (!reportResult.s3Url) {
+    const isK6Entity =
+      reportResult.entityType === "k6_test" || reportResult.entityType === "k6_job";
+    const storedUrl =
+      reportResult.s3Url || (isK6Entity ? await storedK6File(entityId, reportFile) : null);
+    if (!storedUrl) {
       if (reportResult.status === "running") {
         return NextResponse.json(
           {
@@ -408,7 +431,7 @@ export async function GET(request: Request) {
     }
 
     // Parse S3 URL to extract useful parts
-    const s3Url = new URL(reportResult.s3Url);
+    const s3Url = new URL(storedUrl);
     const pathParts = s3Url.pathname
       .split("/")
       .filter((part) => part.length > 0);
@@ -450,14 +473,17 @@ export async function GET(request: Request) {
       .replace(/\/*$/, "");
 
     const isReportIndex = /^(?:report\/)?index\.html$/.test(targetFile);
+    // As in the run's failure reason, only self-hosted users see that text.
+    const hidesWorkerError =
+      !reportResult.s3Url && !isSelfHosted() && /^(?:report\/)?console\.log$/.test(targetFile);
 
     try {
       // Retry transient S3 misses and apply trace/data fallback when needed.
       const s3Response = await fetchReportAssetWithRecovery(
         bucket,
         s3Key,
-        // The report document is rewritten below, so it is always read whole.
-        isReportIndex ? undefined : request.headers.get("range") ?? undefined
+        // The report document and a cut log are rewritten below, so they are always read whole.
+        isReportIndex || hidesWorkerError ? undefined : request.headers.get("range") ?? undefined
       );
       let body = s3Response.body;
 
@@ -487,7 +513,7 @@ export async function GET(request: Request) {
 
       const isGeneratedDocument =
         /^(?:report\/)?(?:index\.html|trace\/(?:index|snapshot|uiMode)\.html)$/.test(targetFile) ||
-        ((reportResult.entityType === "k6_test" || reportResult.entityType === "k6_job") &&
+        (isK6Entity &&
           /^(?:report\/)?report\.html$/.test(targetFile));
       const isAttachment = /(?:^|\/)data\//.test(targetFile);
       const isActiveDocument =
@@ -517,8 +543,6 @@ export async function GET(request: Request) {
       // Residual risk: the in-app viewer iframe itself keeps allow-same-origin (tracked separately).
       // k6 runs user code that can write any file in its output, so a k6 document never gets the
       // same-origin exception; the k6 report works fine in an opaque origin.
-      const isK6Entity =
-        reportResult.entityType === "k6_test" || reportResult.entityType === "k6_job";
       if (
         isGeneratedDocument &&
         (isK6Entity ||
@@ -537,6 +561,12 @@ export async function GET(request: Request) {
         headers.delete("ETag");
         headers.delete("Accept-Ranges");
         if (!document.guarded) headers.set("Content-Security-Policy", OPAQUE_DOCUMENT_CSP);
+      }
+      if (hidesWorkerError && s3Response.ok) {
+        body = new Response(publicConsoleLog(await s3Response.text())).body;
+        headers.delete("Content-Length");
+        headers.delete("ETag");
+        headers.delete("Accept-Ranges");
       }
       headers.append("Vary", "Sec-Fetch-Dest, Sec-Fetch-Site");
 

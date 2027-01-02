@@ -73,6 +73,8 @@ x-common-env: &common-env # Database Configuration
   # Let monitors target private, loopback and reserved addresses (app rejects them on save, worker refuses them on run).
   ALLOW_INTERNAL_TARGETS: ${ALLOW_INTERNAL_TARGETS:-false}
   MCP_DYNAMIC_CLIENT_REGISTRATION: ${MCP_DYNAMIC_CLIENT_REGISTRATION:-true}
+  # Let people sign in with the mobile app. Off by default: alert text then passes through Expo and Apple or Google.
+  MOBILE_APP_ENABLED: ${MOBILE_APP_ENABLED:-false}
 
   # CORS: Allow browser-based integrations (Azure DevOps widgets, Grafana panels, etc.)
   # Comma-separated origins. Supports wildcard subdomains (e.g., https://*.visualstudio.com)
@@ -316,7 +318,7 @@ services:
   # App (Next.js Frontend) - Handles migrations internally
   app:
     logging: *default-logging
-    image: ghcr.io/supercheck-io/supercheck/app:${SUPERCHECK_VERSION:-1.8.1}
+    image: ghcr.io/supercheck-io/supercheck/app:${SUPERCHECK_VERSION:-1.9.0}
     ports:
       - "127.0.0.1:${APP_HOST_PORT:-3000}:3000"
     environment:
@@ -411,7 +413,7 @@ services:
     # Compose sends SIGKILL after 10s by default; the worker drains in-flight runs for up to
     # WORKER_SHUTDOWN_DRAIN_MS (default 20s) first. Keep this above that value.
     stop_grace_period: 30s
-    image: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.8.1}
+    image: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.9.0}
     pull_policy: always
     # init: Use tini as PID 1 to avoid zombie processes (Playwright recommendation)
     init: true
@@ -422,7 +424,7 @@ services:
       WORKER_SHUTDOWN_DRAIN_MS: ${WORKER_SHUTDOWN_DRAIN_MS:-20000}
       # Worker-specific configuration (inherits all common env vars)
       # Note: MAX_CONCURRENT_EXECUTIONS=1 is hardcoded in worker code (scale via replicas)
-      WORKER_IMAGE: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.8.1}
+      WORKER_IMAGE: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.9.0}
       EXECUTION_NAMESPACE: ${EXECUTION_NAMESPACE:-supercheck-execution}
       KUBECONFIG: /run/secrets/supercheck-kubeconfig
     # GVISOR-006: Read-only root filesystem with writable tmpfs mounts
@@ -485,7 +487,7 @@ services:
   monitor-control:
     logging: *default-logging
     profiles: [monitor-control]
-    image: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.8.1}
+    image: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.9.0}
     pull_policy: always
     init: true
     user: "pwuser:pwuser"
@@ -650,7 +652,7 @@ services:
   private-agent:
     logging: *default-logging
     profiles: [private-agent]
-    image: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.8.1}
+    image: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.9.0}
     init: true
     user: "pwuser:pwuser"
     read_only: true

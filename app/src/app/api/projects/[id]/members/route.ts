@@ -5,7 +5,10 @@ import { requireUserAuthContext, isAuthError, authErrorStatus } from '@/lib/auth
 import { db } from '@/utils/db';
 import { member, projects, projectMembers, user } from '@/db/schema';
 import { eq, and, ne } from 'drizzle-orm';
-import { projectRoleExceedsOrgRole } from '@/lib/rbac/effective-project-role';
+import { projectRoleExceedsOrgRole, resolveEffectiveProjectRole } from '@/lib/rbac/effective-project-role';
+import { checkRolePermissions } from '@/lib/rbac/permissions';
+import { hasSuperAdminPower } from '@/lib/rbac/super-admin-power';
+import { isCredentialOwnerActive } from '@/lib/security/credential-owner';
 import { logAuditEvent } from '@/lib/audit-logger';
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
@@ -15,6 +18,21 @@ import { isAssignableUser, unassignRevokedUser } from "@/lib/sre/incident-lifecy
 const MAX_MEMBER_BODY_BYTES = 16 * 1024;
 
 const ROLE_ABOVE_ORG_ROLE_MESSAGE = "This role is higher than the member's organization role. Change their organization role first.";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** The caller's access was read before the locks: hold it now, so someone who was just demoted, removed or suspended changes nobody. */
+async function stillManagesMembers(tx: Tx, userId: string, organizationId: string, projectId: string): Promise<boolean> {
+  const [inOrganization] = await tx.select({ role: member.role }).from(member)
+    .where(and(eq(member.userId, userId), eq(member.organizationId, organizationId))).for("share");
+  const [inProject] = await tx.select({ role: projectMembers.role }).from(projectMembers)
+    .where(and(eq(projectMembers.userId, userId), eq(projectMembers.projectId, projectId))).for("share");
+  const [person] = await tx.select({ role: user.role, twoFactorEnabled: user.twoFactorEnabled, banned: user.banned, banExpires: user.banExpires })
+    .from(user).where(eq(user.id, userId)).for("share");
+  if (!isCredentialOwnerActive(person)) return false;
+  const role = resolveEffectiveProjectRole(inOrganization?.role, inProject?.role);
+  return Boolean(role && checkRolePermissions(role, { project: ["manage_members"] })) || hasSuperAdminPower(person.role, person.twoFactorEnabled);
+}
 
 /**
  * GET /api/projects/[id]/members
@@ -175,12 +193,14 @@ export async function POST(
     }
 
     const newMember = await db.transaction(async (tx) => {
+      const tellOnCall = await watchAccess(tx, { organizationId, userId: targetUserId }, userId);
       // Serialize assignments with leave; checking outside this transaction can resurrect stale access.
       const [targetOrganizationMember] = await tx.select({ id: member.id, role: member.role }).from(member)
         .where(and(eq(member.userId, targetUserId), eq(member.organizationId, organizationId)))
         .for("update");
       if (!targetOrganizationMember) throw new Error('PROJECT_ORGANIZATION_MEMBER_REQUIRED');
       if (projectRoleExceedsOrgRole(targetOrganizationMember.role, role)) throw new Error('PROJECT_ROLE_ABOVE_ORG_ROLE');
+      if (!(await stillManagesMembers(tx, userId, organizationId, projectId))) return null;
       const existingMember = await tx.select({ id: projectMembers.id }).from(projectMembers)
         .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, targetUserId)))
         .limit(1);
@@ -188,8 +208,10 @@ export async function POST(
       const [created] = await tx.insert(projectMembers).values({
         projectId, userId: targetUserId, role, createdAt: new Date(),
       }).returning();
+      await tellOnCall();
       return created;
     });
+    if (!newMember) return await forbiddenOrNotFound(userId, organizationId, 'Insufficient permissions to add members', 'Project not found');
 
     await logAuditEvent({
       userId, organizationId, action: 'project_member_added', resource: 'project', resourceId: projectId,
@@ -301,6 +323,7 @@ export async function PUT(
         .for("update");
       if (!targetOrganizationMember) return { error: 'User is not a member of this organization' } as const;
       if (projectRoleExceedsOrgRole(targetOrganizationMember.role, role)) return { error: ROLE_ABOVE_ORG_ROLE_MESSAGE } as const;
+      if (!(await stillManagesMembers(tx, userId, organizationId, projectId))) return null;
       const [updated] = await tx
         .update(projectMembers)
         .set({ role })
@@ -314,6 +337,7 @@ export async function PUT(
       await tellOnCall();
       return { updated } as const;
     });
+    if (!outcome) return await forbiddenOrNotFound(userId, organizationId, 'Insufficient permissions to manage members', 'Project not found');
     if ("error" in outcome) {
       return NextResponse.json({ error: outcome.error }, { status: 400 });
     }
@@ -408,6 +432,7 @@ export async function DELETE(
     // Remove member
     const removed = await db.transaction(async (tx) => {
       const tellOnCall = await watchAccess(tx, { organizationId, userId: targetUserId }, userId);
+      if (!(await stillManagesMembers(tx, userId, organizationId, projectId))) return null;
       const rows = await tx
         .delete(projectMembers)
         .where(and(
@@ -420,6 +445,7 @@ export async function DELETE(
       await tellOnCall();
       return rows;
     });
+    if (!removed) return await forbiddenOrNotFound(userId, organizationId, 'Insufficient permissions to remove members', 'Project not found');
     if (removed.length) {
       await logAuditEvent({
         userId, organizationId, action: 'project_member_removed', resource: 'project', resourceId: projectId,

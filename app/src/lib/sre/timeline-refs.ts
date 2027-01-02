@@ -14,12 +14,13 @@ const USER_KEYS = ["previousAssigneeUserId", "assigneeUserId", "createdByUserId"
  */
 export async function loadTimelineRefs(
   executor: Pick<typeof db, "select">,
-  { organizationId, projectId, rows }: { organizationId: string; projectId: string; rows: Array<{ eventData: Record<string, unknown> | null }> },
+  { organizationId, projectId, rows }: { organizationId: string; projectId: string; rows: Array<{ eventData: Record<string, unknown> | null; actorUserId?: string | null }> },
 ): Promise<SreIncidentTimelineRefs> {
   const userIds = new Set<string>();
   const alertIds = new Set<string>();
   const providerIds = new Set<string>();
-  for (const { eventData: data } of rows) {
+  for (const { eventData: data, actorUserId } of rows) {
+    if (actorUserId) userIds.add(actorUserId);
     for (const key of USER_KEYS) {
       const value = data?.[key];
       if (typeof value === "string" && uuid.safeParse(value).success) userIds.add(value);

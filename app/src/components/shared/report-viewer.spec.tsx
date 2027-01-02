@@ -105,7 +105,7 @@ describe("ReportViewer", () => {
     rerender(<ReportViewer reportUrl={reportUrl} isRunning={false} />);
 
     expect(screen.queryByText(/timed out/i)).not.toBeInTheDocument();
-    expect(screen.queryByText("Report Not Found")).not.toBeInTheDocument();
+    expect(screen.queryByText("Report not found")).not.toBeInTheDocument();
   });
 
   it("shows the failure reason instead of a report error when a failed run has no report", async () => {
@@ -117,7 +117,8 @@ describe("ReportViewer", () => {
       });
     }
 
-    expect(screen.getByText("The run could not start.")).toBeInTheDocument();
+    // A long address in the reason wraps instead of leaving the panel.
+    expect(screen.getByText("The run could not start.")).toHaveClass("[overflow-wrap:anywhere]");
     expect(screen.queryByText(/report server might be unreachable/i)).not.toBeInTheDocument();
   });
 

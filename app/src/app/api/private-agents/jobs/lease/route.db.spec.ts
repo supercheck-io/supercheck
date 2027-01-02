@@ -157,3 +157,18 @@ it("does not count the poll of a rotated credential as a heartbeat", async () =>
   const [row] = await mockDatabase.select().from(schema.privateAgents).where(eq(schema.privateAgents.id, agent.id));
   expect(row.lastHeartbeatAt).toBeNull();
 });
+
+it("does not fail a job that another poll took over and finished while this one was still reading the credential", async () => {
+  const { id } = await queueJob();
+  jest.spyOn(mockDatabase.query.externalConnectorCredentials, "findFirst").mockImplementationOnce((async () => {
+    await mockDatabase.update(schema.privateAgentJobs).set({ status: "completed", leaseTokenHash: "newer" }).where(eq(schema.privateAgentJobs.id, id));
+    return { expiresAt: new Date(0) };
+  }) as never);
+  expect(await (await lease()).json()).toEqual({ job: null });
+  expect(await stored(id)).toMatchObject({ status: "completed", errorCode: null });
+
+  const own = await queueJob();
+  jest.spyOn(mockDatabase.query.externalConnectorCredentials, "findFirst").mockImplementationOnce((async () => ({ expiresAt: new Date(0) })) as never);
+  await lease();
+  expect(await stored(own.id)).toMatchObject({ status: "failed", errorCode: "connector_credential_expired" });
+});

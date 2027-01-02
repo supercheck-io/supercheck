@@ -78,6 +78,7 @@ async function ensureService(page: Page, services: Row[]): Promise<void> {
   await page.getByTestId('add-service-btn').filter({ visible: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add service' });
   await dialog.getByLabel('Title *').fill('Checkout API');
+  await dialog.getByRole('button', { name: /^Advanced/ }).click();
   await dialog.getByLabel('Environment').fill('production');
   await dialog.getByLabel('Description').fill('Cart, pricing and payment handoff for the storefront.');
   await dialog.getByTestId('submit-service-btn').click();
@@ -96,7 +97,7 @@ async function ensurePublicIncident(page: Page, statusPageId: string | undefined
   const dialog = page.getByRole('dialog', { name: 'New status update' });
   await dialog.getByLabel('Title *').fill('Delayed order confirmation emails');
   await dialog
-    .getByLabel('Initial Message *')
+    .getByLabel('Initial message *')
     .fill('Order confirmation emails are arriving up to 20 minutes late. Orders and payments are not affected. We are working with our email provider.');
   // The form needs one affected component; a page without components gets no seeded update.
   const component = dialog.locator('button[id^="component-"]').first();
@@ -166,13 +167,12 @@ async function ensureResolvedIncident(api: APIRequestContext, baseUrl: string): 
   expect(resolved.ok(), await resolved.text()).toBe(true);
 }
 
-export async function seedShowcase(page: Page, baseUrl: string): Promise<void> {
+export async function seedShowcase(page: Page, api: APIRequestContext, baseUrl: string): Promise<void> {
   // A failed shot restarts the worker, which would seed again; once per capture run is enough.
   const marker = path.join(OUT_DIR, '.showcase-seeded');
   if (fs.existsSync(marker)) return;
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.writeFileSync(marker, new Date().toISOString());
-  const api = page.request;
   const [monitors, services, pages] = await Promise.all([
     list(api, '/api/monitors', 'data'),
     list(api, '/api/sre/services', 'services'),

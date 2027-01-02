@@ -39,7 +39,7 @@ function StaticErrorPage({
       <div className="flex flex-col items-center text-center max-w-md">
         <AlertCircle className="h-16 w-16 text-red-500 mb-4" />
         <h1 className="text-3xl font-bold mb-2">{title}</h1>
-        <p className="text-muted-foreground mb-6">{message}</p>
+        <p className="text-muted-foreground mb-6 [overflow-wrap:anywhere]">{message}</p>
         <div className="flex gap-4">
           {backToUrl && (
             <Link
@@ -61,7 +61,7 @@ function StaticErrorPage({
               }}
               className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
-              Reload Report
+              Reload report
             </Button>
           )}
         </div>
@@ -604,7 +604,7 @@ export function ReportViewer({
     return (
       <div className={containerClassName}>
         <StaticErrorPage
-          title={failureReason ? "Run Failed" : "Report Not Found"}
+          title={failureReason ? "Run failed" : "Report not found"}
           message={
             failureReason ||
             reportError ||
@@ -804,7 +804,7 @@ export function ReportViewer({
           <div className="px-6 py-4 border-t">
             <div className="flex items-center gap-2 mb-2">
               <AlertCircle className="h-5 w-5 text-amber-500" />
-              <h3 className="text-base font-medium">Action Required</h3>
+              <h3 className="text-base font-medium">Action required</h3>
             </div>
             <p className="text-sm">
               Please edit the script to fix the validation error shown above.
@@ -848,7 +848,7 @@ export function ReportViewer({
                 src={iframeSrc}
                 className="w-full h-full border-0"
                 sandbox="allow-same-origin allow-scripts allow-forms allow-downloads"
-                title="Fullscreen Report"
+                title="Fullscreen report"
                 style={{
                   filter:
                     isK6Report && isDarkMode

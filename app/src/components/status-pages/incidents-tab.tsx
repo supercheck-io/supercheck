@@ -4,6 +4,7 @@ import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-stat
 
 import Link from "next/link";
 import React, { useState, useEffect, useCallback } from "react";
+import { ListErrorState } from "@/components/shared/list-states";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Table,
@@ -115,6 +116,7 @@ export function IncidentsTab({
 }: IncidentsTabProps) {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [isUpdateDialogOpen, setIsUpdateDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
@@ -135,22 +137,26 @@ export function IncidentsTab({
     null
   );
 
-  const loadIncidents = useCallback(async () => {
+  // quiet: no loading card, which would unmount an open dialog and lose what was typed in it.
+  const loadIncidents = useCallback(async (quiet = false) => {
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       const result = await getIncidents(statusPageId);
 
       if (result.success) {
         setIncidents(result.incidents as Incident[]);
-        setCurrentPage(1);
+        setLoadFailed(false);
+        if (!quiet) setCurrentPage(1);
       } else {
         console.error("Failed to fetch incidents:", result.message);
+        setLoadFailed(true);
         toast.error("Failed to load incidents", {
           description: result.message,
         });
       }
     } catch (error) {
       console.error("Error loading incidents:", error);
+      setLoadFailed(true);
       toast.error("Failed to load incidents", {
         description: "An unexpected error occurred",
       });
@@ -326,7 +332,7 @@ export function IncidentsTab({
                   <TableHead>Title</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Impact</TableHead>
-                  <TableHead>Affected Components</TableHead>
+                  <TableHead>Affected components</TableHead>
                   <TableHead>Created</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -388,7 +394,9 @@ export function IncidentsTab({
           </div>
         )}
 
-        {incidents.length === 0 ? (
+        {loadFailed && incidents.length === 0 ? (
+          <ListErrorState title="Status updates could not be loaded" onRetry={() => void loadIncidents()} />
+        ) : incidents.length === 0 ? (
           <DashboardEmptyState
             className="min-h-[420px]"
             icon={<CheckCircle2 className="h-10 w-10" />}
@@ -479,7 +487,7 @@ export function IncidentsTab({
                         )}
                       </button>
                     </TableHead>
-                    <TableHead>Affected Components</TableHead>
+                    <TableHead>Affected components</TableHead>
                     <TableHead>
                       <button
                         className={cn(
@@ -633,7 +641,7 @@ export function IncidentsTab({
                         setCurrentPage(1);
                       }}
                     >
-                      <SelectTrigger className="h-8 w-[70px]">
+                      <SelectTrigger aria-label="Rows per page" className="h-8 w-[70px]">
                         <span>{itemsPerPage}</span>
                       </SelectTrigger>
                       <SelectContent side="top">
@@ -713,6 +721,7 @@ export function IncidentsTab({
         onOpenChange={setIsUpdateDialogOpen}
         statusPageId={statusPageId}
         incident={selectedIncident}
+        onStale={() => loadIncidents(true)}
         onSuccess={() => {
           loadIncidents();
           onDataChange?.();
@@ -725,7 +734,7 @@ export function IncidentsTab({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Incident</AlertDialogTitle>
+            <AlertDialogTitle>Delete incident</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to delete &quot;{deletingIncident?.name}
               &quot;?

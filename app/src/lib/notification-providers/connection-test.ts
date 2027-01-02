@@ -6,7 +6,7 @@ import { EmailService } from "@/lib/email-service";
 import { renderTestEmail } from "@/lib/email-renderer";
 import { normalizeWebhookMethod } from "@/lib/notification-providers/webhook-template";
 import { buildWebhookTestBody } from "@/lib/notification-providers/webhook-preview";
-import { emailsAsString, normalizeWebhookHeaders } from "@/lib/notification-providers/validation";
+import { emailsAsString, isDiscordWebhookPath, normalizeWebhookHeaders } from "@/lib/notification-providers/validation";
 import { db } from "@/utils/db";
 import { user, member } from "@/db/schema";
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
@@ -89,7 +89,7 @@ export async function testEmailConnection(
     if (smtpResult.success) {
       return NextResponse.json({
         success: true,
-        message: smtpResult.message || `Email connection successful via SMTP. Test email sent to ${emailList.length} recipient(s).`,
+        message: smtpResult.message || `Email connection successful via SMTP. Test alert sent to ${emailList.length} recipient(s).`,
         details: smtpResult,
       });
     } else {
@@ -142,17 +142,18 @@ async function testSMTPConnection(
     }
 
     // Some succeeded, some failed — SMTP works but individual addresses may be bad
-    if (result.failedAddresses.length > 0) {
+    const missed = [...result.failedAddresses, ...(result.skippedAddresses ?? [])];
+    if (missed.length > 0) {
       return {
         success: true,
-        message: `SMTP connection verified. Sent to ${result.sentCount}/${testEmails.length} recipient(s). Failed for: ${result.failedAddresses.join(", ")}`,
+        message: `SMTP connection verified. Sent to ${result.sentCount}/${testEmails.length} recipient(s). Failed for: ${missed.join(", ")}`,
         error: "",
       };
     }
 
     return {
       success: true,
-      message: `Test email sent to ${testEmails.length} recipient(s)`,
+      message: `Test alert sent to ${testEmails.length} recipient(s)`,
       error: "",
     };
   } catch (error) {
@@ -372,8 +373,8 @@ export async function testTelegramConnection(config: NotificationProviderConfig)
     });
 
     if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.description || `HTTP ${response.status}`);
+      const errorData = await response.json().catch(() => null);
+      throw new Error(errorData?.description || `HTTP ${response.status}`);
     }
 
     return NextResponse.json({
@@ -423,7 +424,7 @@ export async function testDiscordConnection(config: NotificationProviderConfig) 
         throw new Error("URL must be a valid Discord webhook URL (discord.com or discordapp.com)");
       }
       // Ensure it's specifically a webhook endpoint
-      if (!parsedUrl.pathname.startsWith('/api/webhooks/')) {
+      if (!isDiscordWebhookPath(parsedUrl.pathname)) {
         throw new Error("URL must be a Discord webhook endpoint (/api/webhooks/...)");
       }
     } catch (parseError) {

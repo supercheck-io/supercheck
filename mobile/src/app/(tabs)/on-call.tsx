@@ -5,19 +5,19 @@ import { StyleSheet, View } from "react-native";
 import { CoverSheet } from "@/components/cover-sheet";
 import { PhoneCall } from "@/components/icons";
 import { Avatar, PolicySteps, RecentPages, ShiftRow, TimeLeft } from "@/components/on-call-parts";
-import { Screen, useOnline } from "@/components/screen";
+import { Loading, Screen, useOnline } from "@/components/screen";
 import { useToast } from "@/components/toast";
 import { Button, Dot, Empty, Heading, List, Row, Txt } from "@/components/ui";
 import { WaitingList } from "@/components/waiting-list";
 import { shiftTime } from "@/lib/format";
 import { keepLink } from "@/lib/links";
-import { nameOf, onCallText, thenText, turns, type Turn } from "@/lib/on-call";
+import { nameOf, onCallText, thenText, turnEnd, turns, type Turn } from "@/lib/on-call";
 import { personTones } from "@/lib/person-tone";
 import { pageProblem, usePhone } from "@/lib/phone";
 import { useAcknowledgeAll, useOnCall, usePolicies, useProject, useRecentPages, useRefreshOnCall, useSchedules } from "@/lib/queries";
 import { getSession } from "@/lib/session";
 import { useColors } from "@/lib/theme";
-import type { OnCallSchedule } from "@/lib/types";
+import type { OnCallSchedule, ShiftView } from "@/lib/types";
 import { useNow } from "@/lib/use-now";
 
 /** Am I on call, will this phone wake me, and who else is? */
@@ -61,6 +61,14 @@ export default function OnCallScreen() {
     ...(all.data?.schedules.filter((schedule) => !mine.has(schedule.id)) ?? []),
   ];
   const toneOf = (id: string) => toneOn(listed.find((schedule) => [...(schedule.members ?? []), ...(schedule.covers ?? []).map((cover) => cover.person)].some((person) => person.id === id)))(id);
+  // Nothing to show yet, and no answer that says there is nothing.
+  const unread = all.isError || (all.isPaused && !all.data);
+  /** Being on call there wakes nobody. An older server does not say, an old answer may be wrong, and the server lists a person's own schedules only when a policy uses them. */
+  const pagesNobody = (id: string) => {
+    if (mine.has(id) || all.isError || all.isPaused) return false;
+    const schedule = all.data?.schedules.find((item) => item.id === id);
+    return schedule?.usedBy?.length === 0 && schedule.usedByOthers === false;
+  };
   const nowOn = (id: string) => {
     const schedule = all.data?.schedules.find((item) => item.id === id);
     const person = schedule?.onCallNow?.person;
@@ -71,6 +79,13 @@ export default function OnCallScreen() {
   // Both are about the project on screen, which only needs a name where there are more.
   const inProject = project && me.data && me.data.projects.length > 1 ? ` in ${project.name}` : "";
   const none = !listed.length && !data?.waiting.length && (all.data !== undefined || (me.data !== undefined && !projectId));
+  const loading = !listed.length && !data?.waiting.length && !none && !data?.off && !unread && !me.isError && !me.isPaused;
+  /** Shifts of one person that follow each other are one, as on the card above. */
+  const nowText = (id: string, shift: ShiftView) => {
+    const mine = shift.person.id === userId ? current.find((turn) => turn.schedule.id === id) : undefined;
+    const end = mine ? mine.endsAt : turnEnd(shift, all.data?.schedules.find((item) => item.id === id)?.shifts);
+    return nameOf(shift.person, userId) + (end ? ` until ${shiftTime(end)}` : "");
+  };
   /** The shift as the schedule has it: the end of a person's own row can be weeks away, or unknown. */
   const running = (turn: Turn) => turn.schedule.onCallNow;
 
@@ -81,11 +96,20 @@ export default function OnCallScreen() {
           <WaitingList waiting={data.waiting} />
           {data.waiting.length > 1 ? (
             <Button label={data.waiting.every((incident) => incident.asked) ? "Still on all of them" : "Acknowledge all"} busy={acknowledge.isPending} onPress={() => acknowledge.mutate(data.waiting, {
-              onSuccess: (failed) => failed.length ? toast.warn(`Not acknowledged: ${failed.join(", ")}. Open ${failed.length === 1 ? "it" : "them"} and try again.`) : toast.done("Acknowledged. Reminders stop."),
+              onSuccess: ({ taken, refused, unconfirmed }) => {
+                const already = taken.length ? `Already acknowledged: ${taken.join(", ")}.` : "";
+                const problems = [
+                  refused.length ? `Not acknowledged: ${refused.join(", ")}. Open ${refused.length === 1 ? "it" : "them"} and try again.` : "",
+                  unconfirmed.length ? `Could not confirm: ${unconfirmed.join(", ")}. If still listed, acknowledge again.` : "",
+                ].filter(Boolean);
+                if (problems.length) toast.warn([...problems, already].filter(Boolean).join(" "));
+                else toast.done(!already ? "Acknowledged. Reminders stop." : taken.length < data.waiting.length ? `${already} The others are acknowledged now.` : already);
+              },
             })} />
           ) : null}
         </View>
       ) : null}
+      {loading ? <Loading /> : null}
       {current.map((turn) => (
         <View key={turn.schedule.id} style={[styles.now, { backgroundColor: colors.card }]}>
           <View style={styles.state}>
@@ -119,7 +143,8 @@ export default function OnCallScreen() {
                 key={schedule.id}
                 first={index === 0}
                 title={schedule.name}
-                detail={[schedule.onCallNow ? `${nameOf(schedule.onCallNow.person, userId)} until ${shiftTime(schedule.onCallNow.endsAt)}` : "Nobody is on call", projects > 1 ? (schedule.project?.name ?? "") : ""].filter(Boolean).join(", ")}
+                detail={[schedule.onCallNow ? nowText(schedule.id, schedule.onCallNow) : "Nobody is on call", projects > 1 ? (schedule.project?.name ?? "") : ""].filter(Boolean).join(", ") + (pagesNobody(schedule.id) ? ". Pages nobody: no escalation policy uses it" : "")}
+                lines={6}
                 left={schedule.onCallNow ? <Avatar person={schedule.onCallNow.person} tone={toneOn(schedule)(schedule.onCallNow.person.id)} /> : <Dot color="failure" />}
                 onPress={() => open(schedule.id, schedule.project?.id ?? projectId!)}
               />
@@ -156,7 +181,7 @@ export default function OnCallScreen() {
       ) : null}
       {policies.isError || pages.isError ? <Empty title={`Paging${inProject} could not be loaded`} text={policies.data || pages.data ? "What is shown may be out of date. Pull down to try again." : "Pull down to try again."} /> : null}
       {data?.off ? <Empty title="On-call is not available" text="This server does not offer on-call." /> : null}
-      {all.isError ? <Empty title="Schedules could not be loaded" text={all.data ? "Who is on call may be out of date. Pull down to try again." : "Pull down to try again."} /> : null}
+      {unread ? <Empty title="Schedules could not be loaded" text={all.data ? "Who is on call may be out of date. Pull down to try again." : "Pull down to try again."} /> : null}
       {me.isError && !me.data ? <Empty title="This could not be loaded" text="Pull down to try again." /> : null}
       {!data?.off && none ? <Empty title="No on-call schedule yet" text="On-call alerts one person at a time until someone acknowledges an incident. An owner or admin sets it up on the web." /> : null}
       {handing && userId && running(handing) ? (

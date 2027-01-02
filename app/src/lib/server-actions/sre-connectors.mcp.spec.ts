@@ -116,13 +116,13 @@ describe("connectorSearchErrorMessage", () => {
     const error = new ConnectorPolicyError({
       allowed: false,
       code: "time_window_exceeded",
-      reason: "Connector query time window exceeds connector policy",
+      reason: "Integration query time window exceeds integration policy",
     });
-    expect(connectorSearchErrorMessage(error)).toMatch(/time window is longer/i);
+    expect(connectorSearchErrorMessage(error)).toBe("The time window is longer than this integration allows. Use a shorter window.");
   });
 
   it("keeps unknown errors generic", () => {
-    expect(connectorSearchErrorMessage(new Error("boom"))).toBe("Failed to search connector evidence");
+    expect(connectorSearchErrorMessage(new Error("boom"))).toBe("Failed to search integration evidence");
   });
 
   it.each([
@@ -131,10 +131,10 @@ describe("connectorSearchErrorMessage", () => {
     ["a refused connection", Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED 10.0.0.9:9090"), { code: "ECONNREFUSED" }) }), "The query failed: Connection refused: nothing is accepting connections at the endpoint host and port (ECONNREFUSED)"],
     ["a timeout", Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }), "The query failed: Request timed out before the endpoint responded"],
     ["an unknown host", new HostResolutionError("Could not resolve host prom.example"), "The query failed: Could not resolve host prom.example"],
-    ["a fault of this process", Object.assign(new Error("connect EMFILE 10.0.0.9:9090 - Local (undefined:undefined)"), { code: "EMFILE" }), "Failed to search connector evidence"],
-    ["a raw parser error", Object.assign(new Error("Parse Error: Expected HTTP/"), { code: "HPE_INVALID_CONSTANT" }), "Failed to search connector evidence"],
-    ["a code fault", new TypeError("Cannot read properties of undefined"), "Failed to search connector evidence"],
-    ["a fetch failure without a known code", new TypeError("fetch failed"), "Failed to search connector evidence"],
+    ["a fault of this process", Object.assign(new Error("connect EMFILE 10.0.0.9:9090 - Local (undefined:undefined)"), { code: "EMFILE" }), "Failed to search integration evidence"],
+    ["a raw parser error", Object.assign(new Error("Parse Error: Expected HTTP/"), { code: "HPE_INVALID_CONSTANT" }), "Failed to search integration evidence"],
+    ["a code fault", new TypeError("Cannot read properties of undefined"), "Failed to search integration evidence"],
+    ["a fetch failure without a known code", new TypeError("fetch failed"), "Failed to search integration evidence"],
   ])("explains %s reported by the source", (_name, cause, expected) => {
     expect(connectorSearchErrorMessage(new ConnectorSourceError(cause))).toBe(expected);
   });

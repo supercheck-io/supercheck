@@ -29,6 +29,7 @@ import { polarUsageService } from '@/lib/services/polar-usage.service';
 import { getSafeExecutionQueueErrorDetails } from '@/lib/execution-api-responses';
 import { owedJobAlert, withOwedJobAlert } from '@/lib/owed-job-alert';
 import { isDeletingError } from '@/lib/deletion/errors';
+import { syncJobStatusFromRuns } from '@/lib/job-status-sync';
 import { schedulerCoversTick } from './scheduler-entries';
 
 const logger = queueLogger;
@@ -194,6 +195,8 @@ export async function processScheduledJob(
 
   // Set once this tick's run row exists, so the catch only touches that row.
   let insertedRunId: string | null = null;
+  // The worker settles the job status of a run it was given; the rest is settled here.
+  let admitted = false;
 
   try {
     const data = job.data;
@@ -369,7 +372,7 @@ export async function processScheduledJob(
         );
         // Leave a visible failed run so the skipped tick is not silent.
         const now = new Date();
-        await insertTickRun({
+        const inserted = await insertTickRun({
           id: runId,
           jobId,
           status: 'failed',
@@ -386,6 +389,7 @@ export async function processScheduledJob(
             ...owedJobAlert(),
           },
         }, jobId, tickKey);
+        if (inserted) insertedRunId = runId;
         return { success: true };
       }
       throw error;
@@ -525,6 +529,7 @@ export async function processScheduledJob(
         // Before enqueueing: a fast worker may finish and set the final status before we return.
         await db.update(jobs).set({ status: 'running' }).where(eq(jobs.id, jobId));
         const result = await addK6JobToQueue(k6Task, 'k6-job-execution');
+        admitted = true;
         logger.info(
           { jobId, runId, status: result.status, position: result.position },
           'Enqueued k6 execution task for scheduled job'
@@ -539,11 +544,11 @@ export async function processScheduledJob(
         // If 'queued', status is already 'queued'
       } catch (error) {
         logger.error({ jobId, runId, error }, 'Failed to enqueue k6 job');
-        await db.update(jobs).set({ status: jobRecord.status }).where(eq(jobs.id, jobId));
         await db
           .update(runs)
           .set({
-            status: 'failed',
+            // Nothing ran, so the job keeps its last result, as with the other plan limits.
+            status: isAllowanceUsedUp(error) ? 'blocked' : 'failed',
             completedAt: new Date(),
             errorDetails: getSafeExecutionQueueErrorDetails(error),
             ...(isAllowanceUsedUp(error) ? {} : { metadata: withOwedJobAlert() }),
@@ -570,6 +575,7 @@ export async function processScheduledJob(
         // Before enqueueing: a fast worker may finish and set the final status before we return.
         await db.update(jobs).set({ status: 'running' }).where(eq(jobs.id, jobId));
         const result = await addJobToQueue(playwrightTask);
+        admitted = true;
         logger.info(
           { jobId, runId, status: result.status, position: result.position },
           'Enqueued Playwright execution task for scheduled job'
@@ -583,11 +589,11 @@ export async function processScheduledJob(
         }
       } catch (error) {
         logger.error({ jobId, runId, error }, 'Failed to enqueue Playwright job');
-        await db.update(jobs).set({ status: jobRecord.status }).where(eq(jobs.id, jobId));
         await db
           .update(runs)
           .set({
-            status: 'failed',
+            // Nothing ran, so the job keeps its last result, as with the other plan limits.
+            status: isAllowanceUsedUp(error) ? 'blocked' : 'failed',
             completedAt: new Date(),
             errorDetails: getSafeExecutionQueueErrorDetails(error),
             ...(isAllowanceUsedUp(error) ? {} : { metadata: withOwedJobAlert() }),
@@ -621,5 +627,9 @@ export async function processScheduledJob(
     }
 
     throw error;
+  } finally {
+    if (insertedRunId && !admitted) {
+      await syncJobStatusFromRuns(db, jobId).catch((syncError: unknown) => logger.error({ jobId, syncError }, 'Failed to settle the job status'));
+    }
   }
 }

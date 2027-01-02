@@ -3,7 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { jobTests, jobs, k6PerformanceRuns, projects, reports, runs, user } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth-context";
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
-import { loadReport } from "@/lib/mobile/report-failure";
+import { loadReport } from "@/lib/report-failure";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { publicRunFailureReason } from "@/lib/run-failure-reason";
 import { RUN_REPORT_ENTITY_TYPES, runHasReport } from "@/lib/run-report";
@@ -96,6 +96,6 @@ export async function getMobileRun(context: AuthContext, runId: string) {
         screenshotUrl: failure === null ? null : screenshotUrl(run.id, report.failures[failure]!.screenshot),
       })),
     },
-    failures: failures.map(({ screenshot, ...failure }) => ({ ...failure, screenshotUrl: screenshotUrl(run.id, screenshot) })),
+    failures: failures.map(({ title, message, screenshot }) => ({ title, message, screenshotUrl: screenshotUrl(run.id, screenshot) })),
   };
 }

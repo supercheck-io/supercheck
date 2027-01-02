@@ -185,5 +185,7 @@ it("renders a beyond-the-cap deep link from the real detail response shape", () 
   });
   render(<Requirements />);
   expect(screen.getByText("Failing")).toBeInTheDocument();
+  // A long title without a space wraps in its field instead of leaving the sheet.
+  expect(screen.getByText("Beyond the cap", { selector: "p" })).toHaveClass("[overflow-wrap:anywhere]");
   search = "";
 });

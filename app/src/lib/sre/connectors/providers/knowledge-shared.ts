@@ -242,7 +242,11 @@ export async function knowledgeRequest({
   if (!response.ok) {
     throw new Error(`${provider} request failed with HTTP ${response.status}`);
   }
-  return response.json();
+  return response.json().catch((error: Error) => {
+    // A sign-in page or a wrong path answers with HTML.
+    if (error.name === "SyntaxError") throw new Error("the endpoint did not answer with JSON; check the endpoint URL");
+    throw error;
+  });
 }
 
 export function knowledgeEvidenceId(
@@ -360,7 +364,7 @@ export abstract class KnowledgeConnector implements Connector {
       await this.validationRequest();
       return { status: "valid", latencyMs: Date.now() - startedAt };
     } catch (error) {
-      const message = describeConnectionError(error, "Connector validation failed");
+      const message = describeConnectionError(error, "Integration validation failed");
       const lower = message.toLowerCase();
       return {
         status:

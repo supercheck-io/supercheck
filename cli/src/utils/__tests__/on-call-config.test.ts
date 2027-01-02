@@ -6,6 +6,7 @@ import type { ApiClient } from '../../api/client.js'
 import { assertReferencesResolvable } from '../../commands/deploy.js'
 import { generateConfigContent } from '../../commands/pull.js'
 import { managedKinds, supercheckConfigSchema } from '../../config/schema.js'
+import { changeProblems } from '../definition-problems.js'
 import { managedState } from '../managed.js'
 import { reconcile } from '../reconcile.js'
 import { buildLocalResources, escalationPolicyToDefinition, fetchRemoteResources, onCallScheduleToDefinition } from '../resources.js'
@@ -80,6 +81,17 @@ describe('on-call as config', () => {
     const daily = onCallScheduleToDefinition({ ...schedule, rotation: 'daily', handoffWeekday: null })
     expect(daily).not.toHaveProperty('handoffWeekday')
     expect(() => parse({ onCallSchedules: [daily] })).not.toThrow()
+  })
+
+  it('accepts a pulled schedule that everyone has left', async () => {
+    const empty = onCallScheduleToDefinition({ ...schedule, members: [] })
+    expect(parse({ onCallSchedules: [empty] }).onCallSchedules![0]!.memberIds).toEqual([])
+  })
+
+  it('refuses a new schedule, or a change to one, without people before anything is deployed', async () => {
+    const problems = async (definition: object) => changeProblems(await plan(parse({ ...pulled, onCallSchedules: [definition] })), [])
+    expect(await problems({ name: 'Night', timezone: 'UTC', rotation: 'daily', handoffTime: '09:00', memberIds: [] })).toEqual(['onCallSchedule/Night: memberIds needs at least one person'])
+    expect(await problems({ ...pulled.onCallSchedules[0], memberIds: [] })).toEqual(['onCallSchedule/Primary: memberIds needs at least one person'])
   })
 
   it('sees a changed order of people, and not a changed order of services', async () => {

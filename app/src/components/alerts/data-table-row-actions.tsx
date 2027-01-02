@@ -47,7 +47,7 @@ export function DataTableRowActions<TData>({
           className="flex h-8 w-8 p-0 data-[state=open]:bg-muted"
         >
           <MoreHorizontal className="h-4 w-4" />
-          <span className="sr-only">Open menu</span>
+          <span className="sr-only">Open actions for {alert.targetName}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-[160px]" onClick={(e) => e.stopPropagation()}>
@@ -59,7 +59,7 @@ export function DataTableRowActions<TData>({
         )}
         <DropdownMenuItem onClick={handleCopyMessage}>
           <Copy className="mr-2 h-4 w-4" />
-          <span>Copy Message</span>
+          <span>Copy message</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

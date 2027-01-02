@@ -1,3 +1,4 @@
+import { revokeMemberKeys } from "@/lib/security/disable-trigger-keys";
 import { NextRequest, NextResponse } from 'next/server';
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { getCachedAuthSession } from "@/lib/session-cache";
@@ -297,12 +298,14 @@ export async function POST(
 
       // Do not catch unique violations inside PostgreSQL transactions: they
       // abort the transaction. A duplicate membership is safe to leave intact.
-      await tx.insert(member).values({
+      const [joined] = await tx.insert(member).values({
         organizationId: invite.organizationId,
         userId: currentUser.id,
         role: role as 'org_admin' | 'project_admin' | 'project_editor' | 'project_viewer',
         createdAt: new Date(),
-      }).onConflictDoNothing({ target: [member.userId, member.organizationId] });
+      }).onConflictDoNothing({ target: [member.userId, member.organizationId] }).returning({ id: member.id });
+      // Nothing from an earlier membership comes back: not from before removals ended keys, nor one created during the removal.
+      if (joined) await revokeMemberKeys(tx, currentUser.id, invite.organizationId);
 
       // 2. Assign user to selected projects
       const invitedIds = invitedProjectIds(invite.selectedProjects);

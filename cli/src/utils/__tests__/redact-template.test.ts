@@ -44,4 +44,14 @@ describe('redact webhook body templates', () => {
     expect(templateHoldsCredential('{"routing_key":"REPLACE_WITH_PAGERDUTY_ROUTING_KEY"}')).toBe(false)
     expect(templateHoldsCredential('{"routing_key":"{{key}}","monkey":"x"}')).toBe(false)
   })
+
+  it('sees a credential that contains braces, and still leaves placeholders readable', () => {
+    const template = '{"password":"abc{123}xyz","dedup_key":"supercheck-{{dedupKey}}"}'
+    expect(templateHoldsCredential(template)).toBe(true)
+    expect(templateHoldsCredential('{"password":"abc{{not-one}}xyz"}')).toBe(true)
+    const out = JSON.stringify(redact({ type: 'webhook', config: { bodyTemplate: template } }))
+    expect(out).not.toContain('abc{123}xyz')
+    expect(out).toContain('supercheck-{{dedupKey}}')
+    expect(templateHoldsCredential('{"dedup_key":"supercheck-{{dedupKey}}"}')).toBe(false)
+  })
 })

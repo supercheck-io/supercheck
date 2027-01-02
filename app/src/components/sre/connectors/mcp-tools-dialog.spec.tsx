@@ -59,6 +59,7 @@ describe("McpToolsDialog", () => {
     await waitFor(() =>
       expect(mockSave).toHaveBeenCalledWith({
         id: "c1",
+        discoveredAt: null,
         tools: [{ name: "get_errors", fixedArguments: {} }],
       }),
     );
@@ -89,7 +90,7 @@ describe("McpToolsDialog", () => {
       expect(screen.queryByLabelText("Allow wild")).not.toBeInTheDocument(),
     );
     fireEvent.click(screen.getByRole("button", { name: "Save allowlist" }));
-    await waitFor(() => expect(mockSave).toHaveBeenCalledWith({ id: "c1", tools: [] }));
+    await waitFor(() => expect(mockSave).toHaveBeenCalledWith({ id: "c1", discoveredAt: null, tools: [] }));
   });
 
   it("rejects malformed fixed arguments before saving", async () => {
@@ -120,7 +121,7 @@ describe("McpToolsDialog", () => {
     expect(wipe).not.toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Save allowlist" }));
     await waitFor(() =>
-      expect(mockSave).toHaveBeenCalledWith({ id: "c1", tools: [{ name: "get_errors", fixedArguments: {} }] }),
+      expect(mockSave).toHaveBeenCalledWith({ id: "c1", discoveredAt: null, tools: [{ name: "get_errors", fixedArguments: {} }] }),
     );
   });
 
@@ -147,6 +148,6 @@ describe("McpToolsDialog", () => {
     const saveButton = screen.getByRole("button", { name: "Save allowlist" });
     await waitFor(() => expect(saveButton).toBeEnabled());
     fireEvent.click(saveButton);
-    await waitFor(() => expect(mockSave).toHaveBeenCalledWith({ id: "c1", tools: [] }));
+    await waitFor(() => expect(mockSave).toHaveBeenCalledWith({ id: "c1", discoveredAt: null, tools: [] }));
   });
 });

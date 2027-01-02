@@ -5,7 +5,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronsUpDown, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-import { getSreServices } from "@/actions/sre-services";
+import { InlineErrorState } from "@/components/shared/list-states";
+import { useSreServicePicker } from "@/hooks/use-sre-service-picker";
 import { localTimeZone, TimeZonePicker } from "@/components/shared/time-zone-picker";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -18,8 +19,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useAllMonitors } from "@/hooks/use-all-monitors";
-import { useProjectContext } from "@/hooks/use-project-context";
+import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import { useStatusPageDetail, useStatusPages } from "@/hooks/use-status-pages";
+import { PROJECT_HEADER } from "@/lib/project-header";
 import { checkRolePermissionsClient } from "@/lib/rbac/permissions-client";
 import { MONITORS_QUERY_KEY } from "@/hooks/use-monitors";
 import { MAINTENANCE_QUERY_KEY, type MaintenanceWindowItem } from "@/hooks/use-maintenance-windows";
@@ -58,6 +60,7 @@ export function MaintenanceWindowDialog({
 }) {
   const queryClient = useQueryClient();
   const { projectId, currentProject } = useProjectContext();
+  const openedProjectId = useOpenedProjectId();
   const isEdit = Boolean(editing);
   // The API refuses schedule changes to a one-off window in progress (end or extend it instead),
   // and a window posted to a status page keeps its repeat setting.
@@ -92,9 +95,10 @@ export function MaintenanceWindowDialog({
 
   // Also loaded for a whole-project window, so the preview can count what it mutes.
   const monitors = useAllMonitors(open && scope !== "services");
-  const services = useQuery({ queryKey: ["sre-services", "picker", projectId], queryFn: () => getSreServices(), enabled: open && scope === "services" && Boolean(projectId), staleTime: 60_000 });
+  const services = useSreServicePicker(open && scope === "services");
   const statusPages = useStatusPages({ enabled: open && publish });
   const pageDetail = useStatusPageDetail(open && publish ? statusPageId : null);
+  const targets = scope === "services" ? services : monitors;
   const monitorItems = monitors.data ?? [];
   const serviceItems = (services.data?.services ?? []).filter((s) => s.status === "active" || serviceIds.includes(s.id));
   const selectedCount = scope === "monitors" ? monitorIds.length : serviceIds.length;
@@ -134,7 +138,7 @@ export function MaintenanceWindowDialog({
     try {
       const response = await fetch(editing ? `/api/maintenance-windows/${editing.id}` : "/api/maintenance-windows", {
         method: editing ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}) },
         // An edit sends no status page fields (the update API does not take them) and, when locked, no schedule keys at all.
         body: JSON.stringify(editing ? {
           title: title.trim(),
@@ -269,6 +273,7 @@ export function MaintenanceWindowDialog({
                   </Command>
                 </PopoverContent>
               </Popover>
+              {targets.error && !targets.data && <InlineErrorState message={`${scope === "monitors" ? "Monitors" : "Services"} could not be loaded.`} onRetry={() => void targets.refetch()} />}
             </div>
           )}
           <div className="grid gap-4 sm:grid-cols-3">
@@ -386,7 +391,8 @@ export function MaintenanceWindowDialog({
                     <fieldset className="space-y-2">
                       <legend className="text-sm font-medium">Components</legend>
                       {pageDetail.isLoading && <p className="text-xs text-muted-foreground">Loading components...</p>}
-                      {!pageDetail.isLoading && pageDetail.components.length === 0 && <p className="text-xs text-muted-foreground">This status page has no components.</p>}
+                      {pageDetail.error && !pageDetail.data && <InlineErrorState message="Components could not be loaded." onRetry={() => void pageDetail.refetch()} />}
+                      {!pageDetail.isLoading && !pageDetail.error && pageDetail.components.length === 0 && <p className="text-xs text-muted-foreground">This status page has no components.</p>}
                       {pageDetail.components.map((component) => (
                         <label key={component.id} className="flex items-center gap-2 text-sm">
                           <Checkbox checked={componentIds.includes(component.id)} onCheckedChange={(checked) => setComponentIds((ids) => (checked === true ? [...ids, component.id] : ids.filter((id) => id !== component.id)))} />

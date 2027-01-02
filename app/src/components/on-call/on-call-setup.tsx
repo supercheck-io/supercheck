@@ -2,32 +2,35 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarClock, Check, Hand, ListOrdered, Loader2, Mail, Send } from "lucide-react";
+import { CalendarClock, Check, Hand, ListOrdered, Loader2, Mail, PhoneCall, Send } from "lucide-react";
 
 import { formatDuration } from "@/components/maintenance/format";
-import { personName, shiftTime, testPageText, weekdayOptions } from "@/components/on-call/format";
+import { emailOnlyText, personName, shiftTime, testPageText, weekdayOptions } from "@/components/on-call/format";
 import { PeopleOrder } from "@/components/on-call/people-order";
+import { PageOrder } from "@/components/on-call/policy-steps";
 import { ScheduleCalendar } from "@/components/on-call/schedule-calendar";
 import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { localTimeZone } from "@/components/shared/time-zone-picker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FormSheet, FormSheetBody, FormSheetContent, FormSheetDescription, FormSheetFooter, FormSheetForm, FormSheetHeader, FormSheetTitle } from "@/components/ui/form-sheet";
+import { IconChip } from "@/components/ui/icon-chip";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TableBadge } from "@/components/ui/table-badge";
+import { useAppConfig } from "@/hooks/use-app-config";
 import { useOnCallPeople, useOnCallSave, type Person, type Policy, type Schedule } from "@/hooks/use-on-call";
-import { anchorFor, shiftsBetween } from "@/lib/on-call/rotation";
+import { anchorFor, ONE_PERSON_ROUNDS, shiftsBetween } from "@/lib/on-call/rotation";
 import { useSession } from "@/utils/auth-client";
 
 const ADVANCED = "/on-call?tab=schedules";
 const DAY = 86_400_000;
 const WORDS = [
-  { icon: CalendarClock, title: "You take turns", text: "For example, each person has one week. This is a schedule." },
-  { icon: ListOrdered, title: "There is always a next person", text: "If nobody answers in time, someone else is paged. This is an escalation policy." },
-  { icon: Hand, title: "One tap says “I have it”", text: "This is called acknowledging. The paging stops." },
-];
+  { icon: CalendarClock, tone: "respond", title: "You take turns", text: "For example, each person has one week. This is a schedule." },
+  { icon: ListOrdered, tone: "blue", title: "There is always a next person", text: "If nobody answers in time, someone else is paged. This is an escalation policy." },
+  { icon: Hand, tone: "teal", title: "One tap says “I have it”", text: "This is called acknowledging. The paging stops." },
+] as const;
 
 /** What on-call is, for a project that has none yet, and the short form that sets it up. */
 export function OnCallIntro({ canSetUp, paging, projectName, onSaved }: { canSetUp: boolean; paging: boolean; projectName: string; onSaved: () => void }) {
@@ -39,9 +42,9 @@ export function OnCallIntro({ canSetUp, paging, projectName, onSaved }: { canSet
         <p className="text-sm text-muted-foreground">When something important breaks, Supercheck pages the person on call. To page someone means to alert them until they answer.</p>
       </div>
       <ul className="divide-y rounded-lg border">
-        {WORDS.map(({ icon: Icon, title, text }) => (
+        {WORDS.map(({ icon, tone, title, text }) => (
           <li key={title} className="flex gap-3 p-4">
-            <Icon className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+            <IconChip icon={icon} tone={tone} size="md" className="mt-0.5" />
             <div className="min-w-0 text-sm"><p className="font-medium">{title}</p><p className="text-muted-foreground">{text}</p></div>
           </li>
         ))}
@@ -131,16 +134,17 @@ function SetupForm({ projectName, onClose, onSaved }: { projectName: string; onC
               <Label htmlFor="os-wait">3. If nobody answers in</Label>
               <div className="flex items-center gap-2 text-sm">
                 <Input id="os-wait" type="number" inputMode="numeric" min={1} max={1440} className="w-20 shrink-0" value={wait} onChange={(event) => setWait(event.target.value)} />
-                <span>minutes, also page the next person in turn.</span>
+                <span>minutes, {members.length === 1 ? `page ${members[0]!.id === currentUserId ? "you" : "them"} again.` : "also page the next person in turn."}</span>
               </div>
             </div>
             {!blocker && (
               <Alert variant="info" role="status">
+                <PhoneCall className="h-4 w-4" />
                 <AlertTitle className="leading-snug">If {projectName} breaks now</AlertTitle>
                 <AlertDescription>
-                  {personName(members[0], currentUserId)} {members[0]!.id === currentUserId ? "are" : "is"} paged at once. If nobody answers in {waitText}, {members[1]
-                    ? `${members[1].id === currentUserId ? "you are" : `${members[1].name} is`} paged too. After ${waitText} more, every project admin is paged.`
-                    : "every project admin is paged. Add a second person to have a backup."}
+                  {personName(members[0], currentUserId)} {members[0]!.id === currentUserId ? "are" : "is"} paged at once{members[1]
+                    ? `. If nobody answers in ${waitText}, ${members[1].id === currentUserId ? "you are" : `${members[1].name} is`} paged too. After ${waitText} more, every project admin is paged.`
+                    : `, then again every ${waitText} until someone acknowledges, up to ${ONE_PERSON_ROUNDS} pages. After the first ${waitText}, the other project admins are told too. Add a second person to have a backup.`}
                 </AlertDescription>
               </Alert>
             )}
@@ -171,6 +175,7 @@ const listNames = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1)
 /** The last step of the short form: a test page, then who is on call from now on. */
 export function OnCallTest({ policy, schedule, projectName }: { policy: Policy; schedule: Schedule; projectName: string }) {
   const currentUserId = useSession().data?.user?.id;
+  const { isMobileAppEnabled } = useAppConfig();
   const { save, pending } = useOnCallSave();
   const [sent, setSent] = useState(false);
   const now = schedule.onCallNow;
@@ -178,19 +183,29 @@ export function OnCallTest({ policy, schedule, projectName }: { policy: Policy; 
   const you = now?.person.id === currentUserId;
   const onlyEmail = now && schedule.noPhone.some((person) => person.id === now.person.id);
   const wait = formatDuration(policy.steps[0]!.waitMinutes);
+  // As paging counts them: without people who lost access, with whoever covers now.
+  const reachable = new Set([...schedule.members.filter(({ id }) => !schedule.unavailable.some((person) => person.id === id)), ...(now ? [now.person] : [])].map(({ id }) => id));
 
   if (sent) {
     return (
       <section aria-labelledby="oc-ready" className="space-y-6">
         <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2"><h2 id="oc-ready" className="text-xl font-semibold">{!now ? "Nobody is on call now" : you ? "You are on call" : `${now.person.name} is on call`}</h2><TableBadge tone="success">Test sent just now</TableBadge></div>
-          {now && <p className="text-sm text-muted-foreground">{next ? `Until ${shiftTime(now.endsAt)}, then ${next.person.id === currentUserId ? "you" : next.person.name}.` : "Nobody else takes turns yet."} Did the test not arrive? See the <Link href="/on-call?tab=log" className="font-medium text-foreground underline underline-offset-4">page log</Link>.</p>}
+          <div className="flex flex-wrap items-center gap-2"><h2 id="oc-ready" className="text-xl font-semibold">{!now ? "Nobody is on call now" : you ? "You are on call" : `${now.person.name} is on call`}</h2><TableBadge tone="info">Test page on its way</TableBadge></div>
+          {now && <p className="text-sm text-muted-foreground">{next ? `Until ${shiftTime(now.endsAt)}, then ${next.person.id === currentUserId ? "you" : next.person.name}.` : "Nobody else takes turns yet."} The test should arrive within a minute. If it does not, see the <Link href="/on-call?tab=log" className="font-medium text-foreground underline underline-offset-4">page log</Link>.</p>}
         </div>
         <div>
           <h3 className="mb-2 text-sm font-semibold">Who is paged, in order</h3>
-          <ol className="divide-y rounded-lg border text-sm">
-            {[["At once", "Whoever is on call"], ...(schedule.members.length > 1 ? [[`After ${wait}`, "The next person in turn"], [`After ${wait} more`, "Every project admin"]] : [[`After ${wait}`, "Every project admin"]])].map(([when, who]) => <li key={when} className="flex flex-wrap gap-x-4 px-4 py-3"><span className="w-36 text-muted-foreground">{when}</span><span className="font-medium">{who}</span></li>)}
-          </ol>
+          <div className="rounded-lg border px-4 py-3">
+            <PageOrder
+              label="Who is paged, in order"
+              steps={[
+                { type: "schedule", when: "At once", who: "Whoever is on call" },
+                ...(reachable.size > 1
+                  ? [{ type: "schedule" as const, when: `After ${wait}`, who: "The next person in turn" }, { type: "admins" as const, when: `After ${wait} more`, who: "Every project admin" }]
+                  : [{ type: "repeat" as const, when: `Every ${wait}`, who: `The same person again, up to ${ONE_PERSON_ROUNDS} pages` }, { type: "admins" as const, when: `After ${wait}`, who: "The other project admins" }]),
+              ]}
+            />
+          </div>
         </div>
         <ScheduleCalendar schedule={schedule} canCover={schedule.canCover} currentUserId={currentUserId} />
         <div className="flex flex-wrap gap-2"><Button asChild><Link href="/">Back to next steps</Link></Button><Button asChild variant="outline"><Link href={ADVANCED}>Open schedules</Link></Button></div>
@@ -222,7 +237,7 @@ export function OnCallTest({ policy, schedule, projectName }: { policy: Policy; 
           <Alert variant="warning">
             <Mail className="h-4 w-4" />
             <AlertTitle className="leading-snug">Only email can reach {you ? "you" : now.person.name} so far</AlertTitle>
-            <AlertDescription>An email may not wake {you ? "you" : "them"} at night. To be woken, sign in to the Supercheck mobile app and allow alerts in its settings.</AlertDescription>
+            <AlertDescription>An email may not wake {you ? "you" : "them"} at night. {emailOnlyText(isMobileAppEnabled)}</AlertDescription>
           </Alert>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">

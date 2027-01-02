@@ -69,6 +69,9 @@ export function pagingOrder(r: Rotation, at: Date): string[] {
   return [...new Set([now.userId, ...r.memberIds.slice(turn), ...r.memberIds.slice(0, turn)])].filter((id) => !r.unavailable?.has(id));
 }
 
+/** How many times one person on call is paged when a policy asks for the next person. Nobody can take over from them, so the repeats of the policy do not count. */
+export const ONE_PERSON_ROUNDS = 10;
+
 /** Every shift from the one at `from` until `to`. */
 export function shiftsBetween(r: Rotation, from: Date, to: Date): Shift[] {
   const shifts: Shift[] = [];

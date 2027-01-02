@@ -174,6 +174,21 @@ describe('deploy requirements and status pages', () => {
     })
   })
 
+  it('leaves a policy alone, and deletes nothing, when the schedule it pages could not be updated', async () => {
+    local = [
+      { id: S1, type: 'onCallSchedule', name: 'Primary', definition: { id: S1, ...schedule } },
+      { type: 'escalationPolicy', name: 'Production', definition: { ...policy, steps: [{ targetType: 'schedule', targetId: S1, waitMinutes: 5 }] } },
+    ]
+    remote = [
+      { id: S1, type: 'onCallSchedule', name: 'Primary', raw: { id: S1, ...schedule, handoffTime: '10:00' } },
+      { id: T1, type: 'escalationPolicy', name: 'Old', raw: { ...policy, name: 'Old' } },
+    ]
+    patch.mockRejectedValueOnce(new ApiRequestError('Forbidden', 403))
+    await expect(deployCommand.parseAsync(['node', 'deploy', '--force', '--delete'])).rejects.toThrow('2 failed')
+    expect(post).not.toHaveBeenCalled()
+    expect(del).not.toHaveBeenCalled()
+  })
+
   it('keeps every remote organization schedule, with one warning, and prunes project policies', async () => {
     local = [{ id: S1, type: 'onCallSchedule', name: 'Primary', definition: { id: S1, ...schedule } }]
     remote = [
@@ -207,6 +222,21 @@ describe('deploy requirements and status pages', () => {
     local = [{ type: 'test', name: 'playwright/home.pw.ts', definition: { title: 'Bot', testType: 'agent', script: "test('x')" } }]
     await deployCommand.parseAsync(['node', 'deploy', '--force'])
     expect(calls.find((c) => c.path === '/api/tests')?.body).toMatchObject({ type: 'agent' })
+  })
+
+  it('leaves an unchanged test title out of an update, since its stored line breaks cannot be in the file', async () => {
+    const item = (title: string, script: string) => ({ title, testType: 'playwright', script })
+    remote = [{ id: T1, type: 'test', name: 'Home', raw: item('Home page', 'old') }]
+    local = [{ id: T1, type: 'test', name: 'playwright/home.pw.ts', definition: item('Home page', 'new') }]
+    await deployCommand.parseAsync(['node', 'deploy', '--force'])
+    const sent = calls.find((c) => c.method === 'PUT' && c.path === `/api/tests/${T1}`)?.body
+    expect(sent).toMatchObject({ script: expect.any(String) })
+    expect(sent).not.toHaveProperty('title')
+
+    calls.length = 0
+    local = [{ id: T1, type: 'test', name: 'playwright/home.pw.ts', definition: item('Start page', 'old') }]
+    await deployCommand.parseAsync(['node', 'deploy', '--force'])
+    expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ title: 'Start page' })
   })
 
   it('sends a requirement priority of "" as null so the server clears it', async () => {

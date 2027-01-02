@@ -5,6 +5,9 @@ import type { FirstSteps } from "@/lib/first-run/types";
 import { FirstStepsPanel, useVisibleFirstSteps } from "./first-steps-panel";
 
 const push = jest.fn();
+jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ statusPageDomain: "example.test" }) }));
+jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1" }));
+jest.mock("@/actions/check-status-page-address", () => ({ checkStatusPageAddress: jest.fn(async () => ({ success: true, free: true })) }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 jest.mock("@/actions/first-status-page", () => ({ firstStatusPage: jest.fn() }));
 jest.mock("@/actions/publish-status-page", () => ({ publishStatusPage: jest.fn() }));
@@ -31,7 +34,8 @@ function Host({ projectId = "p1" }: { projectId?: string }) {
 }
 const renderPanel = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<Host />, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  const view = render(<Host />, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  return { ...view, client };
 };
 const step = (name: string) => screen.findByRole("button", { name: new RegExp(name) });
 const open = async (name: string) => {
@@ -68,10 +72,9 @@ describe("the panel", () => {
     expect(within(screen.getByTestId("explore-more")).getAllByRole("link")).toHaveLength(7);
   });
 
-  it("opens the picture again", async () => {
+  it("shows how Supercheck works without a click", async () => {
     renderPanel();
-    fireEvent.click(await screen.findByRole("button", { name: "See the picture" }));
-    expect(within(screen.getByRole("dialog")).getByTestId("how-it-works")).toBeInTheDocument();
+    expect(within(await screen.findByRole("region", { name: "How Supercheck works" })).getAllByRole("listitem")).toHaveLength(5);
   });
 
   it("leaves out steps this person or this install does not have, and counts only the rest", async () => {
@@ -135,7 +138,7 @@ describe("the steps", () => {
   it("asks for an alert channel when there is none", async () => {
     steps.alert = { done: false, channelId: null, address: null };
     renderPanel();
-    expect(await screen.findByRole("link", { name: "Add an alert channel" })).toHaveAttribute("href", "/notifications");
+    expect(await screen.findByRole("link", { name: "Add a notification channel" })).toHaveAttribute("href", "/notifications");
   });
 
   it("links to the members and on-call pages", async () => {
@@ -160,7 +163,53 @@ describe("the steps", () => {
     renderPanel();
     fireEvent.click(within(await open("Publish a status page")).getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(publishStatusPage).toHaveBeenCalledWith("sp1"));
-    expect(firstStatusPage).toHaveBeenCalledWith("m1", "p1");
+    expect(firstStatusPage).toHaveBeenCalledWith("m1", "p1", undefined);
+  });
+
+  it("offers an address for the new page, and shows there that it was taken", async () => {
+    steps.statusPage = { done: false, newAddress: "shop-example-status" };
+    firstStatusPage.mockResolvedValueOnce({ success: false, field: "address", message: "This address is taken." });
+    renderPanel();
+    const body = await open("Publish a status page");
+    const address = within(body).getByLabelText("Address");
+    expect(address).toHaveValue("shop-example-status");
+    fireEvent.click(within(body).getByRole("button", { name: "Publish" }));
+    expect(await within(body).findByText("This address is taken.")).toBeInTheDocument();
+    expect(publishStatusPage).not.toHaveBeenCalled();
+    fireEvent.change(address, { target: { value: "shop" } });
+    expect(within(body).queryByText("This address is taken.")).toBeNull();
+    fireEvent.click(within(body).getByRole("button", { name: "Publish" }));
+    await waitFor(() => expect(publishStatusPage).toHaveBeenCalledWith("sp1"));
+    expect(firstStatusPage).toHaveBeenLastCalledWith("m1", "p1", "shop");
+  });
+
+  it("keeps an address typed after the page was made but could not be published", async () => {
+    steps.statusPage = { done: false, newAddress: "shop-example-status" };
+    publishStatusPage.mockResolvedValueOnce({ success: false, message: "No access" });
+    const { client } = renderPanel();
+    const body = await open("Publish a status page");
+    fireEvent.click(within(body).getByRole("button", { name: "Publish" }));
+    await within(body).findByText("No access");
+    fireEvent.change(within(body).getByLabelText("Address"), { target: { value: "shop" } });
+    // The page exists by now, so the server offers no address for a new one.
+    steps = { ...steps, statusPage: { done: false }, team: { done: true, used: 2, limit: 5 } };
+    void client.refetchQueries();
+    await screen.findByText("1 of 4 done");
+    expect(within(body).getByLabelText("Address")).toHaveValue("shop");
+    firstStatusPage.mockResolvedValue({ success: true, id: "sp1", review: true });
+    fireEvent.click(within(body).getByRole("button", { name: "Publish" }));
+    expect(await within(body).findByRole("link", { name: "Review the page" })).toBeInTheDocument();
+    expect(firstStatusPage).toHaveBeenLastCalledWith("m1", "p1", "shop");
+    expect(publishStatusPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a typed address while another step is open", async () => {
+    steps.statusPage = { done: false, newAddress: "shop-example-status" };
+    renderPanel();
+    fireEvent.change(within(await open("Publish a status page")).getByLabelText("Address"), { target: { value: "shop" } });
+    await open("Invite your team");
+    expect(screen.queryByLabelText("Address")).toBeNull();
+    expect(within(await open("Publish a status page")).getByLabelText("Address")).toHaveValue("shop");
   });
 
   it("previews without publishing", async () => {

@@ -9,7 +9,7 @@ import { externalConnectors, privateAgentCredentials, privateAgentJobs, privateA
 import { logAuditEvent } from "@/lib/audit-logger";
 import { effectivePrivateAgentStatus } from "@/lib/private-agents/agent-registry";
 import { buildPrivateAgentRegistrationMetadata } from "@/lib/private-agents/registration-token";
-import { requireProjectContext, type ProjectAuthContext } from "@/lib/project-context";
+import { PROJECT_MISMATCH_MESSAGE, requireProjectContext, type ProjectAuthContext } from "@/lib/project-context";
 import { checkPermissionWithContext, isImpersonatedSession } from "@/lib/rbac/middleware";
 import { hashApiKey } from "@/lib/security/api-key-hash";
 import { db } from "@/utils/db";
@@ -142,7 +142,7 @@ export async function getPrivateAgents(requestContext?: ProjectAuthContext): Pro
   }
 }
 
-export async function registerPrivateAgent(input: z.infer<typeof privateAgentInputSchema>): Promise<PrivateAgentActionResult> {
+export async function registerPrivateAgent(input: z.infer<typeof privateAgentInputSchema>, expectedProjectId?: string): Promise<PrivateAgentActionResult> {
   try {
     const parsed = privateAgentInputSchema.safeParse(input);
     if (!parsed.success) {
@@ -150,6 +150,7 @@ export async function registerPrivateAgent(input: z.infer<typeof privateAgentInp
     }
 
     const context = await requireConnectorConfigurationPermission();
+    if (expectedProjectId && expectedProjectId !== context.project.id) return { success: false, error: PROJECT_MISMATCH_MESSAGE };
     if (!context.allowed) {
       return await permissionDeniedResult(context.organizationId, "Insufficient permissions to register Private Agents");
     }
@@ -450,8 +451,8 @@ export async function deletePrivateAgent(input: z.infer<typeof privateAgentIdSch
     if (result.kind === "in_use") {
       // Counted org-wide, so some may be in projects the caller is not looking at.
       const error = result.connectorCount === 1
-        ? "1 connector in this organization uses this Private Agent. Delete it first."
-        : `${result.connectorCount} connectors in this organization use this Private Agent. Delete them first.`;
+        ? "1 integration in this organization uses this Private Agent. Delete it first."
+        : `${result.connectorCount} integrations in this organization use this Private Agent. Delete them first.`;
       return { success: false, error };
     }
 

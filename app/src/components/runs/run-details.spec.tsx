@@ -69,7 +69,7 @@ describe("RunDetails cancel run", () => {
     renderRun("running");
 
     fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel execution" }));
 
     await waitFor(() =>
       expect(global.fetch).toHaveBeenCalledWith("/api/runs/run-1/cancel", { method: "POST" })
@@ -133,7 +133,7 @@ describe("RunDetails cancel run", () => {
     renderRun("running");
 
     fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel execution" }));
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith("Failed to cancel run", {
@@ -151,7 +151,7 @@ describe("RunDetails cancel run", () => {
     renderRun("running");
 
     fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel execution" }));
 
     await waitFor(() =>
       expect(toast.info).toHaveBeenCalledWith("Cancellation requested", {
@@ -172,7 +172,7 @@ describe("RunDetails cancel run", () => {
     const { rerender } = render(<RunDetails run={{ ...run, status: "running" }} />);
 
     fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel execution" }));
     await waitFor(() => expect(toast.info).toHaveBeenCalled());
 
     // The worker stops: the live event says "error" without errorDetails, and the page already knows why.
@@ -201,7 +201,7 @@ describe("RunDetails cancel run", () => {
     renderRun("running");
 
     fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel execution" }));
 
     await waitFor(() =>
       expect(toast.warning).toHaveBeenCalledWith("Cancellation not confirmed", {
@@ -216,7 +216,7 @@ describe("RunDetails cancel run", () => {
     renderRun("running");
 
     fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel execution" }));
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith("Error cancelling run", { description: "Network down" })
@@ -258,5 +258,29 @@ describe("RunDetails back link", () => {
     mockFetch("project_admin", { ok: true, body: { success: true } });
     renderRun("passed", undefined, { href: "/jobs/job-1", label: "Back to job" });
     expect(await screen.findByRole("link", { name: "Back to job" })).toHaveAttribute("href", "/jobs/job-1");
+  });
+});
+
+describe("RunDetails failure line", () => {
+  const show = (status: string, errorDetails?: string, more = {}) => {
+    mockFetch("project_admin", { ok: true, body: { success: true } });
+    render(<RunDetails run={{ id: "run-1", jobId: "job-1", jobName: "Checkout", jobType: "playwright", status, errorDetails }} failureLine={<p>What broke</p>} {...more} />);
+  };
+
+  it.each(["failed", "error"])("shows it for a run that ended as %s", async (status) => {
+    show(status);
+    expect(screen.getByText("What broke")).toBeInTheDocument();
+    await screen.findByRole("button", { name: /delete/i });
+  });
+
+  it.each([["passed", undefined], ["running", undefined], ["blocked", undefined], ["error", RUN_CANCELLATION_MARKER]])("leaves a run that is %s as it is", async (status, errorDetails) => {
+    show(status, errorDetails);
+    await screen.findByRole("button", { name: /delete/i });
+    expect(screen.queryByText("What broke")).not.toBeInTheDocument();
+  });
+
+  it("shows it in the notification view", () => {
+    show("failed", undefined, { isNotificationView: true });
+    expect(screen.getByText("What broke")).toBeInTheDocument();
   });
 });

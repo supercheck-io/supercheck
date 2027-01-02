@@ -27,7 +27,7 @@ jest.mock("@/sre/lib/background-alert-triage-queue", () => ({
   enqueueSreSourceRecovery: jest.fn(async (recovery: unknown) => ({ data: { sourceRecovery: recovery } })),
 }));
 
-import { openUnsignalledFailures, reconcileRecoveries, retriageStaleRuns, sweepSreIncidents } from "./incident-sweep";
+import { announceMissedIncidents, openUnsignalledFailures, reconcileRecoveries, retriageStaleRuns, sweepSreIncidents } from "./incident-sweep";
 import { processSreBackgroundAlertTriageJob } from "./background-alert-triage";
 import { enqueueSreAlertTriageJob, enqueueSreSourceFailure } from "@/sre/lib/background-alert-triage-queue";
 import { failStaleSreRuns } from "./stale-run-recovery";
@@ -37,6 +37,7 @@ import * as triageQueue from "@/sre/lib/background-alert-triage-queue";
 import { relayControlPlaneSignals } from "./control-plane-signal-relay";
 import { sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
 import { validateAIConfiguration } from "@/lib/ai/ai-provider";
+import { WORKER_INTERRUPTED_ERROR } from "@/lib/run-cancellation-marker";
 import { editIncident } from "@/lib/sre/incident-edit";
 
 const execFileAsync = promisify(execFile);
@@ -96,7 +97,7 @@ async function setMonitor(t: Tenant, status: "up" | "down", changedMinutesAgo: n
     .where(eq(schema.monitors.id, t.monitorId));
 }
 
-async function jobRun(t: Tenant, status: "passed" | "failed", completedMinutesAgo: number) {
+async function jobRun(t: Tenant, status: "passed" | "failed" | "blocked", completedMinutesAgo: number) {
   await mockDatabase.insert(schema.runs).values({ jobId: t.jobId, projectId: t.projectId, status, completedAt: minutesAgo(completedMinutesAgo) });
 }
 
@@ -391,6 +392,37 @@ describe("recovery reconcile", () => {
     expect(await statusOf(okId, badId, oldId)).toEqual({ [okId]: "resolved", [badId]: "triggered", [oldId]: "triggered" });
   });
 
+  it("job source: a run that started before the failure and passed after it is no recovery", async () => {
+    const t = await tenant();
+    const add = (status: "passed" | "failed", created: number, completed: number) =>
+      mockDatabase.insert(schema.runs).values({ jobId: t.jobId, projectId: t.projectId, status, createdAt: minutesAgo(created), completedAt: minutesAgo(completed) });
+    await add("passed", 30, 10);
+    await add("failed", 20, 15);
+    const id = await incident(t, { source: "job", alertMinutesAgo: 15 });
+    expect(await reconcileRecoveries()).toBe(0);
+    await add("passed", 8, 5);
+    expect(await reconcileRecoveries()).toBe(1);
+    expect(await statusOf(id)).toEqual({ [id]: "resolved" });
+  });
+
+  it("job source: resolves although the runs after the pass were blocked", async () => {
+    const t = await tenant();
+    await jobRun(t, "passed", 20);
+    await jobRun(t, "blocked", 10);
+    const id = await incident(t, { source: "job", alertMinutesAgo: 30 });
+    expect(await reconcileRecoveries()).toBe(1);
+    expect(await statusOf(id)).toEqual({ [id]: "resolved" });
+  });
+
+  it("job source: resolves although a worker restart cut off the run after the pass", async () => {
+    const t = await tenant();
+    await jobRun(t, "passed", 20);
+    await mockDatabase.insert(schema.runs).values({ jobId: t.jobId, projectId: t.projectId, status: "failed", errorDetails: WORKER_INTERRUPTED_ERROR, completedAt: minutesAgo(10) });
+    const id = await incident(t, { source: "job", alertMinutesAgo: 30 });
+    expect(await reconcileRecoveries()).toBe(1);
+    expect(await statusOf(id)).toEqual({ [id]: "resolved" });
+  });
+
   it("isolates tenants: only the organization whose source recovered changes", async () => {
     const a = await tenant();
     const b = await tenant();
@@ -402,6 +434,109 @@ describe("recovery reconcile", () => {
     const crossId = await incident(b, { sourceId: a.monitorId });
     expect(await reconcileRecoveries()).toBe(1);
     expect(await statusOf(aId, bId, crossId)).toEqual({ [aId]: "resolved", [bId]: "triggered", [crossId]: "triggered" });
+  });
+});
+
+describe("an incident whose first message was never sent", () => {
+  const announced = () => (notifyIncidentEvent as jest.Mock).mock.calls.map(([event]) => event).filter(({ event }) => event === "created");
+
+  /** With `stop`, the process stops right after the incident is stored: up to the commit all is real, nothing after it runs. */
+  async function open(t: Tenant, { stop, stored }: { stop: boolean; stored?: () => Promise<unknown> }) {
+    const [alert] = await mockDatabase
+      .insert(schema.alertHistory)
+      .values({ projectId: t.projectId, message: "down", type: "monitor_failure", target: "API", targetType: "monitor", monitorId: t.monitorId, provider: "slack", status: "failed", sentAt: new Date(), deliveryMetadata: { provider: { preset: "pagerduty" } } as never })
+      .returning();
+    const transaction = mockDatabase.transaction.bind(mockDatabase);
+    const spy = jest.spyOn(mockDatabase, "transaction").mockImplementation((async (work: never) => {
+      const result = await transaction(work);
+      if (result && typeof result === "object" && "createdAssigneeUserId" in result) {
+        await stored?.();
+        if (stop) throw new Error("process stopped");
+      }
+      return result;
+    }) as never);
+    const job = processSreBackgroundAlertTriageJob({ alertHistoryId: alert.id });
+    if (stop) await expect(job).rejects.toThrow("process stopped");
+    else await job;
+    spy.mockRestore();
+    const [row] = await mockDatabase.select().from(schema.sreIncidents).where(eq(schema.sreIncidents.organizationId, t.orgId));
+    return { id: row.id, alertId: alert.id };
+  }
+  const openAndStop = (t: Tenant) => open(t, { stop: true });
+  const age = (id: string, minutes: number) =>
+    mockDatabase.update(schema.sreIncidents).set({ createdAt: minutesAgo(minutes) }).where(eq(schema.sreIncidents.id, id));
+
+  it("sends it once, also when two sweeps run at the same time", async () => {
+    const t = await tenant();
+    const { id, alertId } = await openAndStop(t);
+    expect(announced()).toHaveLength(0);
+    await age(id, 3);
+    expect((await Promise.all([announceMissedIncidents(), announceMissedIncidents()])).reduce((sum, count) => sum + count)).toBe(1);
+    expect(announced()).toEqual([expect.objectContaining({ organizationId: t.orgId, projectId: t.projectId, incidentId: id, triggerAlertHistoryId: alertId })]);
+    expect(await sweepSreIncidents()).toMatchObject({ announced: 0 });
+    expect(announced()).toHaveLength(1);
+    // The failed delivery is on the timeline too, as it would have been without the stop.
+    const events = await mockDatabase.select().from(schema.sreIncidentTimelineEvents).where(eq(schema.sreIncidentTimelineEvents.incidentId, id));
+    expect(events.filter((event) => event.eventType === "notification")).toHaveLength(1);
+  });
+
+  it("leaves an incident alone whose message was sent, is just being sent, is too old, or no longer needs one", async () => {
+    await age((await open(await tenant(), { stop: false })).id, 3);
+    expect(announced()).toHaveLength(1);
+    await openAndStop(await tenant());
+    await age((await openAndStop(await tenant())).id, 3 * 60);
+    const acknowledged = await openAndStop(await tenant());
+    await age(acknowledged.id, 3);
+    await mockDatabase.update(schema.sreIncidents).set({ acknowledgedAt: new Date() }).where(eq(schema.sreIncidents.id, acknowledged.id));
+    const resolved = await openAndStop(await tenant());
+    await age(resolved.id, 3);
+    await mockDatabase.update(schema.sreIncidents).set({ status: "resolved", resolvedAt: new Date() }).where(eq(schema.sreIncidents.id, resolved.id));
+    const reopened = await openAndStop(await tenant());
+    await age(reopened.id, 3);
+    await mockDatabase.update(schema.sreIncidents).set({ reopenedAt: new Date() }).where(eq(schema.sreIncidents.id, reopened.id));
+    const deletedProject = await tenant();
+    await age((await openAndStop(deletedProject)).id, 3);
+    await mockDatabase.update(schema.projects).set({ status: "deleted" }).where(eq(schema.projects.id, deletedProject.projectId));
+    expect(await announceMissedIncidents()).toBe(0);
+    expect(announced()).toHaveLength(1);
+  });
+
+  it("skips an incident that someone acknowledges, or whose project is deleted, while the sweep sends another one", async () => {
+    const first = await openAndStop(await tenant());
+    const second = await openAndStop(await tenant());
+    const gone = await tenant();
+    await age(first.id, 4);
+    await age(second.id, 3);
+    await age((await openAndStop(gone)).id, 3);
+    (notifyIncidentEvent as jest.Mock).mockImplementationOnce(async () => {
+      await mockDatabase.update(schema.sreIncidents).set({ acknowledgedAt: new Date() }).where(eq(schema.sreIncidents.id, second.id));
+      await mockDatabase.update(schema.projects).set({ status: "deleted" }).where(eq(schema.projects.id, gone.projectId));
+    });
+    expect(await announceMissedIncidents()).toBe(1);
+    expect(announced().map(({ incidentId }) => incidentId)).toEqual([first.id]);
+  });
+
+  it("still records the failed page when someone acknowledges before the first message", async () => {
+    const t = await tenant();
+    const { id } = await open(t, {
+      stop: false,
+      stored: () => mockDatabase.update(schema.sreIncidents).set({ acknowledgedAt: new Date() }).where(eq(schema.sreIncidents.projectId, t.projectId)),
+    });
+    expect(announced()).toHaveLength(0);
+    const events = await mockDatabase.select().from(schema.sreIncidentTimelineEvents).where(eq(schema.sreIncidentTimelineEvents.incidentId, id));
+    expect(events.filter((event) => event.eventType === "notification").map((event) => event.eventData)).toEqual([expect.objectContaining({ kind: "page_failed", fallback: "none" })]);
+  });
+
+  it("names where the late message went, also when the alert job was retried before it", async () => {
+    const { id, alertId } = await openAndStop(await tenant());
+    await processSreBackgroundAlertTriageJob({ alertHistoryId: alertId });
+    await age(id, 3);
+    (notifyIncidentEvent as jest.Mock).mockImplementationOnce(async ({ report }) => {
+      report.fallback = "policy_channels";
+    });
+    expect(await announceMissedIncidents()).toBe(1);
+    const events = await mockDatabase.select().from(schema.sreIncidentTimelineEvents).where(eq(schema.sreIncidentTimelineEvents.incidentId, id));
+    expect(events.filter((event) => event.eventType === "notification").map((event) => event.eventData)).toEqual([expect.objectContaining({ kind: "page_failed", fallback: "policy_channels" })]);
   });
 });
 
@@ -983,7 +1118,7 @@ describe("sweepSreIncidents", () => {
     const t = await tenant();
     const id = await incident(t, { withAlert: false });
     await run(t, id, { status: "running", startedMinutesAgo: 30 });
-    expect(await sweepSreIncidents()).toEqual({ failedStale: 1, reconciled: 0, retriaged: 1, requeued: 0, relayed: 0, signalled: 0 });
+    expect(await sweepSreIncidents()).toEqual({ failedStale: 1, announced: 0, reconciled: 0, retriaged: 1, requeued: 0, relayed: 0, signalled: 0 });
   });
 
   it("runs both branches end to end", async () => {
@@ -992,7 +1127,7 @@ describe("sweepSreIncidents", () => {
     const recovered = await incident(t, { alertMinutesAgo: 30 });
     const retry = await incident(t, { withAlert: false });
     await staleAuto(t, retry);
-    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, reconciled: 1, retriaged: 1, requeued: 0, relayed: 0, signalled: 0 });
+    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, announced: 0, reconciled: 1, retriaged: 1, requeued: 0, relayed: 0, signalled: 0 });
     expect((await statusOf(recovered))[recovered]).toBe("resolved");
   });
 
@@ -1022,7 +1157,7 @@ describe("sweepSreIncidents", () => {
       release();
       await other;
     }
-    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, reconciled: 1, retriaged: 0, requeued: 0, relayed: 0, signalled: 0 });
+    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, announced: 0, reconciled: 1, retriaged: 0, requeued: 0, relayed: 0, signalled: 0 });
   });
 });
 

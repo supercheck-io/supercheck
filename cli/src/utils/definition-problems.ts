@@ -74,7 +74,10 @@ function providerProblems({ type, config }: Definition): string[] {
   if (type === 'telegram') return []
   return (REQUIRED_PROVIDER_FIELDS[String(type)] ?? []).filter((field) => !isBlank(fields[field])).flatMap((field) => {
     let protocol = ''
-    try { protocol = new URL(String(fields[field])).protocol } catch { /* reported below */ }
+    let path = ''
+    try { ({ protocol, pathname: path } = new URL(String(fields[field]))) } catch { /* reported below */ }
+    // As the server does: a Discord webhook needs its id and its token.
+    if (type === 'discord' && protocol === 'https:' && !/^\/api\/(v\d+\/)?webhooks\/[^/]+\/[^/]+/.test(path)) return [`config.${field} must be a webhook address, like https://discord.com/api/webhooks/...`]
     // A self-hosted server may allow plain http, but only for a generic webhook.
     return protocol === 'https:' || (type === 'webhook' && protocol === 'http:') ? [] : [`config.${field} must be an https:// URL`]
   })
@@ -168,6 +171,7 @@ export function changeProblems(changes: ResourceChange[], remote: RemoteResource
       if (stored && definition.jobType && definition.jobType !== jobTypeOf(stored)) problems.push(`jobType cannot change from ${jobTypeOf(stored)} to ${String(definition.jobType)}. Create a new job instead`)
       else problems.push(...jobProblems(definition, jobTypeOf(stored ?? definition), testTypeOf))
     }
+    if (change.type === 'onCallSchedule' && Array.isArray(definition.memberIds) && definition.memberIds.length === 0) problems.push('memberIds needs at least one person')
     if (change.type === 'notificationProvider') problems.push(...providerProblems(definition))
     if (change.type === 'requirement' && Array.isArray(definition.tags)) {
       const kept = new Set((Array.isArray(stored?.tags) ? stored.tags : []).map((tag) => String(tag).toLowerCase()))

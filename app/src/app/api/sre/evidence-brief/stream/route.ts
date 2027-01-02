@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
   const parsed = parsedBody.data;
   if (!isSreEnabled()) {
     return NextResponse.json(
-      { error: "AI SRE is disabled", code: "feature_disabled", enabledBy: "SRE_ENABLED" },
+      { error: "Copilot is disabled", code: "feature_disabled", enabledBy: "SRE_ENABLED" },
       { status: 503 },
     );
   }

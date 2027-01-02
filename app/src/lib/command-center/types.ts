@@ -1,10 +1,14 @@
 import type { OpenIncident, Part, TopLine } from "./top-line";
 
 export type HealthState = "failing" | "degraded" | "watching" | "unchecked" | "planned" | "healthy";
+/** Worst first. */
+export const HEALTH_ORDER: HealthState[] = ["failing", "degraded", "watching", "unchecked", "planned", "healthy"];
+/** Of a service. `unlinked`: it has no monitor and no job, so there is nothing to check. */
+export type ServiceHealthState = HealthState | "unlinked";
 export type MonitorState = "down" | "unchecked" | "planned" | "pending" | "paused" | "up";
 
 export type WatchedMonitor = { id: string; name: string; type: string; state: MonitorState; lastCheckAt: string | null };
-export type WatchedService = { id: string; name: string; monitors: number; state: HealthState };
+export type WatchedService = { id: string; name: string; monitors: number; state: ServiceHealthState };
 
 export type OnCallTurn = { scheduleId: string; schedule: string; now: { id: string; name: string } | null; until: string | null; next: { id: string; name: string } | null };
 /** none: nothing is set up. off: this organization cannot set it up, so the channels that get the alerts are named. direct: a policy pages people without a schedule, which can also be so next to schedules. */
@@ -20,6 +24,8 @@ export interface CommandCenter {
   userId: string;
   project: { id: string; name: string };
   line: TopLine;
+  /** One for each of `line.pager`: whose picture it is, null for a channel or a group. */
+  pagerPictures?: Array<{ userId: string | null; image: string | null }>;
   /** Something is open or down, so setup steps make room. */
   broken: boolean;
   /** Incidents in other projects that wait for this person. `sent` is false while the page is still on its way. */
@@ -30,7 +36,7 @@ export interface CommandCenter {
     jobs: Array<{ jobId: string; jobName: string; runId: string; at: string }>;
     /** More incidents are open than are listed. */
     more: boolean;
-    moreJobs: boolean;
+    moreJobs: boolean; moreMonitors: boolean;
     jobsFailed: boolean;
     /** False: whether an incident is open for a monitor that is down may not be said. */
     incidentsKnown: boolean;

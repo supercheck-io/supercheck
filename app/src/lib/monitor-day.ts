@@ -9,7 +9,8 @@ import { db } from "@/utils/db";
 const HOUR_MS = 3_600_000;
 const HOURS = 24;
 
-export type DayBar = "up" | "down" | "maintenance" | "none";
+/** `partial`: some checks of the hour failed, not all. Only with the `partial` option. */
+export type DayBar = "up" | "partial" | "down" | "maintenance" | "none";
 export type MonitorDay = {
   id: string;
   /** Percent of the last 24 hours, counted as on the monitor's own page. Null without a check. */
@@ -24,8 +25,9 @@ export type MonitorDay = {
 /**
  * The last 24 hours of several monitors, for the small bars in a list. A fixed number of queries for all of them. Counts
  * follow the monitor page (one check per cycle, maintenance left out). Monitors outside the project are left out.
+ * An hour with any failed check is `down`; with `partial`, only an hour in which every check failed is.
  */
-export async function getMonitorDays(scope: { organizationId: string; projectId: string }, monitorIds: string[], now = new Date()): Promise<MonitorDay[]> {
+export async function getMonitorDays(scope: { organizationId: string; projectId: string }, monitorIds: string[], now = new Date(), options: { partial?: boolean } = {}): Promise<MonitorDay[]> {
   if (!monitorIds.length) return [];
   const rows = await db
     .select({ id: monitors.id })
@@ -59,9 +61,11 @@ export async function getMonitorDays(scope: { organizationId: string; projectId:
     const bars = totals.map((count, index): DayBar => {
       const start = first + index * HOUR_MS;
       // A failed check first: checks during maintenance are not counted, so this one failed outside it.
-      if (count.up < count.total) return "down";
+      if (count.up < count.total) return options.partial && count.up > 0 ? "partial" : "down";
+      // Checked outside the maintenance and never failed: up, as on the monitor's page.
+      if (count.total) return "up";
       if (spans.some((span) => span.start < start + HOUR_MS && span.end > (index ? start : from))) return "maintenance";
-      return count.total ? "up" : "none";
+      return "none";
     });
     return { id, uptime: checks ? (up / checks) * 100 : null, checks, failed: checks - up, avgResponseMs, bars };
   });

@@ -118,6 +118,13 @@ function dueReminders(database: Reader, now: Date, only?: string) {
         .leftJoin(inviteeMember, and(eq(inviteeMember.userId, invitee.id), eq(inviteeMember.organizationId, invitation.organizationId)))
         .where(and(sql`lower(${invitee.email}) = lower(${invitation.email})`, or(eq(invitee.role, "super_admin"), isNotNull(inviteeMember.id))))),
       notSentYet(database, reminderKind),
+      // Sent again by hand in the last day: that email was the reminder.
+      notExists(database.select(one).from(auditLogs).where(and(
+        eq(auditLogs.organizationId, invitation.organizationId),
+        eq(auditLogs.action, "invitation_resent"),
+        gt(auditLogs.createdAt, new Date(now.getTime() - 24 * HOUR_MS)),
+        sql`${auditLogs.details}->>'resourceId' = ${invitation.id}::text`,
+      ))),
     ))
     .orderBy(asc(invitation.expiresAt));
 }

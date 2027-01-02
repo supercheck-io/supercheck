@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, asc, count, desc, eq } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -146,7 +146,7 @@ export async function generateSrePostmortem(
         )
         .limit(15),
       db
-        .select({ hypotheses: sreInvestigationRuns.hypotheses, snapshot: sreInvestigationRuns.agentStateSnapshot, completedAt: sreInvestigationRuns.completedAt })
+        .select({ hypotheses: sreInvestigationRuns.hypotheses, snapshot: sreInvestigationRuns.agentStateSnapshot, createdAt: sreInvestigationRuns.createdAt, completedAt: sreInvestigationRuns.completedAt })
         .from(sreInvestigationRuns)
         .where(
           and(
@@ -155,6 +155,8 @@ export async function generateSrePostmortem(
             eq(sreInvestigationRuns.projectId, auth.projectId),
             eq(sreInvestigationRuns.agentType, "investigation"),
             eq(sreInvestigationRuns.status, "completed"),
+            // Only a run that set the incident's cause has a score; a later partial or plain-text run did not.
+            isNotNull(sreInvestigationRuns.confidenceScore),
           ),
         )
         .orderBy(desc(sreInvestigationRuns.createdAt))
@@ -170,11 +172,13 @@ export async function generateSrePostmortem(
       ...[...tail].reverse(),
     ].map((event) => ({ at: event.at, eventType: event.eventType, eventData: event.data as Record<string, unknown> | null }));
 
-    const structured = run?.snapshot && typeof run.snapshot === "object"
-      ? (run.snapshot as { structured?: { nextChecks?: unknown; outcome?: string } | null }).structured
-      : null;
     // A reopen clears the root cause, so one found by an earlier investigation is not what the incident stores now.
     const investigated = Boolean(run) && !beforeReopen(incident, run);
+    const structured = investigated && run?.snapshot && typeof run.snapshot === "object"
+      ? (run.snapshot as { structured?: { nextChecks?: unknown; outcome?: string } | null }).structured
+      : null;
+    // Briefs store no score, and a plain-text or partial run never replaces their headline.
+    const causeFromBrief = !investigated || (incident.confidenceScore === null && (!structured || (run?.snapshot as { stepLimitReached?: boolean }).stepLimitReached === true));
     // Only a completed investigation rates the root cause; older briefs also stored a score on the incident.
     const score = !investigated || incident.confidenceScore === null ? NaN : Number(incident.confidenceScore);
     const context: PostmortemContext = {
@@ -189,14 +193,14 @@ export async function generateSrePostmortem(
       // Without a completed investigation the stored root cause is only the evidence brief's headline.
       rootCauseSummary: isNoEvidenceBrief(incident.rootCauseSummary)
         ? null
-        : investigated
+        : !causeFromBrief
         ? storedRootCause(incident.rootCauseSummary)
         : incident.rootCauseSummary
           ? `Unverified, from the evidence brief: ${storedRootCause(incident.rootCauseSummary)}`
           : null,
       confidenceLabel: !Number.isFinite(score) ? null : score >= 0.75 ? "High" : score >= 0.5 ? "Medium" : score > 0 ? "Low" : "Inconclusive",
-      hypotheses: readStoredHypotheses(run?.hypotheses).map(({ title, state, rationale }) => ({ title, state, rationale })),
-      nextChecks: Array.isArray(structured?.nextChecks)
+      hypotheses: readStoredHypotheses(causeFromBrief ? null : run?.hypotheses).map(({ title, state, rationale }) => ({ title, state, rationale })),
+      nextChecks: !causeFromBrief && Array.isArray(structured?.nextChecks)
         ? structured.nextChecks.filter((check): check is string => typeof check === "string").slice(0, 5)
         : [],
       evidence: evidence.map(redactStoredEvidence),

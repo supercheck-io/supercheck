@@ -266,6 +266,23 @@ export async function checkStatusPageLookupRateLimit(
   return checkRateLimit(`status-page-lookup:${ip}`, ip === UNKNOWN_CLIENT_IP ? 300 : 30, 60 * 1000);
 }
 
+/** Per person, for checks of a status page address while typing. */
+export async function checkStatusPageAddressCheckRateLimit(userId: string): Promise<{ allowed: boolean }> {
+  return checkRateLimit(`status-page-address-check:${userId}`, 60, 60 * 1000);
+}
+
+/** Per organization, for choosing or changing a status page address. A refused name counts too, so names cannot be tried out. */
+export async function checkStatusPageAddressChangeRateLimit(organizationId: string): Promise<{ allowed: boolean }> {
+  return checkRateLimit(`status-page-address-change:${organizationId}`, 20, 60 * 60 * 1000);
+}
+
+/** Per-person cap on the command palette's search, which asks once per typing pause. */
+export async function checkSearchRateLimit(
+  userId: string,
+): Promise<{ allowed: boolean; resetTime?: number }> {
+  return checkRateLimit(`search:${userId}`, 120, 60 * 1000);
+}
+
 export async function checkEmailVerificationRateLimit(
   identifier: string, // email or IP address
   maxAttempts = 3,

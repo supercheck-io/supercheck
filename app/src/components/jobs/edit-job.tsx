@@ -457,7 +457,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
         {leavePageDialog}
         <Card className="flex flex-1 flex-col">
           <CardHeader>
-            <CardTitle>Alert Settings <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">Optional</span></CardTitle>
+            <CardTitle>Alert settings <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">Optional</span></CardTitle>
             <CardDescription>
               Configure alert notifications for this job
             </CardDescription>
@@ -494,7 +494,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
                 onClick={() => setCurrentStep('cicd')}
                 type="button"
               >
-                Next: CI/CD Settings
+                Next: CI/CD settings
               </Button>
             </div>
           </CardContent>
@@ -510,7 +510,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
         {leavePageDialog}
         <Card className="flex flex-1 flex-col">
           <CardHeader>
-            <CardTitle>CI/CD Settings <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">Optional</span> <UrlTriggerTooltip jobId={jobId} /></CardTitle>
+            <CardTitle>CI/CD settings <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">Optional</span> <UrlTriggerTooltip jobId={jobId} /></CardTitle>
             <CardDescription>
               Configure API keys to trigger job remotely from your CI/CD pipelines
             </CardDescription>
@@ -539,7 +539,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
                 ) : (
                   <SaveIcon className="mr-2 h-4 w-4" />
                 )}
-                {isSubmitting ? "Updating..." : "Update Job"}
+                {isSubmitting ? "Updating..." : "Update job"}
               </Button>
             </div>
           </CardContent>
@@ -554,7 +554,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
       <Card className="flex flex-1 flex-col">
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-6">
           <div>
-            <CardTitle>Edit Job</CardTitle>
+            <CardTitle>Edit job</CardTitle>
             <CardDescription className="mt-2">
               Update job details and manage associated tests
             </CardDescription>
@@ -673,7 +673,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
                   type="submit"
                   onClick={handleJobNext}
                 >
-                  Next: Alert Settings
+                  Next: alert settings
                 </Button>
               </div>
             </form>
@@ -684,7 +684,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Job</AlertDialogTitle>
+            <AlertDialogTitle>Delete job</AlertDialogTitle>
             <AlertDialogDescription>
               This will permanently delete the job. This action cannot be undone.
               <br /><br />

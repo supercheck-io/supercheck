@@ -10,6 +10,7 @@ import { CLOUD_STATUS_LINK } from "@/components/sidebar-help-menu";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/ui/user-cell";
 import { sentence } from "@/lib/command-center/format";
+import type { CommandCenter } from "@/lib/command-center/types";
 import type { TopLine, TopLineAction, TopLineKind, TopLineTone } from "@/lib/command-center/top-line";
 import { cn } from "@/lib/utils";
 import { RunAgainButton } from "./run-again-button";
@@ -64,8 +65,8 @@ function ActionButton({ action, main, setupHref, onAcknowledged }: { action: Top
 }
 
 /** The one sentence that says if something needs you: what, how long, who has it, and what to do. */
-export function TopLineBanner({ line, now, userId, setupHref = "/monitors/create?type=website", retry }: {
-  line: TopLine; now: number; userId: string | null; setupHref?: string;
+export function TopLineBanner({ line, pictures, now, userId, setupHref = "/monitors/create?type=website", retry }: {
+  line: TopLine; pictures?: CommandCenter["pagerPictures"]; now: number; userId: string | null; setupHref?: string;
   /** Shown while the page gets no answer. */
   retry?: { busy: boolean; run: () => void };
 }) {
@@ -78,7 +79,7 @@ export function TopLineBanner({ line, now, userId, setupHref = "/monitors/create
       aria-labelledby="top-line"
       data-testid="top-line"
       data-kind={line.kind}
-      className={cn("flex flex-wrap items-start justify-between gap-x-8 gap-y-4 rounded-xl border p-5 max-sm:-mx-6 max-sm:rounded-none max-sm:border-x-0 max-sm:px-6", tone.box)}
+      className={cn("flex flex-wrap items-center justify-between gap-x-8 gap-y-3 rounded-xl border px-5 py-4 max-sm:-mx-6 max-sm:rounded-none max-sm:border-x-0 max-sm:px-6", tone.box)}
     >
       <div className="min-w-0 flex-1 basis-80 space-y-1">
         <p className={cn("flex items-center gap-1.5 text-sm font-medium", tone.state)}>
@@ -89,31 +90,13 @@ export function TopLineBanner({ line, now, userId, setupHref = "/monitors/create
         <h2 id="top-line" ref={title} tabIndex={-1} className="text-xl font-semibold [overflow-wrap:anywhere] focus:outline-none">
           {sentence(line.title, now)}
         </h2>
-        <p className="max-w-prose text-sm text-muted-foreground">{sentence(line.text, now)}</p>
-        {line.cause && (
-          <p className="flex max-w-prose gap-1.5 pt-1 text-sm">
-            <Sparkles aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ai" />
-            <span className="line-clamp-3 min-w-0 [overflow-wrap:anywhere]"><span className="font-medium">Likely cause, from AI:</span> {line.cause}</span>
-          </p>
-        )}
-        {actions && (
-          <div className="flex flex-wrap gap-2 pt-3 max-sm:[&_a]:h-10 max-sm:[&_button]:h-10">
-            {line.actions.map((action, index) => (
-              <ActionButton key={action.type} action={action} main={index === 0} setupHref={setupHref} onAcknowledged={() => title.current?.focus()} />
-            ))}
-            {retry && (
-              <Button size="sm" variant="outline" onClick={retry.run} disabled={retry.busy}>
-                {retry.busy && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}Try again
-              </Button>
-            )}
-          </div>
-        )}
+        <p className="text-sm text-muted-foreground">{sentence(line.text, now)}</p>
       </div>
       {Boolean(line.pager?.length) && (
-        <ul aria-label="Who has it" className="w-full space-y-3 sm:w-56">
+        <ul aria-label="Who has it" className="space-y-2 max-sm:w-full">
           {line.pager!.map((person, index) => (
             <li key={index} className="flex items-center gap-2.5 text-sm">
-              <UserAvatar name={person.name} userId={person.id} className="h-8 w-8" />
+              <UserAvatar name={person.name} userId={pictures?.[index]?.userId ?? person.id} image={pictures?.[index]?.image} className="h-8 w-8" />
               <span className="min-w-0">
                 <span className="block truncate font-medium">{person.id !== null && person.id === userId ? "You" : person.name}</span>
                 <span className="block text-muted-foreground">{sentence(person.note, now)}</span>
@@ -121,6 +104,24 @@ export function TopLineBanner({ line, now, userId, setupHref = "/monitors/create
             </li>
           ))}
         </ul>
+      )}
+      {actions && (
+        <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:[&_a]:h-10 max-sm:[&_button]:h-10">
+          {line.actions.map((action, index) => (
+            <ActionButton key={action.type} action={action} main={index === 0} setupHref={setupHref} onAcknowledged={() => title.current?.focus()} />
+          ))}
+          {retry && (
+            <Button size="sm" variant="outline" onClick={retry.run} disabled={retry.busy}>
+              {retry.busy && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}Try again
+            </Button>
+          )}
+        </div>
+      )}
+      {line.cause && (
+        <p className="flex w-full gap-1.5 text-sm">
+          <Sparkles aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-ai" />
+          <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere] max-sm:line-clamp-3" title={line.cause}><span className="font-medium">Likely cause, from AI:</span> {line.cause}</span>
+        </p>
       )}
     </section>
   );

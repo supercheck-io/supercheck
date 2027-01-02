@@ -15,6 +15,7 @@ import { reconcile } from '../reconcile.js'
 import { testRelativePath } from '../paths.js'
 import { resolveTagIds } from '../tag-assignment.js'
 import { managedState } from '../managed.js'
+import { validateStatusPageDefinition } from '../status-pages.js'
 
 const TEST_ID = '019a0000-0000-7000-8000-000000000001'
 const TEST_ID_2 = '019a0000-0000-7000-8000-000000000002'
@@ -43,7 +44,7 @@ const requirementDto = {
   createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
 }
 const statusPageRow = {
-  id: PAGE_ID, name: 'Acme Status', subdomain: 'abc123', status: 'published', pageDescription: 'All systems', headline: 'Acme', supportUrl: 'https://acme.example.com/help',
+  id: PAGE_ID, name: 'Acme Status', subdomain: 'abc123', address: 'acme-status', status: 'published', pageDescription: 'All systems', headline: 'Acme', supportUrl: 'https://acme.example.com/help',
   allowPageSubscribers: true, allowIncidentSubscribers: true, allowEmailSubscribers: true, allowWebhookSubscribers: false, allowSlackSubscribers: true, allowRssFeed: true,
   timezone: 'UTC', language: 'en', customDomain: 'status.acme.example.com',
   cssBodyBackgroundColor: '#FFFFFF', cssFontColor: '#333333', cssLightFontColor: '#666666', cssGreens: '#2ecc71', cssYellows: '#f1c40f', cssOranges: '#e67e22',
@@ -231,5 +232,54 @@ describe('synthetic monitor test reference', () => {
     // The remote side as `fetchRemoteResources` normalizes it: defaults removed, a disabled selection left out.
     expect(plan({ config: { locationConfig: { locations: ['eu-central', 'us-east'] } } })).toBe('no-change')
     expect(plan({})).toBe('update')
+  })
+})
+
+describe('texts that the dashboard and the API accept', () => {
+  const body = "import { test } from '@playwright/test'\ntest('x', async () => {})\n"
+  const summary = () => ({ tests: 0, monitors: 0, jobs: 0, variables: 0, tags: 0, notificationProviders: 0, statusPages: 0, requirements: 0, onCallSchedules: 0, escalationPolicies: 0, skipped: 0, skippedResources: [], warnings: [], files: [] as string[], backups: [], errors: [] as string[] })
+  const clientWith = (answers: Record<string, unknown>) => {
+    const fake = fakeClient()
+    return { ...fake, get: async (path: string) => (path in answers ? answers[path] : path === '/api/requirements' ? { data: { data: [], total: 0 } } : fake.get(path)) } as unknown as ApiClient
+  }
+
+  it.each([
+    ['a brace at the start', { title: '{env} sign-in' }, body],
+    ['the end of a comment', { title: 'glob src/*/x' }, body],
+    ['a line break', { title: 'one\ntwo' }, body],
+    ['a JSDoc header', { title: '{env} sign-in' }, `/**\n * @title old\n * Checks it.\n */\n${body}`],
+    ['stale annotations in the script', { title: 'Plain' }, `// @title Old\n// @priority high\n// @tags smoke\n// @type api\n${body}`],
+  ])('pulls a test with %s without a change, twice', async (_name, fields, script) => {
+    const tests = [{ id: TEST_ID, type: 'browser', priority: 'low', tags: [], script, ...fields }]
+    const client = clientWith({ '/api/tests?includeScript=true': page(tests), '/api/monitors': page([]), '/api/status-pages': page([]) })
+    const config = supercheckConfigSchema.parse({ schemaVersion: '1.0', project: { organization: 'org', project: 'project' } })
+    pullTests(tests as never, dir, summary())
+    expect(reconcile(buildLocalResources(config, dir), await fetchRemoteResources(client)).flatMap((change) => change.details ?? [change.action])).toEqual(['no-change'])
+    const again = summary()
+    pullTests(tests as never, dir, again)
+    expect(again.files).toEqual([])
+  })
+
+  it('ignores the spaces the server trims, and an empty text it stores as unset', () => {
+    const local = [
+      { id: MONITOR_ID, type: 'monitor' as const, name: 'API', definition: { type: 'http_request', description: '', alertConfig: { enabled: true, customMessage: 'Call Sam.\n' } } },
+      { id: REQ_ID, type: 'variable' as const, name: 'URL', definition: { key: 'URL', value: 'x', description: '' } },
+    ]
+    const remote = [
+      { id: MONITOR_ID, type: 'monitor' as const, name: 'API', raw: { type: 'http_request', description: null, alertConfig: { enabled: true, customMessage: 'Call Sam.' } } },
+      { id: REQ_ID, type: 'variable' as const, name: 'URL', raw: { key: 'URL', value: 'x', description: null } },
+    ]
+    expect(reconcile(local, remote).flatMap((change) => change.details ?? [change.action])).toEqual(['no-change', 'no-change'])
+  })
+
+  it('keeps a status page with spaces around its texts and two components of one name', async () => {
+    const row = { ...statusPageRow, headline: ' Acme ', pageDescription: 'All systems\n' }
+    const components = [{ id: COMP_ID, name: 'API', description: 'EU', position: 0, monitorIds: [] }, { id: COMP_ID_2, name: 'API', description: 'US', position: 1, monitorIds: [] }]
+    const client = clientWith({ '/api/tests?includeScript=true': page([]), '/api/monitors': page([]), '/api/status-pages': page([row]), [`/api/status-pages/${PAGE_ID}`]: { data: { statusPage: row, components } } })
+    const config = supercheckConfigSchema.parse({ schemaVersion: '1.0', project: { organization: 'org', project: 'project' }, statusPages: buildStatusPageDefinitions([{ ...row, components }] as never) })
+    const [change] = reconcile(buildLocalResources(config, dir), await fetchRemoteResources(client))
+    expect(change.details ?? change.action).toBe('no-change')
+    expect(() => validateStatusPageDefinition(change.local!.definition, 'Acme')).not.toThrow()
+    expect(() => validateStatusPageDefinition({ components: [components[0], { name: 'API' }] }, 'Acme')).toThrow('two components named "API"')
   })
 })

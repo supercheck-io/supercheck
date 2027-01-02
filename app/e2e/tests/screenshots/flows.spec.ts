@@ -42,7 +42,6 @@ test('create HTTP monitor', async ({ page }, testInfo) => {
   await open(page, '/monitors/create');
   await frame('choose-type');
   await open(page, '/monitors/create?type=http_request');
-  await page.getByLabel(/^Title/).first().fill('Checkout API');
   await page.getByLabel(/^(URL|Target)/).first().fill('https://shop.example.com/api/health');
   await frame('filled');
 });
@@ -56,7 +55,7 @@ test('new status update', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: 'New status update' }).click();
   const dialog = page.getByRole('dialog', { name: 'New status update' });
   await dialog.getByLabel('Title *').fill('Degraded checkout performance');
-  await dialog.getByLabel('Initial Message *').fill('We are investigating slow checkout requests.');
+  await dialog.getByLabel('Initial message *').fill('We are investigating slow checkout requests.');
   await frame('dialog');
 });
 
@@ -74,7 +73,7 @@ test('invite member', async ({ page }, testInfo) => {
   const frame = frames(page, testInfo, 'invite-member');
   await open(page, '/org-admin?tab=members');
   await frame('members');
-  await page.getByRole('button', { name: 'Invite Member' }).first().click();
+  await page.getByRole('button', { name: 'Invite member' }).first().click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('dialog').getByLabel(/email/i).first().fill('teammate@example.com');
   await frame('dialog');
@@ -83,7 +82,7 @@ test('invite member', async ({ page }, testInfo) => {
 test('add variable', async ({ page }, testInfo) => {
   const frame = frames(page, testInfo, 'add-variable');
   await open(page, '/variables');
-  await page.getByRole('button', { name: 'Add Variable' }).first().click();
+  await page.getByRole('button', { name: 'Add variable' }).first().click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await frame('dialog');
 });
@@ -100,7 +99,7 @@ test('create status page', async ({ page }, testInfo) => {
   const frame = frames(page, testInfo, 'create-status-page');
   await open(page, '/status-pages');
   await page.getByTestId('create-status-page-button').click();
-  const dialog = page.getByRole('dialog', { name: 'Create Status Page' });
+  const dialog = page.getByRole('dialog', { name: 'Create status page' });
   await dialog.getByPlaceholder('My Service Status').fill('Checkout status');
   await dialog.getByPlaceholder('Service Status Dashboard').fill('Checkout and payments');
   await frame('dialog');
@@ -122,9 +121,8 @@ test('monitor check results filters', async ({ page }, testInfo) => {
 test('invalid monitor URL', async ({ page }, testInfo) => {
   const frame = frames(page, testInfo, 'invalid-monitor-url');
   await open(page, '/monitors/create?type=http_request');
-  await page.getByLabel(/^Title/).first().fill('Checkout API');
   await page.getByLabel(/^(URL|Target)/).first().fill('not-a-url');
-  await page.getByRole('button', { name: /^Next:/ }).click();
+  await page.getByRole('button', { name: 'Create monitor' }).click();
   await expect(page.getByText(/Target must be a valid http/)).toBeVisible();
   await frame('error');
 });
@@ -133,8 +131,8 @@ test('invalid status page', async ({ page }, testInfo) => {
   const frame = frames(page, testInfo, 'invalid-status-page');
   await open(page, '/status-pages');
   await page.getByTestId('create-status-page-button').click();
-  const dialog = page.getByRole('dialog', { name: 'Create Status Page' });
-  await dialog.getByRole('button', { name: 'Create Status Page' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create status page' });
+  await dialog.getByRole('button', { name: 'Create status page' }).click();
   await expect(dialog.getByText('Title is required')).toBeVisible();
   await frame('error');
 });
@@ -142,7 +140,7 @@ test('invalid status page', async ({ page }, testInfo) => {
 test('invalid monitor id', async ({ page }, testInfo) => {
   const frame = frames(page, testInfo, 'invalid-monitor-id');
   await open(page, '/monitors/00000000-0000-4000-8000-000000000000');
-  await expect(page.getByRole('heading', { name: 'Page Not Found' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   await frame('not-found');
 });
 
@@ -207,9 +205,9 @@ for (const connector of ['GitHub', 'Kubernetes', 'Prometheus', 'Grafana', 'Datad
   test(`connector ${connector}`, async ({ page }, testInfo) => {
     const frame = frames(page, testInfo, `connector-${connector.toLowerCase()}`);
     await open(page, '/org-admin?tab=integrations');
-    await page.getByRole('button', { name: 'Add connector', exact: true }).first().click();
-    const dialog = page.getByRole('dialog', { name: 'Add connector' });
-    await dialog.getByLabel('Connector type').click();
+    await page.getByRole('button', { name: 'Add integration', exact: true }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Add integration' });
+    await dialog.getByLabel('Integration type').click();
     if (connector === 'GitHub') await frame('catalog');
     await page.getByRole('option', { name: connector, exact: true }).click();
     await frame('form');

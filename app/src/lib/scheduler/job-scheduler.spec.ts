@@ -489,7 +489,7 @@ describe("scheduled job bookkeeping", () => {
     expect(sets).toContainEqual(expect.objectContaining({ nextRunAt: expect.any(Date) }));
   });
 
-  it("restores the job status when enqueueing fails", async () => {
+  it("does not leave the job running when enqueueing fails", async () => {
     const { prepareJobTestScripts } = jest.requireMock("@/lib/job-execution-utils");
     prepareJobTestScripts.mockResolvedValue({
       testScripts: [{ id: "t1", name: "T", script: "x", type: "browser" }],
@@ -502,7 +502,9 @@ describe("scheduled job bookkeeping", () => {
     const { addJobToQueue } = jest.requireMock("@/lib/queue");
     addJobToQueue.mockRejectedValue(new Error("queue down"));
     await expect(processScheduledJob(scheduledJob)).resolves.toEqual({ success: false });
-    expect(sets).toContainEqual({ status: "idle" });
+    // Recomputed from the runs, after the run is failed.
+    expect(sets.at(-1)).toEqual({ status: expect.anything() });
+    expect(sets.at(-1)).not.toEqual({ status: "running" });
   });
 
   it("removes the repeatable and creates no run when the project is soft-deleted", async () => {

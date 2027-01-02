@@ -9,6 +9,7 @@ import {
   seedMonitor,
 } from '../../monitor-control/pg-test-database';
 import { RUN_CANCELLATION_MARKER } from '../../common/services/cancellation.service';
+import { WORKER_INTERRUPTED_ERROR } from '../../common/security/container-executor.service';
 import { DbService } from './db.service';
 
 jest.setTimeout(120_000);
@@ -119,6 +120,29 @@ suite('DbService.syncJobStatusFromRuns (PostgreSQL)', () => {
       .where(eq(schema.jobs.id, jobId));
     expect(job.lastRunAt?.toISOString()).toBe(passedAt.toISOString());
   });
+
+  it.each([RUN_CANCELLATION_MARKER, WORKER_INTERRUPTED_ERROR])(
+    'keeps the last real result when a newer run says nothing, and still moves lastRunAt: %s',
+    async (errorDetails) => {
+      const completedAt = new Date('2026-01-01T00:02:30Z');
+      const stopped = await run('error', '2026-01-01T00:02:00Z');
+      await testDb.db
+        .update(schema.runs)
+        .set({ errorDetails, completedAt })
+        .where(eq(schema.runs.id, stopped));
+      await setJob('running');
+      await service.syncJobStatusFromRuns(jobId);
+      expect(await jobStatus()).toBe('pending');
+      await run('passed', '2026-01-01T00:01:00Z');
+      await service.syncJobStatusFromRuns(jobId);
+      expect(await jobStatus()).toBe('passed');
+      const [job] = await testDb.db
+        .select({ lastRunAt: schema.jobs.lastRunAt })
+        .from(schema.jobs)
+        .where(eq(schema.jobs.id, jobId));
+      expect(job.lastRunAt?.toISOString()).toBe(completedAt.toISOString());
+    },
+  );
 
   it('leaves the status unchanged when the job has no runs', async () => {
     const before = await jobStatus();

@@ -41,7 +41,7 @@ it("searches tags, previews setup and applies exactly the visible choice", () =>
     template.code,
   );
   expect(screen.getByText(template.setup!)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Apply Template" }));
+  fireEvent.click(screen.getByRole("button", { name: "Apply template" }));
   expect(props.onApply).toHaveBeenCalledWith(template.code);
   expect(props.onOpenChange).toHaveBeenCalledWith(false);
 });
@@ -51,7 +51,7 @@ it("blocks empty searches and resets on reopening", () => {
     target: { value: "no-such-template" },
   });
   expect(screen.getByRole("status")).toHaveTextContent("No matching templates");
-  expect(screen.getByRole("button", { name: "Apply Template" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Apply template" })).toBeDisabled();
   rerender(<TemplateDialog {...props} open={false} />);
   rerender(<TemplateDialog {...props} />);
   expect(screen.getByRole("textbox", { name: "Search templates" })).toHaveValue(
@@ -63,7 +63,7 @@ it("updates selection and editor language when test type changes", () => {
   rerender(<TemplateDialog {...props} testType="performance" />);
   const first = getTemplatesByType("performance")[0];
   expect(screen.getByLabelText("javascript preview")).toHaveValue(first.code);
-  fireEvent.click(screen.getByRole("button", { name: "Apply Template" }));
+  fireEvent.click(screen.getByRole("button", { name: "Apply template" }));
   expect(props.onApply).toHaveBeenCalledWith(first.code);
 });
 it("changes preview through radio selection without applying", () => {

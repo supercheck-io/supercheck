@@ -33,6 +33,7 @@ import {
 } from "@/lib/execution-api-responses";
 import { requireSameOriginRequest } from "@/lib/security/same-origin";
 import { isDeletingError } from "@/lib/deletion/errors";
+import { syncJobStatusFromRuns } from "@/lib/job-status-sync";
 
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { readJsonBody } from "@/lib/http/read-capped-json";
@@ -40,6 +41,8 @@ import { isUuid } from "@/lib/uuid";
 export async function POST(request: NextRequest) {
   let jobId: string | null = null;
   let runId: string | null = null;
+  // The worker settles the job status of a run it was given; the rest is settled here.
+  let admitted = false;
 
   try {
     // Check authentication and get project context
@@ -224,6 +227,8 @@ export async function POST(request: NextRequest) {
       throw insertError;
     }
 
+    // Also while it waits for a free slot. Before it is queued: a fast worker may set the final status.
+    await syncJobStatusFromRuns(db, jobId).catch((error) => console.error("Failed to mark the job as running:", { jobId, error }));
     console.log(`[${jobId}/${runId}] Created queued run record: ${runId}`);
 
     // Notify listeners that this job is running
@@ -415,6 +420,7 @@ export async function POST(request: NextRequest) {
         };
 
         const queueResult = await addK6JobToQueue(k6Task, "k6-job-execution");
+        admitted = true;
         
         // Update run status based on actual queue result
         try {
@@ -449,6 +455,7 @@ export async function POST(request: NextRequest) {
         };
 
         const queueResult = await addJobToQueue(task);
+        admitted = true;
         
         // Update run status based on actual queue result
         try {
@@ -560,5 +567,9 @@ export async function POST(request: NextRequest) {
       },
       { status: 500 }
     );
+  } finally {
+    if (jobId && runId && !admitted) {
+      await syncJobStatusFromRuns(db, jobId).catch((error) => console.error("Failed to settle the job status:", { jobId, error }));
+    }
   }
 }

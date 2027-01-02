@@ -514,6 +514,8 @@ describe("direct connectors", () => {
       source: "sentry",
       title: "Sentry issue: Checkout timeout",
       sourceUri: "https://sentry.example.com/issues/123",
+      // Sentry's count covers the whole life of the issue, not the incident window.
+      summary: "CHECKOUT-1 · checkout.views.pay · unresolved · 42 event(s) since first seen",
       evidenceType: "event",
       metadata: expect.objectContaining({ severity: "error" }),
     });
@@ -578,7 +580,7 @@ describe("direct connectors", () => {
   });
 
   it("validates Datadog with an endpoint that needs both keys and names the site on 403", async () => {
-    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 403 }) as unknown as typeof fetch;
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 403, headers: new Headers() }) as unknown as typeof fetch;
 
     const connector = createDirectConnector({
       ...baseDefinition,
@@ -925,7 +927,7 @@ describe("direct connectors", () => {
   });
 
   it("authenticates to Elasticsearch with the ApiKey scheme for an API key", async () => {
-    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ hits: { hits: [] } }) }) as unknown as typeof fetch;
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ cluster_name: "logs", status: "green", hits: { hits: [] } }) }) as unknown as typeof fetch;
     const secret = Buffer.from("VuaCfGcBCdbkQm-e5aOx:ui2lp2axTNmsyakw9tvNnw").toString("base64");
     const connector = createDirectConnector({
       ...baseDefinition,
@@ -1136,7 +1138,7 @@ describe("direct connectors", () => {
         "https://tempo.example.com/api/traces/4bf92f3577b34da6a3ce929d0e0e4736",
       evidenceType: "trace",
       summary:
-        "4bf92f3577b34da6a3ce929d0e0e4736 · duration 1.24s · services checkout, payments",
+        "4bf92f3577b34da6a3ce929d0e0e4736 · duration 1.24s · services checkout, payments · error · attributes http.status_code=500, status=error",
       metadata: expect.objectContaining({
         severity: "error",
         tags: expect.arrayContaining([
@@ -1315,6 +1317,13 @@ describe("direct connectors", () => {
         ),
       }),
     );
+  });
+
+  it("reports a GitLab search without a project as a query mistake", async () => {
+    global.fetch = jest.fn();
+    const connector = createDirectConnector({ ...baseDefinition, type: "gitlab", credential: { secret: "gitlab-token" } });
+    await expect(connector.search({ ...params, query: "deploy" })).rejects.toThrow(ConnectorQueryRejectedError);
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 
   it("normalizes GitLab project commits with a read-only private token", async () => {
@@ -1506,5 +1515,134 @@ describe("direct connectors", () => {
       expect(await connector.search({ ...params, query })).toHaveLength(5);
       expect(connector.lastSearchTruncated).toBe(true);
     });
+  });
+});
+
+describe("a 200 reply from something other than the provider", () => {
+  const originalFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+  const connector = (type: ConnectorDefinition["type"]) =>
+    createDirectConnector({
+      id: "c1", type, riskLevel: "low", permissionLevel: "read", sideEffectLevel: "none",
+      surfaces: [], evidenceTypes: [], requires: [], status: "valid", scopedServiceIds: ["s1"],
+      defaultTimeWindowMinutes: 60, outputLimits: { maxRows: 5, maxBytes: 10_000, maxSeconds: 5 },
+      endpointUrl: "https://source.example.com", credential: { secret: "s", apiKey: "a", applicationKey: "b" },
+    });
+  const search: ConnectorSearchParams = {
+    query: "up", serviceId: "s1", filters: { namespace: "shop" },
+    timeWindow: { start: new Date("2026-06-21T10:00:00Z"), end: new Date("2026-06-21T11:00:00Z") },
+    budget: { maxRows: 5, maxBytes: 10_000, maxSeconds: 5, maxCost: 0 },
+  };
+
+  it.each(["prometheus", "grafana", "elasticsearch", "tempo", "loki", "kubernetes"] as const)(
+    "fails %s validation and search on a gateway denial", async (type) => {
+      global.fetch = jest.fn(async () => Response.json({ error: "Access denied" }));
+      await expect(connector(type).validate()).resolves.toMatchObject({
+        status: expect.not.stringMatching(/^valid$/),
+        message: expect.stringContaining("Check the URL and access"),
+      });
+      await expect(connector(type).search(search)).rejects.toThrow("Check the URL and access");
+    },
+  );
+
+  it.each([
+    ["github", "repo:acme/checkout"],
+    ["gitlab", "project:acme/checkout"],
+    ["sentry", "is:unresolved"],
+    ["pagerduty", "*"],
+    ["datadog", "*"],
+    ["jira", "checkout"],
+    ["confluence", "checkout"],
+    ["notion", "checkout"],
+  ] as const)("does not read a gateway denial from %s as nothing found", async (type, query) => {
+    global.fetch = jest.fn(async () => Response.json({ error: "Access denied" }));
+    await expect(connector(type).search({ ...search, query })).rejects.toThrow("Check the URL and access");
+  });
+
+  it.each(["github", "gitlab", "sentry", "pagerduty", "datadog"] as const)("does not pass the %s connection test on a gateway denial", async (type) => {
+    global.fetch = jest.fn(async () => Response.json({ error: "Access denied" }));
+    await expect(connector(type).validate()).resolves.not.toMatchObject({ status: "valid" });
+  });
+
+  it.each([
+    [{ "x-ratelimit-remaining": "0" }, "unreachable", "rate limit reached (HTTP 403)"],
+    [{ "retry-after": "60" }, "unreachable", "rate limit reached (HTTP 403)"],
+    [{ "x-ratelimit-remaining": "42" }, "invalid_credentials", "credentials rejected with HTTP 403"],
+  ])("tells a GitHub rate limit, also sent as 403, from a refused token (%j)", async (headers, status, message) => {
+    global.fetch = jest.fn(async () => new Response("{}", { status: 403, headers: headers as Record<string, string> }));
+    await expect(connector("github").validate()).resolves.toMatchObject({ status, message });
+    await expect(connector("github").search({ ...search, query: "repo:acme/checkout" })).rejects.toThrow(message);
+  });
+
+  it("does not turn a rate limit sent as 403 into refused Datadog keys", async () => {
+    global.fetch = jest.fn(async () => new Response("{}", { status: 403, headers: { "retry-after": "60" } }));
+    await expect(connector("datadog").validate()).resolves.toMatchObject({ status: "unreachable", message: "rate limit reached (HTTP 403)" });
+  });
+
+  it("fails CloudWatch validation and search on a sign-in page", async () => {
+    global.fetch = jest.fn(async () => new Response("<html>Sign in</html>"));
+    await expect(connector("aws_cloudwatch").validate()).resolves.toMatchObject({
+      message: expect.stringContaining("Check the URL and access"),
+    });
+    await expect(connector("aws_cloudwatch").search({ ...search, query: "*" })).rejects.toThrow("Check the URL and access");
+  });
+
+  it.each([
+    ["prometheus", { status: "success", data: { result: null } }],
+    ["loki", { status: "success", data: { resultType: "streams", result: null } }],
+    ["kubernetes", { kind: "PodList", items: null }],
+    ["tempo", { traces: null }],
+  ] as const)("reads a null list from %s as no matches", async (type, body) => {
+    global.fetch = jest.fn(async () => Response.json(body));
+    await expect(connector(type).search(search)).resolves.toEqual([]);
+  });
+
+  it("does not take any status field as Elasticsearch health", async () => {
+    global.fetch = jest.fn(async () => Response.json({ status: "error", message: "Access denied" }));
+    await expect(connector("elasticsearch").validate()).resolves.not.toMatchObject({ status: "valid" });
+  });
+
+  it("accepts the empty answer Tempo gives when nothing matches", async () => {
+    for (const body of [{}, { metrics: { inspectedBytes: "0" } }]) {
+      global.fetch = jest.fn(async () => Response.json(body));
+      await expect(connector("tempo").validate()).resolves.toMatchObject({ status: "valid" });
+      await expect(connector("tempo").search({ ...search, query: "{}" })).resolves.toEqual([]);
+    }
+  });
+
+  it("marks a Tempo trace as failed from its error spans, not from a name with error in it", async () => {
+    const spans = (key: string, stringValue: string) => ({ spanSets: [{ spans: [{ attributes: [{ key, value: { stringValue } }] }] }] });
+    global.fetch = jest.fn(async () => Response.json({
+      traces: [
+        { traceID: "named", rootServiceName: "error-reporter", ...spans("status", "ok") },
+        { traceID: "counted", rootServiceName: "checkout", serviceStats: { checkout: { spanCount: 4, errorCount: 2 } } },
+        { traceID: "matched", rootServiceName: "checkout", ...spans("status", "error") },
+      ],
+    }));
+    const evidence = await connector("tempo").search({ ...search, query: "{}" });
+    expect(evidence.map((item) => item.metadata.severity)).toEqual([undefined, "error", "error"]);
+    expect(evidence[1].summary).toContain("error");
+  });
+
+  it("reads an Elasticsearch time stored as a number", async () => {
+    const at = Date.parse("2026-06-21T10:30:00Z");
+    global.fetch = jest.fn(async () => Response.json({ hits: { hits: [at, at / 1000, "2026-06-21T10:30:00Z"].map((time, index) => ({ _id: String(index), _source: { "@timestamp": time, message: "boom" } })) } }));
+    const evidence = await connector("elasticsearch").search(search);
+    expect(evidence.map((item) => item.metadata.timestamp?.getTime())).toEqual([at, at, at]);
+  });
+
+  it("leaves tickets created after a past window out of a Jira search", async () => {
+    jest.spyOn(Date, "now").mockReturnValue(search.timeWindow.end.getTime() + 86_400_000);
+    global.fetch = jest.fn(async () => Response.json({ issues: [] }));
+    await connector("jira").search({ ...search, query: "*" });
+    await connector("jira").search({ ...search, query: "*", timeWindow: { ...search.timeWindow, end: new Date(Date.now()) } });
+    const sent = jest.mocked(global.fetch).mock.calls.map(([url]) => new URL(String(url)).searchParams.get("jql"));
+    expect(sent).toEqual([
+      'updated >= "-1500m" AND created <= "-1440m" ORDER BY updated DESC',
+      'updated >= "-1500m" ORDER BY updated DESC',
+    ]);
+    jest.restoreAllMocks();
   });
 });

@@ -13,6 +13,7 @@ const target = path.join(root, "worker/src/private-agent/providers");
 const prettier = path.join(root, "worker/node_modules/.bin/prettier");
 const files = [
   "provider-core",
+  "redaction",
   "jaeger",
   "newrelic",
   "splunk",

@@ -5,7 +5,8 @@ import { statusPages } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { z } from "zod";
 import { PROJECT_MISMATCH_MESSAGE, requireProjectContext } from "@/lib/project-context";
-import { requirePermissions } from "@/lib/rbac/middleware";
+import { permissionDeniedResult } from "@/lib/deletion/org-state";
+import { hasPermission } from "@/lib/rbac/middleware";
 import { revalidatePath } from "next/cache";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { deleteStatusPageImagesQuietly, pruneStatusPageLogosQuietly } from "@/lib/status-page-assets";
@@ -25,10 +26,9 @@ export async function updateStatusPageSettings(data: UpdateSettingsInput, expect
   try {
     const { userId, organizationId, project } = await requireProjectContext();
     if (expectedProjectId && expectedProjectId !== project.id) return { success: false, message: PROJECT_MISMATCH_MESSAGE };
-    await requirePermissions(
-      { status_page: ["update"] },
-      { organizationId, projectId: project.id }
-    );
+    if (!(await hasPermission("status_page", "update", { organizationId, projectId: project.id }))) {
+      return await permissionDeniedResult(organizationId, "Insufficient permissions to change status page settings");
+    }
 
     // Validate the page id here so an invalid id is reported before any lookups
     const idResult = updateSettingsSchema.shape.statusPageId.safeParse(data?.statusPageId);
@@ -47,7 +47,7 @@ export async function updateStatusPageSettings(data: UpdateSettingsInput, expect
     );
 
     if (!result.ok) {
-      return { success: false, message: result.message, code: result.code };
+      return { success: false, message: result.message, code: result.code, ...(result.field && { field: result.field }) };
     }
 
     // Revalidate paths
@@ -70,10 +70,9 @@ export async function updateStatusPageSettings(data: UpdateSettingsInput, expect
 export async function resetBrandingToDefaults(statusPageId: string) {
   try {
     const { userId, organizationId, project } = await requireProjectContext();
-    await requirePermissions(
-      { status_page: ["update"] },
-      { organizationId, projectId: project.id }
-    );
+    if (!(await hasPermission("status_page", "update", { organizationId, projectId: project.id }))) {
+      return await permissionDeniedResult(organizationId, "Insufficient permissions to change status page settings");
+    }
 
     // Validate UUID format
     if (!z.string().guid().safeParse(statusPageId).success) {

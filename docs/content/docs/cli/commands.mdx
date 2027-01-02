@@ -35,7 +35,7 @@ Minimum versions (`supercheck --version`):
 - **0.7.0** (needs Supercheck 1.7.0): `incident note`, `incident status`, `incident postmortem-save`, `heartbeat ping --exit-code`, heartbeat `--cron` and `--timezone`.
 - **0.8.0** (needs Supercheck 1.8.0): `deployments`, `status-incident`, `incident resolve --publish`, `maintenance create --start now`, and the `monitor create`/`update` location, SSL, request and alert flags.
 - **0.9.0:** `tag update`, and `var upload` replaces an existing file variable.
-- **Newer than 0.9.0:** `completion`, `job get --include-script`, `job keys delete --force`, `monitor update --port` and `--test-id`, `monitor update --protocol` for port checks, service names in `maintenance --service`, the `on-call` commands, and `incident paging`, `incident escalate` and `incident pass`.
+- **0.10.0:** `completion`, `job get --include-script`, `job keys delete --force`, `monitor create`/`update --runbook-url`, `monitor update --port` and `--test-id`, `monitor update --protocol` for port checks, service names in `maintenance --service`, the `on-call` commands, and `incident paging`, `incident escalate` and `incident pass`. The on-call and paging commands also need Supercheck 1.9.0.
 
 ## Common tasks
 
@@ -67,7 +67,7 @@ Work on any command, before or after the subcommand.
 | `-v`, `--version` | Show version |
 
 - Config-aware commands (`config`, `diff`, `deploy`, `pull`, `validate`, `destroy`) also accept `--config <path>`.
-- Delete commands (`job`, `test`, `monitor`, `run`, `requirement`, `var`, `tag`, `notification`) and `destroy` need project admin or higher.
+- Delete commands (`job`, `test`, `monitor`, `run`, `requirement`, `var`, `tag`, `notification`), `token revoke` and `destroy` need project admin or higher.
 
 <Accordions>
 <Accordion title="JSON output and secret redaction" id="json-output">
@@ -96,14 +96,14 @@ Work on any command, before or after the subcommand.
 | Code | Meaning |
 |---|---|
 | `0` | Success |
-| `1` | General error: test failed, monitor down, missing required flag |
+| `1` | General error: test or run failed, partial deploy, missing required flag |
 | `2` | Authentication error: invalid or expired token |
 | `3` | Configuration error: missing config, invalid schema |
 | `4` | Network or API error: unreachable, or any API error response other than 401, such as not found (404), a conflict (409) or a 5xx. Exceptions: `whoami`, `login --token` and `link` exit `2` on 403 (the token's owner lost access), browser `login` exits `2` when the request is denied or expires, or the server has browser login turned off, and `destroy` exits `4` on any error while it lists resources, including a 401 |
 | `5` | Timeout: operation or stream idle |
 | `130` | Interrupted with Ctrl+C. `deploy` finishes the change in progress first; press it again to stop at once |
 
-- A missing required flag exits `1` and names the option (`INVALID_ARGUMENT` under `--json`). A value outside the `choices` that `--help` lists for a flag, such as `run list --status nope`, also exits `1`.
+- A missing required flag exits `1` and names the option (`INVALID_ARGUMENT` under `--json`). A value outside the `choices` that `--help` lists for a flag, such as `run list --status nope`, also exits `1`. `incident resolve` without `--summary`, `status-incident create` without `--component` and `ci init` without `--github` exit `3`.
 - Other invalid values, such as `requirement create --title Login --priority urgent`, exit `3` (`CONFIG_INVALID`). So do flags that do not go together, and a missing flag that is needed only with another one, such as `--url` in `monitor create --name API --type http_request`.
 - A declined confirmation or closed input exits `3` (`ABORTED`). A non-interactive session exits `3` with `CONFIRMATION_REQUIRED`. Review the plan, then pass `--force`.
 - `validate` exits `3` when the config lists no tests or resources. `test run --all` exits `3` when it finds no local tests.
@@ -138,6 +138,7 @@ JSON errors on stderr carry a stable `code` to branch on, plus `retryable` and `
 | `RATE_LIMITED` / `SERVICE_UNAVAILABLE` | Retryable |
 | `VALIDATION_FAILED` | The request was rejected as invalid |
 | `CONFIG_INVALID` | Local config, flags or environment failed validation, such as an unknown service name (exit `3`) |
+| `UNMANAGED_RESOURCE` | A resource with the same name exists, but the config does not own it. The error shows its ID and where to put it (exit `3`) |
 | `INVALID_ARGUMENT` | The parser rejected a flag or argument, such as a missing required one or a value outside the `choices` in `--help` (exit `1`) |
 | `COMMAND_FAILED` | Any other command failure, such as a failed test run or an API error (exit `1` or `4`; `130` when a stream is interrupted with Ctrl-C) |
 | `REQUEST_TIMEOUT` | The operation or a stream went idle too long (exit `5`); retryable |
@@ -226,11 +227,11 @@ Edits only the `organization`, `project` and default API URL written by `init`, 
 | Command | What it does | Key flags |
 |---|---|---|
 | `supercheck init` | Create `supercheck.config.ts` and the `_supercheck_/` folder | `--force`, `--skip-install`, `--skip-examples`, `--pm <manager>` (`npm`, `pnpm`, `yarn`, `bun`) |
-| `supercheck config validate` | Validate the config schema, the settings of monitors, jobs and notification providers, and status page definitions: duplicate component names and a published page without components | `--offline` |
-| `supercheck validate` | Validate local scripts (Playground rules), monitors (target, port, interval, timeout, status codes, headers, SSL check, heartbeat schedule, alert settings and unknown config keys), jobs (5-field cron, test types, tests listed twice, alert settings), notification providers (webhook URLs, email addresses) and status pages (duplicate component names and a published page without components). Lists every problem; exits `3` if there is one | `--config` |
+| `supercheck config validate` | Validate the config schema, the settings of monitors, jobs and notification providers, and status page definitions: duplicate component names (unless each has its `id`) and a published page without components | `--offline` |
+| `supercheck validate` | Validate local scripts (Playground rules), monitors (target, port, interval, timeout, status codes, headers, SSL check, heartbeat schedule, synthetic test, MCP login, alert settings and unknown config keys), jobs (5-field cron, test types, tests listed twice, alert settings), notification providers (webhook URLs, email addresses) and status pages (duplicate component names and a published page without components). Lists every problem; exits `3` if there is one | `--config` |
 | `supercheck config print` | Print the resolved config, variables expanded | `--offline` |
 
-`--offline` needs no credentials and skips project identity checks; a config file must exist. With `--json`, `validate` and `config validate` return config warnings in `warnings` and the problems in `details.problems` on error. An old setting that the server keeps, such as a job's 6-field cron, is only a warning when the resource is deployed already (it has an `id` or is in the state file). `config print` redacts webhook URLs and config headers.
+`--offline` needs no credentials and skips project identity checks; a config file must exist. `supercheck validate` has no offline mode: it needs you to be signed in when there are test scripts to check. With `--json`, `validate` and `config validate` return config warnings in `warnings` and the problems in `details.problems` on error. An old setting that the server keeps, such as a job's 6-field cron, is only a warning when the resource is deployed already (it has an `id` or is in the state file). `config print` redacts webhook URLs and config headers.
 
 ## Jobs
 
@@ -277,7 +278,7 @@ If waiting fails, resume with `supercheck run wait <run-id>`. It does not trigge
 | Command | What it does | Key flags |
 |---|---|---|
 | `run list` | List job runs. Runs from `test execute` are not listed; follow those with `run get <runId>` or `--wait` | `--page`, `--limit`, `--job <job-id>`, `--status` (`queued`, `running`, `passed`, `failed`, `error`, `blocked`, `cancelled`; `error` excludes user-cancelled runs) |
-| `run get <run-id>` | Get status, failure reason (for a failed Playwright run with no error output: the first failing test and its error), report link and, for k6 runs with a report, the console log link | — |
+| `run get <run-id>` | Get status, failure reason (for a failed Playwright run with no error output: the first failing test and its error), report link and, for k6 runs, the console log link | — |
 | `run permissions <run-id>` | Access permissions | — |
 | `run status <run-id>` | Status | — |
 | `run wait <run-id>` | Wait for a run to finish; never starts one | `--timeout <seconds>` (300) |
@@ -286,7 +287,7 @@ If waiting fails, resume with `supercheck run wait <run-id>`. It does not trigge
 | `run delete <run-id>` | Delete run and artifacts (not active runs) | `--force` |
 | `dashboard` | Project dashboard metrics: queue, monitors, jobs (with their runs), tests, k6 and system | — |
 
-`run stream` exits nonzero for failed, cancelled, blocked or missing runs. `--idle-timeout` is seconds without data. Ctrl-C cancels the stream.
+`run stream` exits nonzero for failed, cancelled, blocked or missing runs. After `--idle-timeout` seconds without data, or a dropped stream, it polls the run for up to 30 minutes. Ctrl-C cancels the stream.
 
 ### Analytics
 
@@ -423,7 +424,7 @@ Without `alertConfig`, a monitor opens incidents on failure (`sev2`, auto-resolv
 | `--slow-ms` | No | — | `mcp_server`: warn if slower than this many ms for 3 checks in a row (100-60000) |
 | `--dry-run` | No | — | Preview without creating |
 
-**Locations.** Pass `--location <code>` once per location, or a comma list (`--location eu-central,us-east`), and `--location-strategy all|majority|any` (default `majority`). On update, `--location` replaces the list; `--location-strategy` alone changes the rule of a monitor that already has locations. Find codes with `supercheck locations` (the locations enabled for your project). Codes are checked against that list before anything is sent; if the list cannot be loaded, or with `--dry-run`, the check is skipped and the server validates on save. Heartbeat monitors take no location. The same settings in `supercheck.config.ts`:
+**Locations.** Pass `--location <code>` once per location, or a comma list (`--location eu-central,us-east`), and `--location-strategy all|majority|any` (default `majority`). On update, `--location` replaces the list; `--location-strategy` alone changes the rule of a monitor that already has locations. Find codes with `supercheck locations` (every location that is switched on). Codes are checked against that list before anything is sent; if the list cannot be loaded, or with `--dry-run`, the check is skipped and the server validates on save. Heartbeat monitors take no location. The same settings in `supercheck.config.ts`:
 
 ```ts
 config: {
@@ -570,7 +571,7 @@ supercheck notification test <id> --resolve
 | Command | What it does | Key flags |
 |---|---|---|
 | `alert history` | View alert history. Alerts of a deleted monitor or job stay, with `Deleted` set | `--page` (1), `--limit` (50) |
-| `audit` | View audit logs (admin only) | `--page` (1), `--limit` (20), `--search` (by action), `--action` (filter by action type) |
+| `audit` | View audit logs (organization owners and admins only) | `--page` (1), `--limit` (20), `--search` (by action), `--action` (filter by action type) |
 
 ## Tokens and projects
 
@@ -714,7 +715,7 @@ Investigation is asynchronous: success returns a run ID. Follow it with `inciden
 
 ### Copilot
 
-Copilot is read-only. A question can have up to 4000 characters. `--live-connectors` needs connector investigation permission; without it, the answer uses stored data only. `--idle-timeout` minimum is 10 seconds. Ctrl-C cancels the stream. `--json` emits NDJSON. Streamed errors and AI-provider outages exit nonzero.
+Copilot is read-only. A question can have up to 4000 characters. `--live-connectors` needs integration investigation permission; without it, the answer uses stored data only. `--idle-timeout` minimum is 10 seconds. Ctrl-C cancels the stream. `--json` emits NDJSON. Streamed errors and AI-provider outages exit nonzero.
 
 ### Service catalog
 
@@ -724,8 +725,8 @@ Copilot is read-only. A question can have up to 4000 characters. `--live-connect
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `deployments record` | Record a deploy of a service. In GitHub Actions and GitLab CI the commit, author, run link and run reference are filled in | `--service` (required), `--env`, `--release`, `--commit`, `--message`, `--author`, `--url`, `--status`, `--ref`, `--started-at`, `--finished-at` (ISO 8601 date and time) |
-| `deployments list` | List recorded deploys, newest first | `--service`, `--env`, `--since`, `--limit` |
+| `deployments record` | Record a deploy of a service. In GitHub Actions and GitLab CI the commit, author, run link and run reference are filled in | `--service` (required), `--env` (`production`), `--release`, `--commit`, `--message`, `--author`, `--url`, `--status` (`in_progress`, `succeeded`, `failed`, `rolled_back`; default `succeeded`), `--ref`, `--started-at`, `--finished-at` (ISO 8601 date and time) |
+| `deployments list` | List recorded deploys, newest first | `--service`, `--env`, `--since`, `--limit` (50, up to 200) |
 
 `record` needs `sre_service:update`; `list` needs `sre_service:view`. `--service` must name an active service in the project's [service catalog](/docs/app/admin/ai-sre-setup#services); services are created in the dashboard. Both need CLI 0.8.0 or later and Supercheck 1.8.0 or later; an older server reports that it is too old. See [Deploy tracking](/docs/app/investigate/deployments).
 
@@ -740,8 +741,8 @@ See [On-call](/docs/app/investigate/on-call) for schedules, cover and escalation
 | `on-call log` | Recent pages, tests and shift notices | `--limit <1-200>` (default 50) |
 | `on-call schedule list` | List the organization's schedules | None |
 | `on-call schedule get <schedule>` | Show a schedule with its cover and the next 30 days of shifts | None |
-| `on-call schedule create` | Create a schedule | `--name`, `--person` (repeatable, in order), `--rotation daily\|weekly` (default `weekly`), `--day <weekday>` (weekly, default monday), `--time <HH:MM>` (default `09:00`), `--timezone <zone>` |
-| `on-call schedule update <schedule>` | Change a schedule; only the flags you pass change | `--name`, `--person` (replaces everyone), `--rotation`, `--day`, `--time`, `--timezone` |
+| `on-call schedule create` | Create a schedule | `--name`, `--person` (repeatable, in order), `--rotation daily\|weekly` (default `weekly`), `--day <weekday>` (weekly, default monday), `--time <HH:MM>` (default `09:00`), `--timezone <zone>` (default: your machine's zone) |
+| `on-call schedule update <schedule>` | Change a schedule; only the flags you pass change | `--name`, `--person` (replaces everyone), `--rotation` (from daily to weekly also needs `--day`), `--day`, `--time`, `--timezone` |
 | `on-call schedule delete <schedule>` | Delete a schedule that no escalation policy in any project uses | `--force` |
 | `on-call cover add <schedule>` | Put someone on call instead of the rotation | `--person` (required), `--until <time>` (required), `--from <time>` (default now) |
 | `on-call cover remove <schedule> <coverId>` | Remove cover; the rotation applies again | None |
@@ -751,11 +752,11 @@ See [On-call](/docs/app/investigate/on-call) for schedules, cover and escalation
 | `on-call policy update <policy>` | Change a policy; only the flags you pass change | `--name`, `--step` (replaces all steps), `--repeat <0-5>`, `--ask-again <off\|30\|60\|120\|240>`, `--project`/`--no-project`, `--service <name or UUID>` (replaces services), `--no-services` |
 | `on-call policy delete <policy>` | Delete an escalation policy; pages already in progress finish | `--force` |
 | `on-call policy test <policy>` | Send a test page to everyone the policy would page right now | None |
-| `on-call severities [sev1,sev2]` | Show which severities page people and whether the project uses the organization default, or set them | `--default` (back to the organization default) |
+| `on-call severities [sev1,sev2]` | Show which severities page people and whether the project uses the default, or set them | `--default` (back to the default) |
 
-`<schedule>` takes a name or UUID in the organization; `<policy>` takes a name or UUID in the project; `--person` takes a person from `on-call people`. If two match a name, pass the UUID. `--step` takes `schedule:<name>:<wait>`, `next:<schedule>:<wait>` (the next person in turn, after a step for the same schedule), `person:<name>:<wait>` or `channel:<UUID>:<wait>`; the wait is 1 minute to 24 hours, such as `5m` or `1h`. `--repeat` is how many more times all steps run before project admins are emailed. `--ask-again` is how many minutes after an acknowledge that person is asked if they are still on it. `on-call severities` takes `sev1`, `sev2`, `sev3` or `sev4`, comma-separated, at least one. With no list it shows the effective severities; with a list it sets the project's own.
+`<schedule>` takes a name or UUID in the organization; `<policy>` takes a name or UUID in the project; `--person` takes a person from `on-call people`. If two match a name, pass the UUID. `--step` takes `schedule:<name>:<wait>`, `next:<schedule>:<wait>` (the next person in turn, after a step for the same schedule), `person:<name>:<wait>` or `channel:<UUID>:<wait>`; the wait is 1 minute to 24 hours, such as `5m` or `1h`. A policy pages nobody until you pass `--project` or `--service`. `--repeat` is how many more times all steps run before project admins are paged. `--ask-again` is how many minutes after an acknowledge that person is asked if they are still on it. `on-call severities` takes `sev1`, `sev2`, `sev3` or `sev4`, comma-separated, at least one. With no list it shows the effective severities; with a list it sets the project's own.
 
-`--from` and `--until` take ISO 8601 date-times, such as `2026-11-20T09:00`. Local time is used when they have no offset. `on-call policy test` needs the policy saved and emails the people the policy would page now.
+`--from` and `--until` take ISO 8601 date-times, such as `2026-11-20T09:00`. Local time is used when they have no offset. `on-call policy test` needs the policy saved and sends a real test page to the people the policy would page now.
 
 ```bash
 supercheck on-call schedule create --name Primary --person Sam --person Priya \
@@ -764,7 +765,7 @@ supercheck on-call cover add Primary --person Alex --until 2026-11-21T09:00
 supercheck on-call policy create --name Production --step "schedule:Primary:5m" \
   --step "person:Sam:10m" --repeat 1 --project
 supercheck on-call policy test Production
-supercheck on-call severities sev1,sev2
+supercheck on-call severities
 supercheck on-call severities sev1,sev2
 supercheck on-call severities --default
 supercheck incident paging 42
@@ -781,7 +782,7 @@ supercheck incident pass 42 --to Sam
 | `pull` | Pull remote resources into config and files | `--dry-run`, `--force`, `--tests-only`, `--config-only`, `--skip-install` (skip dependency install when initializing a project) |
 | `diff` | Preview local vs server | `--delete` |
 | `deploy` | Push config | `--dry-run`, `--delete`, `--no-delete`, `--force`, `--verify`, `--verify-timeout <seconds>` |
-| `destroy` | Delete every resource whose ID is in the config, plus tests whose ID is in the name of a test file matching `testMatch`, including notification providers, requirements, status pages, and escalation policies. Never deletes schedules | `--dry-run`, `--force` |
+| `destroy` | Delete every config resource whose ID is in the config or in `supercheck.state.json`, plus tests whose ID is in the name of a test file matching `testMatch`, including notification providers, requirements, status pages, and escalation policies. Never deletes schedules | `--dry-run`, `--force` |
 
 ```bash
 supercheck pull --dry-run
@@ -802,6 +803,7 @@ With resources to remove, `supercheck destroy` needs `--force` to delete or `--d
 
 - Pruning includes resources created outside this config and components absent from a declared list. It never deletes an on-call schedule, because schedules are shared by the organization.
 - It never deletes a resource whose type, alert severity, status or priority this CLI version does not know, or a test with no script. `pull` skips such a resource. `--delete` keeps it with a warning, together with what it uses: a kept job's tests and tags.
+- It stops when a test to delete still has its file, so a file that was not read does not delete its test.
 
 </Accordion>
 <Accordion title="supercheck pull: files, backups and overwrites" id="supercheck-pull">
@@ -868,7 +870,7 @@ mkdir -p ~/.config/fish/completions; supercheck completion fish > ~/.config/fish
 <Accordions>
 <Accordion title="supercheck doctor: checks, --strict and --fix" id="supercheck-doctor">
 
-Checks: **Node.js**, **@playwright/test**, **Playwright browsers** (chromium), **k6** (optional), **Authentication** (a valid stored token) and **Configuration** (`supercheck.config.ts` exists; read as text, never executed, so computed values are only noted).
+Checks: **Node.js**, **@playwright/test**, **Playwright browsers** (chromium), **k6** (required when the config has a `k6` section, as the one from `supercheck init` does), **Authentication** (a valid stored token) and **Configuration** (`supercheck.config.ts` exists; read as text, never executed, so computed values are only noted).
 
 - If `supercheck.config.ts` names a different API than the one in use, doctor says so and does not send your token to the URL in a repository. Set `SUPERCHECK_URL` (or run `supercheck login --url ...`) to verify against it.
 - Doctor verifies stored credentials against the server. Offline, `authenticated` and `ready` are `false` while `cloudCredentialsPresent` stays `true`.

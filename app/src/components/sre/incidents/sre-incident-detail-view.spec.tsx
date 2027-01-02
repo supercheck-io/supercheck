@@ -386,6 +386,19 @@ it("uses the linked service ID even when its display name is missing", () => {
     expect(within(sheet).queryByText(/^Confidence:/)).not.toBeInTheDocument();
   });
 
+  it("marks a partial run on both tabs, without a confidence rating", () => {
+    const detail = detailFixture();
+    detail.latestInvestigation = {
+      ...detail.latestInvestigation!,
+      partial: true,
+      structured: { outcome: "identified", confidence: 0.92, conclusion: "Bad deploy.", nextChecks: [], topEvidenceIds: [], downgraded: false },
+    };
+    render(<SreIncidentDetailView detail={detail} services={[]} initialTab="investigation" />);
+    expect(within(investigationTab()).getByText(/^Partial result/)).toBeInTheDocument();
+    expect(within(screen.getByTestId("incident-ai-summary")).getByText(/^Partial result/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Confidence:/)).not.toBeInTheDocument();
+  });
+
   it("shows three next steps and the rest on request, with the outcome shown once", () => {
     const detail = detailFixture();
     detail.latestInvestigation = {
@@ -651,7 +664,6 @@ it("uses the linked service ID even when its display name is missing", () => {
     render(<SreIncidentDetailView detail={detailFixture()} services={[]} />);
     const summary = screen.getByTestId("incident-ai-summary");
     expect(summary).toHaveTextContent("Latency correlates with monitor failures.");
-    expect(summary).toHaveTextContent("Confidence: Medium");
     expect(
       summary.compareDocumentPosition(screen.getByText("Mock timeline")) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -660,6 +672,18 @@ it("uses the linked service ID even when its display name is missing", () => {
     expect(screen.getByRole("button", { name: "Post to status page" })).toBeInTheDocument();
     // Back control matches the monitor and job detail pages.
     expect(screen.getByRole("link", { name: "Back to incidents" })).toHaveAttribute("href", "/incidents");
+  });
+
+  it("never rates a plain-text answer with the confidence of an earlier investigation", () => {
+    const detail = detailFixture();
+    detail.incident.confidenceScore = "0.8200";
+    detail.latestInvestigation!.summary = "I cannot assist with that request.";
+    render(<SreIncidentDetailView detail={detail} services={[]} />);
+    expect(screen.getByTestId("incident-ai-summary")).toHaveTextContent("I cannot assist");
+    expect(document.body).not.toHaveTextContent("Confidence: ");
+    openTab("Investigation");
+    expect(document.body).toHaveTextContent("I cannot assist");
+    expect(document.body).not.toHaveTextContent("Confidence: ");
   });
 
   it("hides acknowledge once acknowledged and shows MTTA in the sidebar", () => {

@@ -77,6 +77,32 @@ it("commits the real audit row and clears all affected sessions while preserving
   expect(sessions.find(s => s.token === "other")?.activeOrganizationId).toBe(otherOrganizationId);
   expect(await mockDatabase.select().from(schema.auditLogs)).toEqual(expect.arrayContaining([expect.objectContaining({ action: "member_left", userId, organizationId })]));
 });
+it("deletes the leaver's CLI tokens of this organization and keeps those of their other organizations", async () => {
+  const [personal] = await mockDatabase.insert(schema.projects).values({ organizationId: otherOrganizationId, name: "Personal" }).returning();
+  const dates = { createdAt: new Date(), updatedAt: new Date() };
+  await mockDatabase.insert(schema.apikey).values([
+    { name: "team", key: "team", referenceId: userId, projectId, ...dates },
+    { name: "personal", key: "personal", referenceId: userId, projectId: personal.id, ...dates },
+  ]);
+  await leaveOrganization(organizationId);
+  expect(await mockDatabase.select({ name: schema.apikey.name, enabled: schema.apikey.enabled }).from(schema.apikey)).toEqual([{ name: "personal", enabled: true }]);
+});
+it("disconnects the leaver's AI apps from this organization, and keeps those of their other organizations", async () => {
+  const [personal] = await mockDatabase.insert(schema.projects).values({ organizationId: otherOrganizationId, name: "Personal" }).returning();
+  const clientId = "agent";
+  await mockDatabase.insert(schema.oauthClient).values({ clientId, redirectUris: ["http://127.0.0.1/callback"] });
+  for (const referenceId of [projectId, personal.id]) {
+    const grant = { clientId, userId, referenceId, scopes: ["mcp:read"], createdAt: new Date() };
+    const expiresAt = new Date(Date.now() + 86_400_000);
+    await mockDatabase.insert(schema.oauthConsent).values({ ...grant, updatedAt: new Date() });
+    const [refresh] = await mockDatabase.insert(schema.oauthRefreshToken).values({ ...grant, token: randomUUID(), expiresAt }).returning();
+    await mockDatabase.insert(schema.oauthAccessToken).values({ ...grant, token: randomUUID(), refreshId: refresh.id, expiresAt });
+  }
+  await leaveOrganization(organizationId);
+  for (const table of [schema.oauthConsent, schema.oauthRefreshToken, schema.oauthAccessToken]) {
+    expect(await mockDatabase.select({ projectId: table.referenceId }).from(table)).toEqual([{ projectId: personal.id }]);
+  }
+});
 it("tells whoever takes over their shift for a project, and not the person who leaves", async () => {
   const [stays, takes] = await mockDatabase.insert(schema.user).values(["Stays", "Takes"].map((name) => ({ name, email: `${randomUUID()}@example.com` }))).returning();
   const [second] = await mockDatabase.insert(schema.projects).values({ organizationId, name: "Second" }).returning();

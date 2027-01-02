@@ -25,7 +25,7 @@
 
 ## Optional AI SRE
 
-- [AI SRE setup source](https://raw.githubusercontent.com/supercheck-io/supercheck/main/docs/content/docs/app/admin/ai-sre-setup.mdx): Services and optional evidence connectors.
+- [AI SRE setup source](https://raw.githubusercontent.com/supercheck-io/supercheck/main/docs/content/docs/app/admin/ai-sre-setup.mdx): Services and optional evidence integrations.
 - [Private Agent source](https://raw.githubusercontent.com/supercheck-io/supercheck/main/docs/content/docs/app/deployment/private-agent.mdx): Evidence access inside private networks.
 - [Connectors source](https://raw.githubusercontent.com/supercheck-io/supercheck/main/docs/content/docs/app/investigate/connectors.mdx): Supported read-only evidence sources.
 

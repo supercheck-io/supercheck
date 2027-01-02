@@ -157,7 +157,7 @@ const Playground: React.FC<PlaygroundProps> = ({
     : false;
   // Get user ID from session (Better Auth) instead of manual fetch
   // This leverages the existing session cache and avoids duplicate API calls
-  const { data: session } = useSession();
+  const { data: session, refetch: recheckSession } = useSession();
   const currentUserId = session?.user?.id;
   const searchParams = useSearchParams();
 
@@ -189,7 +189,9 @@ const Playground: React.FC<PlaygroundProps> = ({
   const [isRunning, setIsRunning] = useState(false);
   // Only the stream held here may update run state; cancel/new run/unmount close it.
   const eventSourceRef = useRef<EventSource | null>(null);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const closeEventSource = () => {
+    clearTimeout(reconnectTimerRef.current);
     eventSourceRef.current?.close();
     eventSourceRef.current = null;
   };
@@ -237,14 +239,15 @@ const Playground: React.FC<PlaygroundProps> = ({
   const [initialEditorContent, setInitialEditorContent] = useState(
     initialTestData?.script || ""
   );
-  // Warn before leaving the page with unsaved editor changes
-  const hasUnsavedChanges = editorContent !== initialEditorContent;
+  // Warn before leaving the page with unsaved editor changes, or unsaved details of a saved test
+  const [detailsChanged, setDetailsChanged] = useState(false);
+  const hasUnsavedChanges = editorContent !== initialEditorContent || (!!testId && detailsChanged);
   const editorStateRef = useRef({ current: editorContent, initial: initialEditorContent });
   useEffect(() => {
     editorStateRef.current = { current: editorContent, initial: initialEditorContent };
   }, [editorContent, initialEditorContent]);
   const [pendingRecordedCode, setPendingRecordedCode] = useState<string | null>(null);
-  const leavePageDialog = useLeavePageDialog(hasUnsavedChanges, "Your editor");
+  const leavePageDialog = useLeavePageDialog(hasUnsavedChanges, testId ? "This test" : "Your editor");
   const [initialFormValues, setInitialFormValues] = useState<
     Partial<TestCaseFormData>
   >(
@@ -456,6 +459,7 @@ const Playground: React.FC<PlaygroundProps> = ({
   // Track the last editor content to prevent spurious onChange events from resetting state
   // Monaco editor sometimes fires onChange during re-renders even when content hasn't changed
   const lastEditorContentRef = useRef<string>(editorContent);
+  const recordingsRef = useRef(0);
 
 
   // Manual validation function (called only on run/submit)
@@ -598,7 +602,10 @@ const Playground: React.FC<PlaygroundProps> = ({
 
         if (typeToSet && shouldLoadScript) {
           try {
+            const recordings = recordingsRef.current;
             const { getSampleScript } = await import("@/lib/script-service");
+            // A recording saved meanwhile must not be replaced by the sample.
+            if (recordingsRef.current !== recordings) return;
             const scriptContent = getSampleScript(typeToSet as ScriptType);
             if (scriptContent === null || scriptContent === undefined) {
             }
@@ -722,6 +729,7 @@ const Playground: React.FC<PlaygroundProps> = ({
   }, []);
 
   const applyRecordedCode = useCallback((code: string) => {
+    recordingsRef.current += 1;
     setEditorContent(code);
     setTestCase((prev) => ({ ...prev, script: code }));
     setShowRecordingBanner(false);
@@ -942,144 +950,168 @@ const Playground: React.FC<PlaygroundProps> = ({
         setReportUrl(resolvedReportUrl);
         setCurrentRunId(result.runId || result.testId); // Store runId for cancellation (runId is the database/queue ID)
 
-        const eventSource = new EventSource(
-          `/api/test-status/events/${result.testId}`
-        );
-        eventSourceRef.current = eventSource;
-        let eventSourceClosed = false;
         let reconnectNoticeShown = false;
+        let reconnectDelay = 2000;
+        let refusals = 0;
+        const connect = () => {
+          const eventSource = new EventSource(
+            `/api/test-status/events/${result.testId}`
+          );
+          eventSourceRef.current = eventSource;
 
-        eventSource.onmessage = (event) => {
-          // A cancelled or superseded run must not overwrite the active run's state.
-          if (eventSourceRef.current !== eventSource) return;
-          try {
-            reconnectNoticeShown = false;
-            const data = JSON.parse(event.data);
-            if (data?.status) {
-              const normalizedStatus =
-                typeof data.status === "string"
-                  ? data.status.toLowerCase()
-                  : "running";
-              const derivedStatus =
-                typeof data.derivedStatus === "string"
-                  ? data.derivedStatus.toLowerCase()
-                  : normalizedStatus;
-              const reportStatus =
-                typeof data.reportStatus === "string"
-                  ? data.reportStatus.toLowerCase()
-                  : null;
+          eventSource.onmessage = (event) => {
+            // A cancelled or superseded run must not overwrite the active run's state.
+            if (eventSourceRef.current !== eventSource) return;
+            try {
+              reconnectNoticeShown = false;
+              reconnectDelay = 2000;
+              refusals = 0;
+              const data = JSON.parse(event.data);
+              if (data?.status) {
+                const normalizedStatus =
+                  typeof data.status === "string"
+                    ? data.status.toLowerCase()
+                    : "running";
+                const derivedStatus =
+                  typeof data.derivedStatus === "string"
+                    ? data.derivedStatus.toLowerCase()
+                    : normalizedStatus;
+                const reportStatus =
+                  typeof data.reportStatus === "string"
+                    ? data.reportStatus.toLowerCase()
+                    : null;
 
-              // Cancellations are now stored as 'error' status with cancellation info in errorDetails
-              const isCancelled =
-                typeof data.errorDetails === 'string' &&
-                isCancellationError(data.errorDetails);
+                // Cancellations are now stored as 'error' status with cancellation info in errorDetails
+                const isCancelled =
+                  typeof data.errorDetails === 'string' &&
+                  isCancellationError(data.errorDetails);
 
-              const isTerminalStatus =
-                normalizedStatus === "completed" ||
-                normalizedStatus === "passed" ||
-                normalizedStatus === "failed" ||
-                normalizedStatus === "error" ||
-                normalizedStatus === "blocked" ||
-                derivedStatus === "completed" ||
-                derivedStatus === "passed" ||
-                derivedStatus === "failed" ||
-                derivedStatus === "error" ||
-                derivedStatus === "blocked" ||
-                reportStatus === "completed" ||
-                reportStatus === "failed" ||
-                reportStatus === "error" ||
-                reportStatus === "blocked";
+                const isTerminalStatus =
+                  normalizedStatus === "completed" ||
+                  normalizedStatus === "passed" ||
+                  normalizedStatus === "failed" ||
+                  normalizedStatus === "error" ||
+                  normalizedStatus === "blocked" ||
+                  derivedStatus === "completed" ||
+                  derivedStatus === "passed" ||
+                  derivedStatus === "failed" ||
+                  derivedStatus === "error" ||
+                  derivedStatus === "blocked" ||
+                  reportStatus === "completed" ||
+                  reportStatus === "failed" ||
+                  reportStatus === "error" ||
+                  reportStatus === "blocked";
 
-              if (isTerminalStatus) {
-                setIsRunning(false);
-                setCurrentRunId(null);
-                setIsReportLoading(false);
+                if (isTerminalStatus) {
+                  setIsRunning(false);
+                  setCurrentRunId(null);
+                  setIsReportLoading(false);
 
-                // Only treat as passed when we explicitly see a passed/ok status
-                const testPassed =
-                  derivedStatus === "passed" || derivedStatus === "success";
-                setTestExecutionStatus(testPassed ? "passed" : "failed");
-                if (!testPassed && !isCancelled && !data.hasReport && typeof data.errorDetails === "string") {
-                  setFailureReason(data.errorDetails);
-                }
-                if (testPassed) {
-                  setLastExecutedScript(editorContent);
-                }
-
-                closeEventSource();
-                eventSourceClosed = true;
-
-                if (result.testId) {
-                  const apiUrl = buildReportViewerUrl(result.testId);
-                  setReportUrl(apiUrl);
-                  setActiveTab("report");
-
-                  if (!completedTestIds.includes(result.testId)) {
-                    setCompletedTestIds((prev) => [...prev, result.testId]);
+                  // Only treat as passed when we explicitly see a passed/ok status
+                  const testPassed =
+                    derivedStatus === "passed" || derivedStatus === "success";
+                  setTestExecutionStatus(testPassed ? "passed" : "failed");
+                  if (!testPassed && !isCancelled && !data.hasReport && typeof data.errorDetails === "string") {
+                    setFailureReason(data.errorDetails);
                   }
-                } else {
-                  console.error(
-                    "Cannot construct report URL: testId from initial API call is missing."
-                  );
-                  toast.error("Error displaying report", {
-                    description:
-                      "Could not determine the test ID to load the report.",
-                  });
-                }
+                  if (testPassed) {
+                    setLastExecutedScript(editorContent);
+                  }
 
-                // Show appropriate toast based on status (skip cancelled - already shown by handleCancelRun)
-                if (!isCancelled) {
-                  const isBlocked =
-                    normalizedStatus === "blocked" || derivedStatus === "blocked";
-                  const isSuccess = testPassed;
-                  const billingBlockDetails = formatBillingBlockedMessage(
-                    data.errorDetails
-                  );
-                  toast[isSuccess ? "success" : "error"](
-                    isSuccess
-                      ? "Script execution passed"
-                      : isBlocked
-                        ? "Script execution blocked"
-                        : "Script execution failed",
-                    {
-                      description: isSuccess
-                        ? "All checks completed successfully."
-                        : isBlocked
-                          ? billingBlockDetails
-                          : "Test execution completed with failures or errors. Please review the report before saving.",
-                      duration: 10000,
+                  closeEventSource();
+
+                  if (result.testId) {
+                    const apiUrl = buildReportViewerUrl(result.testId);
+                    setReportUrl(apiUrl);
+                    setActiveTab("report");
+
+                    if (!completedTestIds.includes(result.testId)) {
+                      setCompletedTestIds((prev) => [...prev, result.testId]);
                     }
-                  );
+                  } else {
+                    console.error(
+                      "Cannot construct report URL: testId from initial API call is missing."
+                    );
+                    toast.error("Error displaying report", {
+                      description:
+                        "Could not determine the test ID to load the report.",
+                    });
+                  }
+
+                  // Show appropriate toast based on status (skip cancelled - already shown by handleCancelRun)
+                  if (!isCancelled) {
+                    const isBlocked =
+                      normalizedStatus === "blocked" || derivedStatus === "blocked";
+                    const isSuccess = testPassed;
+                    const billingBlockDetails = formatBillingBlockedMessage(
+                      data.errorDetails
+                    );
+                    toast[isSuccess ? "success" : "error"](
+                      isSuccess
+                        ? "Script execution passed"
+                        : isBlocked
+                          ? "Script execution blocked"
+                          : "Script execution failed",
+                      {
+                        description: isSuccess
+                          ? "All checks completed successfully."
+                          : isBlocked
+                            ? billingBlockDetails
+                            : "Test execution completed with failures or errors. Please review the report before saving.",
+                        duration: 10000,
+                      }
+                    );
+                  }
                 }
               }
+            } catch (e) {
+              console.error(
+                "Error parsing SSE event:",
+                e,
+                "Raw event data:",
+                event.data
+              );
             }
-          } catch (e) {
-            console.error(
-              "Error parsing SSE event:",
-              e,
-              "Raw event data:",
-              event.data
-            );
-          }
-        };
+          };
 
-        eventSource.onerror = (e) => {
-          console.error("SSE connection error:", e);
+          eventSource.onerror = (e) => {
+            console.error("SSE connection error:", e);
 
-          // EventSource reconnects automatically. Do not convert a transient
-          // transport interruption during a scale-from-zero cold start into a
-          // failed execution or close the stream. On reconnect, the server
-          // sends an authoritative persisted report snapshot, so missed queue
-          // events converge to the actual run result.
-          if (!eventSourceClosed && !reconnectNoticeShown) {
-            reconnectNoticeShown = true;
-            toast.info("Reconnecting to execution status", {
-              description:
-                "The test is still running. Status updates will resume automatically.",
-              duration: 5000,
-            });
-          }
+            // EventSource reconnects automatically. Do not convert a transient
+            // transport interruption during a scale-from-zero cold start into a
+            // failed execution or close the stream. On reconnect, the server
+            // sends an authoritative persisted report snapshot, so missed queue
+            // events converge to the actual run result.
+            if (eventSourceRef.current !== eventSource) return;
+            if (!reconnectNoticeShown) {
+              reconnectNoticeShown = true;
+              toast.info("Reconnecting to execution status", {
+                description:
+                  "The test is still running. Status updates will resume automatically.",
+                duration: 5000,
+              });
+            }
+
+            // The browser gives up for good when a reconnect is refused (a 502 during a deploy), so open a new stream.
+            if (eventSource.readyState === EventSource.CLOSED) {
+              // The browser hides why, so a stream refused for good (access lost, run deleted) is told by its number of
+              // refusals: give up after about four minutes. An expired session sends the person to sign in.
+              if (++refusals > 10) {
+                closeEventSource();
+                setIsRunning(false);
+                setIsReportLoading(false);
+                setTestExecutionStatus("none");
+                toast.error("Could not follow this run", { description: "It may still be running. Its result is on the Runs page." });
+                return;
+              }
+              if (refusals > 1) void recheckSession();
+              clearTimeout(reconnectTimerRef.current);
+              reconnectTimerRef.current = setTimeout(connect, reconnectDelay);
+              reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+            }
+          };
         };
+        connect();
       } else {
         setIsRunning(false);
         setCurrentRunId(null);
@@ -1441,6 +1473,7 @@ const Playground: React.FC<PlaygroundProps> = ({
 
   return (
     <div className="h-full">
+      <h1 className="sr-only">Playground</h1>
       <div className="h-full">
         <div className="flex h-[calc(100svh-5rem)] flex-col items-center justify-center gap-2 p-6 text-center md:hidden">
           <p className="text-base font-medium">The Playground needs a wider screen</p>
@@ -1615,7 +1648,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                     >
                       <AlertDialogContent>
                         <AlertDialogHeader>
-                          <AlertDialogTitle>Cancel Execution?</AlertDialogTitle>
+                          <AlertDialogTitle>Cancel execution?</AlertDialogTitle>
                           <AlertDialogDescription>
                             Are you sure you want to cancel this test execution?
                             This action cannot be undone and the run will be
@@ -1624,13 +1657,13 @@ const Playground: React.FC<PlaygroundProps> = ({
                         </AlertDialogHeader>
                         <AlertDialogFooter>
                           <AlertDialogCancel>
-                            Continue Running
+                            Continue running
                           </AlertDialogCancel>
                           <AlertDialogAction
                             onClick={handleCancelRun}
                             className="bg-red-500 hover:bg-red-600"
                           >
-                            Cancel Execution
+                            Cancel execution
                           </AlertDialogAction>
                         </AlertDialogFooter>
                       </AlertDialogContent>
@@ -1683,7 +1716,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                                 <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
                               </div>
                               <div>
-                                <span className="text-sm font-medium text-failure">Record Browser Test</span>
+                                <span className="text-sm font-medium text-failure">Record browser test</span>
                                 <span className="text-sm text-muted-foreground ml-2">
                                   Use Supercheck Recorder to capture interactions, then save directly to Playground.
                                 </span>
@@ -1697,7 +1730,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                               size="sm"
                               className="text-failure hover:text-failure hover:bg-red-500/10 font-medium gap-1.5"
                             >
-                              Start Recording
+                              Start recording
                               <ExternalLink className="h-3.5 w-3.5" />
                             </RecordButton>
                           </div>
@@ -1821,7 +1854,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                 <div className="flex items-center justify-between border-b bg-card px-4 py-3 rounded-tr-lg">
                   <div className="flex min-w-0 items-center">
                     <Text className="h-4 w-4 mr-2 shrink-0" />
-                    <h3 className="mt-1 truncate whitespace-nowrap text-sm font-medium">Test Details</h3>
+                    <h3 className="mt-1 truncate whitespace-nowrap text-sm font-medium">Test details</h3>
                   </div>
                   <div className="flex items-center gap-3">
                     {/* AI Fix Button - reserved space to prevent layout shift */}
@@ -1838,6 +1871,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                         onStreamingStart={handleAIFixStreamingStart}
                         onStreamingUpdate={handleAIFixStreamingUpdate}
                         onStreamingEnd={handleAIFixStreamingEnd}
+                        onAnswerCut={() => setShowAIDiff(false)}
                       />
                     </div>
                     {/* AI Create Button placed next to Test Details actions; hidden when Fix is available */}
@@ -1869,6 +1903,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                       editorContent={editorContent}
                       isRunning={isRunning}
                       setInitialEditorContent={setInitialEditorContent}
+                      onDetailsChanged={setDetailsChanged}
                       initialFormValues={initialFormValues}
                       initialEditorContent={initialEditorContent}
                       testId={testId}
@@ -1897,8 +1932,9 @@ const Playground: React.FC<PlaygroundProps> = ({
           </ResizablePanelGroup>
         </div>
         {loading && (
-          <div className="fixed top-0 left-0 right-0 bottom-0 bg-[#1e1e1e] flex items-center justify-center">
+          <div role="status" className="fixed top-0 left-0 right-0 bottom-0 bg-[#1e1e1e] flex items-center justify-center">
             <Loader2Icon className="h-8 w-8 animate-spin" />
+            <span className="sr-only">Loading...</span>
           </div>
         )}
       </div>

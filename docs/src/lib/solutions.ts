@@ -148,7 +148,7 @@ claude mcp add --transport http supercheck \\
       },
       {
         title: "Evidence scattered across tools",
-        body: "AI SRE reads metrics, logs, traces, deploys and errors through read-only connectors, and cites what it found so you can check it.",
+        body: "AI SRE reads metrics, logs, traces, deploys and errors through read-only integrations, and cites what it found so you can check it.",
       },
     ],
     steps: [
@@ -174,7 +174,7 @@ claude mcp add --transport http supercheck \\
         ],
         href: "/docs/app/communicate/alerts",
         linkLabel: "Alerts and channels",
-        visual: shot("notification-channels", "Notification channels list with webhook and email channels"),
+        visual: shot("notification-channels", "Notification channels list with Slack, webhook and email channels"),
       },
       {
         title: "Investigate with cited evidence",
@@ -265,7 +265,7 @@ claude mcp add --transport http supercheck \\
         ],
         href: "/docs/app/monitor#synthetic-monitor",
         linkLabel: "Synthetic monitors",
-        visual: shot("create-synthetic-monitor", "Synthetic monitor form with the Select Test button"),
+        visual: shot("create-synthetic-monitor", "Synthetic monitor form with the Select test button"),
       },
       {
         title: "Know what is covered",
@@ -346,7 +346,7 @@ claude mcp add --transport http supercheck \\
         linkLabel: "Roles and permissions",
         visual: shot(
           "org-admin-member-invite-dialog",
-          "Invite Member dialog with Viewer, Editor, Project Admin and Org Admin access levels and project permissions",
+          "Invite member dialog with Viewer, Editor, Project Admin and Org Admin access levels and project permissions",
         ),
       },
       {

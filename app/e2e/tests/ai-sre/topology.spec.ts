@@ -149,6 +149,7 @@ async function createService(page: Page, name: string): Promise<string> {
     await expect(dialog).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 15_000 });
   await dialog.getByLabel("Title *").fill(name);
+  await dialog.getByRole("button", { name: /^Advanced/ }).click();
   await dialog.getByLabel("Environment").fill("staging");
   await dialog.getByTestId("submit-service-btn").click();
   await expect(dialog).toBeHidden();

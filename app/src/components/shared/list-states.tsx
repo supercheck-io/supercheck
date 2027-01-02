@@ -23,6 +23,16 @@ export function ListErrorState({
   );
 }
 
+/** One-line error with Retry, for a failed load inside a form or card. */
+export function InlineErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <p role="alert" className="text-sm text-destructive">
+      {message}{" "}
+      <button type="button" className="underline" onClick={onRetry}>Retry</button>
+    </p>
+  );
+}
+
 /** Shown when a list hit the API cap and older rows are not loaded (no pagination exists). */
 export function ListCapNote({ count, cap }: { count: number; cap: number }) {
   if (count < cap) return null;

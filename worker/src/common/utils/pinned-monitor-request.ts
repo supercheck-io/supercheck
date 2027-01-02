@@ -24,6 +24,8 @@ type RequestExecutor = (
 export interface PinnedMonitorRequestOptions {
   allowInternalTargets: boolean;
   maxRedirects: number;
+  /** A redirect with such a status is the answer itself: returned, not followed. */
+  isFinalRedirect?: (status: number) => boolean;
 }
 
 interface PinnedConfig {
@@ -191,12 +193,14 @@ async function pinRequestConfig(
 function redirectLocation(
   response: AxiosResponse<unknown>,
 ): string | undefined {
-  const value: unknown = response.headers?.location;
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value)) {
-    return value.find((entry): entry is string => typeof entry === 'string');
-  }
-  return undefined;
+  const header: unknown = response.headers?.location;
+  const value: unknown = Array.isArray(header)
+    ? header.find((entry) => typeof entry === 'string')
+    : header;
+  if (typeof value !== 'string') return undefined;
+  // Node reads header bytes as Latin-1; a server that does not encode its address sends UTF-8, as browsers expect.
+  const utf8 = Buffer.from(value, 'latin1').toString('utf8');
+  return utf8.includes('\ufffd') ? value : utf8;
 }
 
 function buildRedirectConfig(
@@ -291,6 +295,7 @@ export async function requestPinnedMonitorTarget(
 
     const location = redirectLocation(response);
     if (!location || !REDIRECT_STATUSES.has(response.status)) return response;
+    if (options.isFinalRedirect?.(response.status)) return response;
     if (redirectCount >= options.maxRedirects) {
       throw new MonitorRedirectError(
         `Monitor target exceeded the redirect limit of ${options.maxRedirects}`,

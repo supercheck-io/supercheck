@@ -433,6 +433,7 @@ describe('MonitorService', () => {
     processMonitorResult: jest.fn().mockResolvedValue(undefined),
     sendNotification: jest.fn().mockResolvedValue(undefined),
     signalRecovery: jest.fn().mockResolvedValue(true),
+    hasOpenPage: jest.fn().mockResolvedValue(false),
     sendSslExpirationNotification: jest.fn().mockResolvedValue(true),
   };
 
@@ -2264,11 +2265,22 @@ describe('MonitorService', () => {
 
       it('does not count an oversized redirect as up', async () => {
         tooLarge(301);
-        const result = await http({ expectedStatusCodes: '3xx' });
+        const result = await http({ expectedStatusCodes: '200-399' });
         expect(result.status).toBe('error');
         expect(result.isUp).toBe(false);
         expect(result.details.errorMessage).toContain('verify the redirect');
       });
+
+      it.each([
+        ['301', 'up'],
+        ['302', 'down'],
+      ])(
+        'judges an oversized redirect by its code when %s is expected',
+        async (expectedStatusCodes, status) => {
+          tooLarge(301);
+          expect((await http({ expectedStatusCodes })).status).toBe(status);
+        },
+      );
 
       const tooLarge = (statusCode?: number) => {
         const error = new AxiosError(
@@ -4285,6 +4297,7 @@ describe('MonitorService', () => {
       alertsSentForFailure: 0,
       alertsSentForRecovery: 0,
     });
+    mockDbService.db.query.monitors.findFirst.mockResolvedValueOnce(monitor);
     mockAlertService.sendNotification.mockResolvedValueOnce({
       suppressed: true,
     });

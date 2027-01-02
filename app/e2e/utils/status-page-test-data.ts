@@ -31,7 +31,7 @@ export async function createStatusPageThroughUi(
     .getByLabel('Description')
     .fill('Created by the isolated Playwright regression suite');
   await dialog
-    .getByRole('button', { name: 'Create Status Page', exact: true })
+    .getByRole('button', { name: 'Create status page', exact: true })
     .click();
 
   await expect(dialog).toBeHidden();
@@ -67,7 +67,9 @@ export async function createStatusPageThroughUi(
 
   // Keep this UI assertion after cleanup registration so a rendering
   // regression cannot leak another disposable status page.
-  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  // A new page opens on its own screen.
+  await page.waitForURL(`**/status-pages/${createdStatusPage.id}?*`);
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
 
   expect(createdStatusPage).toEqual(
     expect.objectContaining({

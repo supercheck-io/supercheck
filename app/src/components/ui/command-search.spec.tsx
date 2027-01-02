@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render as renderPlain, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement, ReactNode } from "react";
 
 import { CommandSearch, COMMAND_NAV_SECTIONS, openCommandMenu } from "./command-search";
 import { useLeavePageDialog } from "@/components/shared/leave-page-dialog";
@@ -16,6 +18,9 @@ jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
 const mockSetOpenMobile = jest.fn();
 jest.mock("@/components/ui/sidebar", () => ({ useSidebar: () => ({ setOpenMobile: mockSetOpenMobile }) }));
 Element.prototype.scrollIntoView = jest.fn();
+const queryClient = new QueryClient();
+const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+const render = (ui: ReactElement) => renderPlain(ui, { wrapper });
 
 const all = {
   canInvestigateSre: true,
@@ -32,6 +37,7 @@ const all = {
   canCreateStatusPages: true,
   canCreateVariables: true,
   canCreateNotifications: true,
+  canCreateOnCallSchedules: true,
 };
 
 function openPalette(props: Parameters<typeof CommandSearch>[0]) {
@@ -52,7 +58,7 @@ describe("command palette", () => {
     mockMcpEnabled = true;
   });
 
-  it("orders groups like the sidebar (Command Center first, unlabelled), then Create like the /create page", () => {
+  it("orders groups like the sidebar (Command Center first, unlabelled), then Create in the same order", () => {
     const sidebar = [...readFileSync(join(__dirname, "../app-sidebar.tsx"), "utf8").matchAll(/groupLabel="(\w+)"/g)].map((m) => m[1]);
     const groups = openPalette(all);
     expect(groups[0]).toEqual({ heading: "", items: [expect.objectContaining({ title: "Command Center" })] });
@@ -110,7 +116,7 @@ describe("command palette", () => {
     }
     // Every Settings entry needs an admin, MCP or project role.
     expect(groups.map((g) => g.heading)).not.toContain("Settings");
-    expect(groups.map((g) => g.heading)).not.toContain("Configure AI SRE");
+    expect(groups.map((g) => g.heading)).not.toContain("Set up");
     // Copilot chat is read-only, so every role gets it.
     expect(titles).toContain("Copilot");
     // Every role can view services, and the sidebar lists them for everyone.
@@ -151,4 +157,18 @@ describe("command palette on a page with unsaved changes", () => {
     chooseMonitors();
     expect(mockPush).toHaveBeenCalledWith("/monitors");
   });
+});
+
+it.each([
+  ["invite", "Member"], ["channel", "Notifications"], ["escalation", "On-call"], ["uptime", "Monitors"],
+  ["phone", "Notifications"], ["person", "Member"], ["connector", "Integration"],
+  ["create variable", "Secret"], ["sre", "Private Agent"], ["on-call schedule", "On-call schedule"],
+])("finds %s", (word, title) => {
+  Object.assign(mockAdmin, { isAdmin: true, isOrgAdmin: true });
+  render(<CommandSearch {...all} />);
+  fireEvent.click(screen.getByRole("button", { name: /open command menu/i }));
+  fireEvent.change(document.querySelector("[cmdk-input]")!, { target: { value: word } });
+  const found = Array.from(document.querySelectorAll("[cmdk-item]")).map((item) => item.textContent ?? "");
+  expect(found.some((text) => text.includes(title))).toBe(true);
+  if (word === "connector") expect(found[0]).toContain("Integration");
 });

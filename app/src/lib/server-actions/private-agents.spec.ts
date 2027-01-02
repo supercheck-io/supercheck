@@ -19,6 +19,7 @@ jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/private-agents/registration-token", () => ({ buildPrivateAgentRegistrationMetadata: jest.fn(() => ({})) }));
 jest.mock("@/lib/project-context", () => ({
+  PROJECT_MISMATCH_MESSAGE: "Project changed in another tab",
   requireProjectContext: jest.fn(async () => ({ userId: "u1", organizationId: "o1", project: { id: "p1", userRole: "org_owner" } })),
 }));
 jest.mock("@/lib/rbac/middleware", () => ({
@@ -65,6 +66,11 @@ describe("rotatePrivateAgentToken", () => {
 });
 
 describe("registerPrivateAgent", () => {
+  it("creates nothing when another tab switched the project after the form opened", async () => {
+    expect(await registerPrivateAgent({ name: "edge-1", projectScoped: true }, "p2")).toEqual({ success: false, error: "Project changed in another tab" });
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
   it("refuses while a super admin is impersonating, before creating anything", async () => {
     mockImpersonated.mockResolvedValue(true);
     const result = await registerPrivateAgent({ name: "edge-1", projectScoped: true });
@@ -298,8 +304,8 @@ describe("deletePrivateAgent", () => {
   });
 
   it.each<[number, string]>([
-    [1, "1 connector in this organization uses this Private Agent. Delete it first."],
-    [2, "2 connectors in this organization use this Private Agent. Delete them first."],
+    [1, "1 integration in this organization uses this Private Agent. Delete it first."],
+    [2, "2 integrations in this organization use this Private Agent. Delete them first."],
   ])("refuses to delete an agent that %i connector(s) use", async (connectorCount, error) => {
     const { deleted } = deleteTx({ connectorCount });
 

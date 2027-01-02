@@ -9,14 +9,14 @@ import { readJsonBody } from "@/lib/http/read-capped-json";
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { isMobileAppEnabled } from "@/lib/mobile/enabled";
 import { isImpersonatedSession } from "@/lib/rbac/middleware";
-import { isSuperAdmin } from "@/lib/rbac/super-admin";
+import { holdsSuperAdminRole } from "@/lib/rbac/super-admin";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { checkAdminRateLimit } from "@/lib/session-security";
 import { getCachedAuthSession } from "@/lib/session-cache";
 
 const deleteSchema = z.object({ confirmDeleteOrganizationIds: z.array(z.uuid()).max(100).default([]) }).strict();
 
-/** The signed-in person, or the response that says why this account cannot be deleted here. Only on Supercheck Cloud, like the app that needs it. */
+/** The signed-in person, or the response that says why this account cannot be deleted here. Only where the mobile app is on, because the app stores ask for it. */
 async function requireOwnAccount() {
   if (!isMobileAppEnabled()) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const current = await getCachedAuthSession();
@@ -33,7 +33,7 @@ export async function GET() {
   try {
     const account = await requireOwnAccount();
     if (account instanceof NextResponse) return account;
-    const [blocking, organizations, superAdmin] = await Promise.all([soleOwnedOrganization(account.id), soleMemberOrganizations(account.id), isSuperAdmin(account.id)]);
+    const [blocking, organizations, superAdmin] = await Promise.all([soleOwnedOrganization(account.id), soleMemberOrganizations(account.id), holdsSuperAdminRole(account.id)]);
     return NextResponse.json({
       email: account.email,
       organizations,
@@ -63,7 +63,7 @@ export async function DELETE(request: NextRequest) {
     if (read instanceof NextResponse) return read;
     const parsed = deleteSchema.safeParse(read.body ?? {});
     if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
-    if (await isSuperAdmin(account.id)) return NextResponse.json({ error: "Remove the super admin role before deleting this account" }, { status: 409 });
+    if (await holdsSuperAdminRole(account.id)) return NextResponse.json({ error: "Remove the super admin role before deleting this account" }, { status: 409 });
     const blocking = await soleOwnedOrganization(account.id);
     if (blocking) return NextResponse.json({ error: blockedByOwnership(blocking.name), code: "sole_owner" }, { status: 409 });
 

@@ -263,7 +263,7 @@ async function assertValidServiceScope(input: {
       );
 
     if (scopedConnectorServices.length > 0) {
-      throw new Error("Select at least one service within the connector scope.");
+      throw new Error("Select at least one service within the integration scope.");
     }
 
     return;
@@ -307,7 +307,7 @@ async function assertValidServiceScope(input: {
   );
 
   if (outsideConnectorScope) {
-    throw new Error("Selected services must be within the connector scope.");
+    throw new Error("Selected services must be within the integration scope.");
   }
 }
 
@@ -497,7 +497,7 @@ export async function createSreIntegrationBinding(
       .limit(1);
 
     if (!connector || connector.status === "disabled") {
-      return { success: false, error: "SRE connector not found or disabled" };
+      return { success: false, error: "Integration not found or disabled" };
     }
 
     const integrationKey = getNotificationProviderIntegrationKey({
@@ -508,14 +508,14 @@ export async function createSreIntegrationBinding(
     if (!integrationKey) {
       return {
         success: false,
-        error: "Notification provider type does not support SRE connector binding.",
+        error: "This alert provider type cannot be linked to an integration.",
       };
     }
 
     if (!canBindIntegrationToConnector(integrationKey, connector.type)) {
       return {
         success: false,
-        error: "Connector type does not match the notification integration.",
+        error: "Integration type does not match the alert provider.",
       };
     }
 
@@ -557,7 +557,7 @@ export async function createSreIntegrationBinding(
       .limit(1);
 
     if (existing) {
-      return { success: false, error: "An active binding already exists for this provider and connector." };
+      return { success: false, error: "An active binding already exists for this provider and integration." };
     }
 
     const now = new Date();

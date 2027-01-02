@@ -31,6 +31,7 @@ import {
   incidents as statusPageIncidents,
   statusPages,
   jobs,
+  member,
   monitors,
   sreAlertEvents,
   sreIncidentAlerts,
@@ -54,7 +55,7 @@ import {
   ALERT_CORRELATION_LIMITS,
   selectAlertCorrelationMatch,
 } from "@/lib/sre/alert-correlation";
-import { requireProjectContext } from "@/lib/project-context";
+import { PROJECT_MISMATCH_MESSAGE, requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { isUuid } from "@/lib/uuid";
 import {
@@ -299,6 +300,8 @@ export type SreIncidentDetail = {
       topEvidenceIds: string[];
       downgraded: boolean;
     } | null;
+    /** The run hit its step limit: its answer is incomplete and carries no confidence. */
+    partial?: boolean;
     hypotheses: SreInvestigationHypothesis[];
     steps: SreInvestigationStep[];
     myFeedback: MyFeedback[];
@@ -915,7 +918,8 @@ export async function getSreIncidentDetails(
       .from(sreIncidents)
       .leftJoin(sreServices, eq(sreIncidents.primaryServiceId, sreServices.id))
       .leftJoin(assignee, eq(assignee.id, sreIncidents.assigneeUserId))
-      .leftJoin(acker, eq(acker.id, sreIncidents.acknowledgedByUserId))
+      // No name of someone who left the organization.
+      .leftJoin(acker, and(eq(acker.id, sreIncidents.acknowledgedByUserId), sql`exists (select 1 from ${member} where ${member.userId} = ${acker.id} and ${member.organizationId} = ${sreIncidents.organizationId})`))
       .leftJoin(commander, eq(commander.id, sreIncidents.commanderUserId))
       .where(
         and(
@@ -1015,6 +1019,7 @@ export async function getSreIncidentDetails(
           .select({
             rootCauseHypothesis: sreInvestigationRuns.rootCauseHypothesis,
             agentStateSnapshot: sreInvestigationRuns.agentStateSnapshot,
+            createdAt: sreInvestigationRuns.createdAt,
             completedAt: sreInvestigationRuns.completedAt,
           })
           .from(sreIncidents)
@@ -1243,6 +1248,7 @@ export async function getSreIncidentDetails(
               completedAt: latestInvestigation.completedAt,
               createdAt: latestInvestigation.createdAt,
               structured: readStructuredSnapshot(latestInvestigation.agentStateSnapshot),
+              partial: latestInvestigation.agentStateSnapshot?.stepLimitReached === true,
               hypotheses: readStoredHypotheses(latestInvestigation.hypotheses),
               steps: readStoredSteps(latestInvestigation.steps),
               myFeedback,
@@ -1282,9 +1288,11 @@ export async function getSreIncidentDetails(
 
 export async function createManualSreIncident(
   input: ManualIncidentInput,
+  expectedProjectId?: string,
 ): Promise<CreateManualSreIncidentResult> {
   try {
     const context = await requireProjectContext();
+    if (expectedProjectId && expectedProjectId !== context.project.id) return { success: false, error: PROJECT_MISMATCH_MESSAGE };
     const result = await createManualIncident(context, input, "ui");
     if (!result.ok) {
       if (result.code === "forbidden") {

@@ -49,6 +49,8 @@ import {
 import { CopyButton } from "@/components/ui/copy-button";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { AddressField } from "@/components/status-pages/address-field";
+import { canChooseAddress } from "@/lib/status-pages/address";
 import {
   InfoHint,
   InfoHintList,
@@ -86,6 +88,7 @@ const codeClassName = "rounded bg-muted px-1 py-0.5 text-xs";
 type StatusPage = {
   id: string;
   name: string;
+  address: string | null;
   status?: string;
   headline: string | null;
   pageDescription: string | null;
@@ -140,6 +143,7 @@ const settingsSchema = z.object({
     .trim()
     .min(1, "Title is required")
     .max(255, "Title is too long"),
+  address: z.string(),
   headline: z.string().max(255, "Headline is too long").trim().optional(),
   pageDescription: z
     .string()
@@ -176,6 +180,7 @@ type SettingsFormValues = z.infer<typeof settingsSchema>;
 
 const toFormValues = (page: StatusPage): SettingsFormValues => ({
   name: page.name,
+  address: page.address || "",
   headline: page.headline || "",
   pageDescription: page.pageDescription || "",
   supportUrl: getStatusPageSupportContactInputValue(page.supportUrl),
@@ -357,6 +362,7 @@ export function SettingsTab({
         storeSaved({
           ...pickChanged({
             ...data,
+            address: data.address || null,
             headline: data.headline || null,
             pageDescription: data.pageDescription || null,
             supportUrl: normalizeStatusPageSupportContact(data.supportUrl ?? ""),
@@ -377,6 +383,10 @@ export function SettingsTab({
         reset(toFormValues(loaded.current));
         router.refresh();
       } else {
+        if ("field" in result && result.field) {
+          setError(result.field, { message: result.message }, { shouldFocus: true });
+          return;
+        }
         // A held hostname is claimed by adding the TXT record first: show the records and say so.
         if (submittedDomainChanged && "code" in result && result.code === "conflict") {
           setDnsOpen(true);
@@ -647,11 +657,13 @@ export function SettingsTab({
             <Input
               id="name"
               {...register("name")}
+              aria-invalid={Boolean(errors.name)}
+              aria-describedby={errors.name ? "name-error" : undefined}
               placeholder="My status page"
               disabled={!canUpdate}
             />
             {errors.name && (
-              <p className="text-sm text-failure">{errors.name.message}</p>
+              <p id="name-error" className="text-sm text-failure">{errors.name.message}</p>
             )}
           </div>
 
@@ -668,14 +680,28 @@ export function SettingsTab({
             <Input
               id="headline"
               {...register("headline")}
+              aria-invalid={Boolean(errors.headline)}
+              aria-describedby={errors.headline ? "headline-error" : undefined}
               placeholder="System status"
               maxLength={255}
               disabled={!canUpdate}
             />
             {errors.headline && (
-              <p className="text-sm text-failure">{errors.headline.message}</p>
+              <p id="headline-error" className="text-sm text-failure">{errors.headline.message}</p>
             )}
           </div>
+
+          {canChooseAddress(effectiveStatusPageDomain) ? (
+            <div className="min-w-0 md:col-span-2">
+              <Controller
+                control={control}
+                name="address"
+                render={({ field }) => (
+                  <AddressField id="address" domain={effectiveStatusPageDomain} page={statusPage} value={field.value} onChange={field.onChange} onBlur={field.onBlur} ref={field.ref} error={errors.address?.message} disabled={!canUpdate} />
+                )}
+              />
+            </div>
+          ) : null}
 
           <div className="space-y-2 md:col-span-2">
             <div className="flex items-center gap-1">
@@ -689,13 +715,15 @@ export function SettingsTab({
             <Textarea
               id="description"
               {...register("pageDescription")}
+              aria-invalid={Boolean(errors.pageDescription)}
+              aria-describedby={errors.pageDescription ? "description-error" : undefined}
               placeholder="Describe your services and what this status page tracks..."
               disabled={!canUpdate}
               className="resize-none"
               rows={2}
             />
             {errors.pageDescription && (
-              <p className="text-sm text-failure">
+              <p id="description-error" className="text-sm text-failure">
                 {errors.pageDescription.message}
               </p>
             )}
@@ -715,11 +743,13 @@ export function SettingsTab({
               id="supportUrl"
               type="text"
               {...register("supportUrl")}
+              aria-invalid={Boolean(errors.supportUrl)}
+              aria-describedby={errors.supportUrl ? "supportUrl-error" : undefined}
               placeholder="support@example.com or https://support.example.com"
               disabled={!canUpdate}
             />
             {errors.supportUrl && (
-              <p className="text-sm text-failure">
+              <p id="supportUrl-error" className="text-sm text-failure">
                 {errors.supportUrl.message}
               </p>
             )}
@@ -836,6 +866,8 @@ export function SettingsTab({
               id="customDomain"
               placeholder={CUSTOM_DOMAIN_EXAMPLE_HOSTNAME}
               {...register("customDomain")}
+              aria-invalid={Boolean(errors.customDomain)}
+              aria-describedby={errors.customDomain ? "customDomain-error" : undefined}
               disabled={!canUpdate}
               className="font-mono text-sm"
             />
@@ -874,7 +906,7 @@ export function SettingsTab({
           )}
 
           {errors.customDomain && (
-            <p className="text-sm text-failure">
+            <p id="customDomain-error" className="text-sm text-failure">
               {errors.customDomain.message}
             </p>
           )}
@@ -1251,10 +1283,12 @@ export function SettingsTab({
                       className="flex-1 font-mono text-sm"
                       disabled={!canUpdate}
                       aria-label={`${color.label} hex value`}
+                      aria-invalid={Boolean(errors[color.name])}
+                      aria-describedby={errors[color.name] ? `${color.name}-error` : undefined}
                     />
                   </div>
                   {errors[color.name] && (
-                    <p className="text-sm text-failure">
+                    <p id={`${color.name}-error`} className="text-sm text-failure">
                       {errors[color.name]?.message}
                     </p>
                   )}

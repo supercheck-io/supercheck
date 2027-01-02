@@ -52,6 +52,8 @@ describe("splunk provider", () => {
     'index=main "starttime=1700000000"',
     'index=main "job hoursago=5 done" error',
     'index=main "a | b earliest=5" error',
+    'index=main "[billing]" "job hoursago=5 done"',
+    `index=main "O'Brien" "job hoursago=5 done"`,
     "index=main | eval hoursago=5 | stats count",
     "index=main | where daysago=3",
     'index=main | eval note="x | y", latest=5 | stats count',
@@ -69,6 +71,9 @@ describe("splunk provider", () => {
     // A subsearch hands its fields, and the text of a "search" field, to the outer search.
     ["index=main [search index=a | eval earliest=0, daysago=90 | return earliest daysago]", "search index=main [search index=a | eval | return earliest daysago]"],
     ['index=main [| makeresults | eval search="earliest=-30d now" | return $search]', 'search index=main [| makeresults | eval search=" now" | return $search]'],
+    // Removing a value that holds a quote moves the later quotes, so this bracket is outside them afterwards.
+    ['index=a earliest=1" [ search index=a | eval earliest=0 | return earliest ] earliest=1"', "search index=a [ search index=a | eval | return earliest ]"],
+    ['index=a daysago=1" [ search index=a | eval earliest=0 | return earliest ] daysago=1"', "search index=a [ search index=a | eval | return earliest ]"],
     // Escapes and single quotes: this quote or pipe is not one for Splunk.
     ['index=main foo\\" earliest=-30d "x"', 'search index=main foo\\" "x"'],
     ["index=main error\\| where earliest=-30d", "search index=main error\\| where"],
@@ -177,6 +182,12 @@ describe("splunk timechart", () => {
     expect(text.records[2].summary).toContain("version=1.5.0");
   });
 
+  it("keeps the series of Splunk's own indexes", async () => {
+    const { http } = mockHttp([{ text: rows(3, () => ({ _internal: "4", _spandays: "0" })) }]);
+    const result = await searchSplunk(makeContext(http, { secret: "tok" }, endpoint), params("index=_internal | timechart count by index"));
+    expect(result.records.map((r) => r.title)).toEqual(["Splunk series: _internal"]);
+  });
+
   it("still summarizes a chart with empty cells", async () => {
     const { http } = mockHttp([{ text: rows(3, (i) => ({ web1: i === 1 ? "" : "4" })) }]);
     const result = await searchSplunk(makeContext(http, { secret: "tok" }, endpoint), params("index=main | timechart count by host"));
@@ -187,5 +198,30 @@ describe("splunk timechart", () => {
     const { http } = mockHttp([{ text: ndjson({ preview: false, result: { peak: "900" } }) }]);
     const result = await searchSplunk(makeContext(http, { secret: "tok" }, endpoint), params("index=main | timechart count | stats max(count) as peak"));
     expect(result.records[0].title).toBe("Splunk result: peak=900");
+  });
+});
+
+describe("unreadable Splunk export lines", () => {
+  const run = (text: string) =>
+    searchSplunk(
+      makeContext(mockHttp([{ text }]).http, { secret: "t" }, "https://splunk.example.com:8089"),
+      params("index=main"),
+    );
+  const row = JSON.stringify({ preview: false, result: { _raw: "service ok" } });
+
+  it("marks the result partial when a line between two results is broken", async () => {
+    const result = await run([row, '{"result":', row].join("\n"));
+    expect([result.records.length, result.truncated]).toEqual([2, true]);
+  });
+
+  it.each(["<html>\n<body>Sign in</body>\n</html>", '{"error":"Access denied"}'])(
+    "fails when no line is an export line: %s",
+    async (text) => {
+      await expect(run(text)).rejects.toThrow("Check the URL and access");
+    },
+  );
+
+  it("keeps an export without matches complete", async () => {
+    await expect(run('{"preview":false,"lastrow":true}\n')).resolves.toEqual({ records: [], truncated: false });
   });
 });

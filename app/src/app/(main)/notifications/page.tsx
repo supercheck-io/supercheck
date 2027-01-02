@@ -161,9 +161,13 @@ function NotificationsPage() {
             setDeletingProvider(null);
 
             // Show error toast - provider is in use
+            const { monitors, jobs, policy, onCall } = usageData.usage ?? {};
             toast.error("Cannot delete provider", {
-              description:
-                "This channel is currently being used by one or more monitors or jobs. Please remove it first to delete it.",
+              description: [
+                (monitors > 0 || jobs > 0) && "This channel is used by monitors or jobs. Remove it from them first.",
+                policy && "The incident policy uses this channel. Remove it from the incident policy first.",
+                onCall && "An on-call policy pages this channel. Remove it from the policy first.",
+              ].filter(Boolean).join(" "),
             });
             return;
           }
@@ -366,7 +370,7 @@ function NotificationsPage() {
             >
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>Delete Notification Channel</AlertDialogTitle>
+                  <AlertDialogTitle>Delete notification channel</AlertDialogTitle>
                   <AlertDialogDescription>
                     Are you sure you want to delete &quot;
                     {deletingProvider?.name || deletingProvider?.type}

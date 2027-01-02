@@ -1,7 +1,7 @@
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { getRawResultRetention } from "@/lib/monitor-result-retention";
 import { hasPermissionForUser } from "@/lib/rbac/middleware";
-import { requireProjectContext } from "@/lib/project-context";
+import { requirePageContext } from "@/lib/require-page-context";
 import { monitorConfigForRead, monitorResultForRead, monitorTargetForRead } from "@/lib/monitor-read-config";
 import { heartbeatSummary } from "@/lib/heartbeat/state";
 import { findOpenIncidentsByMonitor } from "@/lib/sre/incident-resources";
@@ -35,9 +35,9 @@ type MonitorDetailsPageProps = {
 // cache: generateMetadata and the page both need it; one load per request.
 const getMonitorDetailsDirectly = cache(async (id: string): Promise<MonitorWithResults | null> => {
   if (!isUuid(id)) return null;
+  // Only the active project's monitors (checked below), like the results and stats APIs this page calls.
+  const { userId, project } = await requirePageContext(`/monitors/${id}`);
   try {
-    // Only the active project's monitors (checked below), like the results and stats APIs this page calls.
-    const { userId, project } = await requireProjectContext();
     // Run both queries in parallel for faster initial page load
     const [monitorDataResult, recentResultsData] = await Promise.all([
       db
@@ -153,11 +153,11 @@ export async function generateMetadata({ params }: MonitorDetailsPageProps): Pro
   const monitor = await getMonitorDetailsDirectly(id);
   if (!monitor) {
     return {
-      title: "Monitor Not Found | Supercheck",
+      title: "Monitor not found | Supercheck",
     };
   }
   return {
-    title: "Monitor Details | Supercheck",
+    title: "Monitor details | Supercheck",
     description: "Details and results for monitor",
   };
 }
@@ -179,7 +179,7 @@ export default async function MonitorDetailsPage({ params }: MonitorDetailsPageP
 
   return (
     // Every monitor fits the window on desktop (no page scrollbar): the results table pages to the rows that fit.
-    <div data-fit-viewport className="flex min-h-0 flex-1 flex-col lg:min-h-[600px]">
+    <div data-fit-viewport className="flex min-h-0 flex-1 flex-col lg:min-h-[692px]">
       <PageBreadcrumbs items={breadcrumbs} />
       <div className="m-4 flex min-h-0 flex-1 flex-col">
         <MonitorDetailClient monitor={monitorWithData} />

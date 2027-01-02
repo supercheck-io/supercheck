@@ -129,3 +129,14 @@ it("keeps the last real result when a newer run is blocked, and a job left runni
   await syncJobStatusFromRuns(mockDatabase, jobId);
   expect(await jobStatus()).toBe("pending");
 });
+
+it.each(["Cancellation requested by user", "Interrupted by worker restart"])("does not take a run that says nothing as the job's result: %s", async (errorDetails) => {
+  const stop = async (at: string) => mockDatabase.update(schema.runs).set({ errorDetails }).where(eq(schema.runs.id, await addRun("error", at)));
+  await client`UPDATE jobs SET status = 'running' WHERE id = ${jobId}`;
+  await stop("2026-01-01T00:02:00Z");
+  await syncJobStatusFromRuns(mockDatabase, jobId);
+  expect(await jobStatus()).toBe("pending");
+  await addRun("passed", "2026-01-01T00:01:00Z");
+  await syncJobStatusFromRuns(mockDatabase, jobId);
+  expect(await jobStatus()).toBe("passed");
+});

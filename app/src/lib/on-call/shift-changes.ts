@@ -87,8 +87,10 @@ export async function leaveSchedules(tx: Tx, userId: string) {
     const before = await loadRotation({ organizationId, projectId: null }, id, now, tx);
     const memberIds = before?.memberIds.filter((member) => member !== userId);
     await tx.delete(onCallScheduleMembers).where(and(eq(onCallScheduleMembers.scheduleId, id), eq(onCallScheduleMembers.userId, userId)));
+    // Their cover goes with the account, so whoever it covered is on call at once.
+    await tx.update(onCallSchedules).set({ nextCheckAt: sql`now()` }).where(eq(onCallSchedules.id, id));
     if (!memberIds?.length || !before?.memberIds.includes(userId)) continue;
     const anchorDate = anchorFor({ ...before, memberIds, handoffWeekday: new Date(`${before.anchorDate}T00:00:00Z`).getUTCDay() }, before, now);
-    await tx.update(onCallSchedules).set({ anchorDate, nextCheckAt: sql`now()` }).where(eq(onCallSchedules.id, id));
+    await tx.update(onCallSchedules).set({ anchorDate }).where(eq(onCallSchedules.id, id));
   }
 }

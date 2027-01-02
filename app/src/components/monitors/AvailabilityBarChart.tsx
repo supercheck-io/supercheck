@@ -83,9 +83,9 @@ type ChartMouseState = {
 };
 
 export function formatPointTime(point: Pick<AvailabilityPoint, "t" | "end">): string {
-  if (point.end === undefined) return format(new Date(point.t), "MMM d, HH:mm");
+  if (point.end === undefined) return format(new Date(point.t), "MMM d, h:mm a");
   const sameDay = new Date(point.t).toDateString() === new Date(point.end).toDateString();
-  return `${format(new Date(point.t), "MMM d, HH:mm")} – ${format(new Date(point.end), sameDay ? "HH:mm" : "MMM d, HH:mm")}`;
+  return `${format(new Date(point.t), "MMM d, h:mm a")} – ${format(new Date(point.end), sameDay ? "h:mm a" : "MMM d, h:mm a")}`;
 }
 
 export function AvailabilityTooltip({ point }: { point: AvailabilityPoint }) {
@@ -144,7 +144,8 @@ export function summaryText(rows: { state: AvailabilityState }[]): string {
     .filter((state) => count(state) > 0)
     .map((state) => `${count(state)} ${STATES[state].label.toLowerCase()}`);
   // Outside buckets draw no bar: count them apart, so the bar total matches what is on screen.
-  return `${rows.length - outside} bars: ${parts.join(", ")}.${outside > 0 ? ` ${outside} earlier ${outside === 1 ? "period has" : "periods have"} no data.` : ""}`;
+  const bars = rows.length - outside;
+  return `${bars} ${bars === 1 ? "bar" : "bars"}: ${parts.join(", ")}.${outside > 0 ? ` ${outside} earlier ${outside === 1 ? "period has" : "periods have"} no data.` : ""}`;
 }
 
 export function AvailabilityBarChart({
@@ -215,7 +216,7 @@ export function AvailabilityBarChart({
     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 p-4 pb-2">
       <div className="min-w-0">
         <div className="mb-1 flex items-center gap-1">
-          <CardTitle className="whitespace-nowrap text-base font-semibold">Availability Overview</CardTitle>
+          <CardTitle className="whitespace-nowrap text-base font-semibold">Availability overview</CardTitle>
           {titleInfo}
         </div>
         {/* Short windows drop the caption so the bars keep their height. */}
@@ -306,7 +307,7 @@ export function AvailabilityBarChart({
       {!hasChecks && <div className={`px-4 pb-3 text-[11px] ${LEGEND_MIN_HEIGHT}`} aria-hidden="true">&nbsp;</div>}
       {hasChecks && (
         <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 pb-3 text-[11px] text-muted-foreground ${LEGEND_MIN_HEIGHT}`}>
-          <span className="tabular-nums">{startLabel ?? (hydrated ? format(new Date(rows[0].t), "MMM d, HH:mm") : "")}</span>
+          <span className="tabular-nums">{startLabel ?? (hydrated ? format(new Date(rows[0].t), "MMM d, h:mm a") : "")}</span>
           <ul className="order-last flex w-full flex-wrap items-center gap-x-3 gap-y-1 sm:order-none sm:w-auto" aria-label="Legend">
             {bands.length > 0 && (
               <li className="flex items-center gap-1">

@@ -29,6 +29,11 @@ const base = {
   recoveryThreshold: 1,
 };
 
+const advanced = () => screen.getByTestId("alert-advanced-toggle");
+const openAdvanced = () => {
+  if (advanced().getAttribute("aria-expanded") === "false") fireEvent.click(advanced());
+};
+
 beforeEach(() => {
   mockRole = "project_admin";
   mockWho = {};
@@ -96,6 +101,7 @@ describe("AlertSettings incidents block (extended)", () => {
 
   it("hides severity and auto-resolve when incidents are off", () => {
     render(<AlertSettings value={{ ...base, incidentEnabled: false }} />);
+    openAdvanced();
     expect(screen.getByLabelText("Open an incident when this alerts")).not.toBeChecked();
     expect(screen.queryByLabelText("Severity")).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Resolve automatically on recovery/)).not.toBeInTheDocument();
@@ -266,6 +272,7 @@ describe("AlertSettings SSL expiration alerts", () => {
 describe("AlertSettings warnings group (B24)", () => {
   it("lists the heartbeat warning kinds with the caption and help text", () => {
     render(<AlertSettings value={base} monitorType="heartbeat" />);
+    openAdvanced();
     const group = screen.getByTestId("alert-warnings-group");
     expect(group).toHaveTextContent("Warnings notify your channels. They never open an incident.");
     expect(screen.getByLabelText("Ping is late")).not.toBeChecked();
@@ -280,6 +287,7 @@ describe("AlertSettings warnings group (B24)", () => {
 
   it("is hidden for monitor types without warning kinds and for jobs", () => {
     const { rerender } = render(<AlertSettings value={base} context="job" monitorType="http_request" />);
+    openAdvanced();
     expect(screen.queryByTestId("alert-warnings-group")).toBeNull();
     rerender(<AlertSettings value={base} context="job" monitorType="heartbeat" />);
     expect(screen.queryByTestId("alert-warnings-group")).toBeNull();
@@ -299,6 +307,7 @@ describe("AlertSettings warnings group (B24)", () => {
 
   it("lists the agent warning only for a synthetic monitor on an agent test", () => {
     const { rerender } = render(<AlertSettings value={base} monitorType="synthetic_test" />);
+    openAdvanced();
     expect(screen.queryByTestId("alert-warning-agent_run_failed")).toBeNull();
     rerender(<AlertSettings value={base} monitorType="synthetic_test" agentTest />);
     expect(screen.getByTestId("alert-warning-agent_run_failed")).toBeChecked();
@@ -307,6 +316,7 @@ describe("AlertSettings warnings group (B24)", () => {
   it("emits the toggled warning and keeps the other alert settings", () => {
     const onChange = jest.fn();
     render(<AlertSettings value={base} monitorType="heartbeat" onChange={onChange} />);
+    openAdvanced();
     fireEvent.click(screen.getByLabelText("Ping is late"));
     expect(onChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ warnings: { heartbeat_late: true }, notificationProviders: ["p1"] }),
@@ -323,6 +333,7 @@ describe("AlertSettings warnings group (B24)", () => {
 
   it("hides thresholds for heartbeat (one missed run is one failure) and names the failure alert", () => {
     render(<AlertSettings value={base} monitorType="heartbeat" />);
+    openAdvanced();
     expect(screen.queryByText("Failure Threshold")).toBeNull();
     expect(screen.getByLabelText("Alert when a run is missed or fails")).toBeChecked();
   });
@@ -556,4 +567,93 @@ it.each(JOB_INCIDENT_CONTRACT)("opens job incidents like the worker: failures %s
   const channels = [{ isEnabled: channel !== "off", configUnavailable: channel === "unreadable" }];
   const opens = incidentTriggers({ ...base, alertOnFailure, alertOnTimeout }, "job", false, channels).filter(({ blocked }) => !blocked);
   expect(new Set(opens.map(({ type }) => type))).toEqual(new Set([failed, timedOut].filter(Boolean)));
+});
+
+describe("AlertSettings layout", () => {
+  const fresh = { ...base, failureThreshold: 2 };
+  const view = (value: object = {}, props: Partial<React.ComponentProps<typeof AlertSettings>> = {}) =>
+    render(<AlertSettings value={{ ...fresh, ...value }} {...props} />);
+  const closed = () => expect(advanced()).toHaveAttribute("aria-expanded", "false");
+  const opened = () => expect(advanced()).toHaveAttribute("aria-expanded", "true");
+
+  it("asks who is told, if an incident opens and who is paged, and keeps the rest in one closed section", () => {
+    view();
+    expect(screen.getAllByRole("region").map((region) => region.querySelector("h2")?.textContent)).toEqual(["Who is told?", "Open an incident?", "Who is paged?"]);
+    closed();
+    for (const label of ["Alert on failure", "Runbook link", "Failure Threshold", /Resolve automatically/]) expect(screen.queryByLabelText(label)).toBeNull();
+    fireEvent.click(advanced());
+    for (const label of ["Alert on failure", "Runbook link", "Failure Threshold", /Resolve automatically/]) expect(screen.getByLabelText(label)).toBeInTheDocument();
+    expect(screen.getAllByText("Optional")).toHaveLength(1);
+  });
+
+  it.each<[string, object, Partial<React.ComponentProps<typeof AlertSettings>>, string]>([
+    ["a new monitor", {}, {}, "After 2 failures, also on recovery, automatic resolve on"],
+    ["a website with SSL checks", {}, { monitorType: "website", sslCheckEnabled: true }, "After 2 failures, also on recovery, on SSL expiry, warnings on, automatic resolve on"],
+    ["other thresholds", { failureThreshold: 1, recoveryThreshold: 3 }, {}, "After 1 failure, also on recovery after 3 successes, automatic resolve on"],
+    ["failure alerts off", { alertOnFailure: false }, {}, "Not on failure, on recovery, automatic resolve on"],
+    ["a heartbeat", { failureThreshold: 1 }, { monitorType: "heartbeat" }, "When a run is missed or fails, also on recovery, warnings off, automatic resolve on"],
+    ["an MCP server with one warning off", { warnings: { mcp_slow: false } }, { monitorType: "mcp_server" }, "After 2 failures, also on recovery, some warnings on, automatic resolve on"],
+    ["a job", { failureThreshold: 1, alertOnTimeout: true }, { context: "job" }, "After 1 failure, on timeout, on success, automatic resolve on"],
+    ["a job without timeout alerts", { failureThreshold: 1, alertOnTimeout: false }, { context: "job" }, "After 1 failure, timeouts count as failures, on success, automatic resolve on"],
+    ["a job with timeouts only", { alertOnFailure: false, alertOnTimeout: true, alertOnSuccess: false }, { context: "job" }, "Not on failure, on timeout after 2 failures, not on success, automatic resolve on"],
+    ["alerts off", { enabled: false, incidentEnabled: true }, {}, "Automatic resolve on, no runbook link"],
+    ["incidents off, with a runbook link", { incidentEnabled: false, runbookUrl: "https://wiki.example.com" }, {}, "After 2 failures, also on recovery, runbook link"],
+  ])("says what is set for %s", (_name, value, props, text) => {
+    view(value, props);
+    expect(advanced()).toHaveTextContent(new RegExp(`${text}$`));
+  });
+
+  it.each<[string, object, Partial<React.ComponentProps<typeof AlertSettings>>]>([
+    ["a monitor", {}, {}],
+    ["an agent test", { failureThreshold: 3 }, { monitorType: "synthetic_test", agentTest: true }],
+    ["a heartbeat", { failureThreshold: 1 }, { monitorType: "heartbeat" }],
+    ["a job", { failureThreshold: 1, alertOnTimeout: true }, { context: "job" }],
+    ["a severity, which is in view", { incidentSeverity: "sev1" }, {}],
+  ])("starts closed with the defaults of %s", (_name, value, props) => {
+    view(value, props);
+    closed();
+  });
+
+  it.each<[string, object]>([
+    ["failure threshold", { failureThreshold: 1 }],
+    ["recovery threshold", { recoveryThreshold: 2 }],
+    ["recovery alert", { alertOnRecovery: false }],
+    ["automatic resolve", { autoResolveIncident: false }],
+    ["runbook link", { runbookUrl: "https://wiki.example.com" }],
+  ])("starts open with a changed %s", (_name, value) => {
+    view(value);
+    opened();
+  });
+
+  it("opens when no alert type is left, and stays open once that is fixed", () => {
+    const { rerender } = view({ alertOnRecovery: false });
+    fireEvent.click(advanced());
+    closed();
+    rerender(<AlertSettings value={{ ...fresh, alertOnFailure: false, alertOnRecovery: false }} />);
+    opened();
+    expect(screen.getByText("At least one alert type must be selected when alerts are enabled")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Alert on failure"));
+    opened();
+  });
+
+  it("opens for a job without an alert type, whatever its stored recovery setting", () => {
+    view({ alertOnFailure: false, alertOnTimeout: false, alertOnSuccess: false, alertOnRecovery: true }, { context: "job" });
+    opened();
+    expect(screen.getByText("At least one alert type must be selected when alerts are enabled")).toBeInTheDocument();
+  });
+
+  it("shows the error on the closed section instead of what is set", () => {
+    view({ runbookUrl: "http://wiki.example.com" });
+    opened();
+    fireEvent.click(advanced());
+    expect(advanced()).toHaveTextContent(/must be an https/);
+  });
+
+  it("keeps a set runbook link of a job with alerts off reachable, and shows no empty section", () => {
+    const job = view({ enabled: false, runbookUrl: "https://wiki.example.com" }, { context: "job" });
+    expect(screen.getByLabelText("Runbook link")).toHaveValue("https://wiki.example.com");
+    job.unmount();
+    view({ enabled: false }, { context: "job" });
+    expect(screen.queryByTestId("alert-advanced-toggle")).toBeNull();
+  });
 });

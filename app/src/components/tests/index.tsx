@@ -8,6 +8,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Test } from "./schema";
 import { Row } from "@tanstack/react-table";
+import { useLinkedSearch } from "@/hooks/use-linked-search";
 import { useTests } from "@/hooks/use-tests";
 import { ListCapNote, ListErrorState } from "@/components/shared/list-states";
 import { PageHeader } from "@/components/shared/page-header";
@@ -16,12 +17,13 @@ import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-stat
 import { Button } from "@/components/ui/button";
 import { useTestPermissions } from "@/hooks/use-rbac-permissions";
 import { NAV } from "@/lib/nav-areas";
+import { SavedTestOffer } from "./saved-test-offer";
 import { Plus } from "lucide-react";
 
 // GET /api/tests returns at most this many rows and the list has no pagination.
 const TESTS_LIST_CAP = 200;
 
-export default function Tests() {
+export default function Tests({ savedTestId }: { savedTestId?: string }) {
   const isMounted = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -29,16 +31,18 @@ export default function Tests() {
   );
   const router = useRouter();
   const { canCreateTest } = useTestPermissions();
+  const linkedSearch = useLinkedSearch();
 
   // Use React Query hook for tests data (cached, handles loading/error)
   // This ensures cache key matches DataPrefetcher for instant renders
   const {
     tests: rawTests,
     isLoading,
+    isFetching,
     isRestoring,
     error,
     invalidate,
-  } = useTests({ include: "flaky" });
+  } = useTests({ include: "flaky,lastResult" });
 
   // Transform tests data with memoization to match local Test schema
   const tests = useMemo<Test[]>(() => {
@@ -103,6 +107,9 @@ export default function Tests() {
         actions={isEmpty ? undefined : createButton}
       />
       <ListCapNote count={tests.length} cap={TESTS_LIST_CAP} />
+      {savedTestId && (
+        <SavedTestOffer test={tests.find(({ id }) => id === savedTestId)} loading={isLoading || isFetching} onClose={() => router.replace("/tests")} />
+      )}
       {isEmpty ? (
         <DashboardEmptyState
           className="min-h-[420px]"
@@ -117,6 +124,8 @@ export default function Tests() {
         />
       ) : (
         <DataTable
+          key={linkedSearch.key}
+          initialSearch={linkedSearch.text}
           columns={columns}
           data={tests}
           isLoading={isLoading}

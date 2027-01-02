@@ -11,9 +11,8 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
-import { SaveIcon } from "lucide-react";
+import { SaveIcon, TriangleAlert } from "lucide-react";
 import { createJob } from "@/actions/create-job";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -31,13 +30,15 @@ import { ControllerRenderProps } from "react-hook-form";
 import TestSelector from "@/components/shared/test-selector";
 import CronScheduler from "./cron-scheduler";
 import { Loader2 } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { cn } from "@/lib/utils";
 import NextRunDisplay from "./next-run-display";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateJobCaches } from "@/hooks/use-jobs";
 
 const jobFormSchema = z.object({
   name: z.string().min(1, "Title is required").max(255, "Title must be 255 characters or fewer"),
-  description: z.string().min(1, "Job description is required").max(2000, "Description must be 2000 characters or fewer"),
+  description: z.string().max(2000, "Description must be 2000 characters or fewer"),
   cronSchedule: z.string().optional(),
 });
 
@@ -46,6 +47,17 @@ type FormData = z.infer<typeof jobFormSchema>;
 interface CreateJobProps {
   hideAlerts?: boolean;
   onSave?: (data: Record<string, unknown>) => void;
+  /** Wizard: saves from this step, with the alert settings as they are. */
+  onCreate?: (data: Record<string, unknown>) => void;
+  /** Wizard: opens the alert step, also when the form is not finished. */
+  onChangeAlerts?: (data: Record<string, unknown>) => void;
+  /** Wizard: what is typed so far, when the page is left or reloaded. */
+  onKeep?: (data: FormData) => void;
+  /** Wizard: the "When it fails" line, with the button that opens the alert step. */
+  whenItFails?: (change: React.ReactNode) => React.ReactNode;
+  creating?: boolean;
+  createDisabled?: boolean;
+  notice?: string | null;
   onCancel?: () => void;
   initialValues?: {
     name?: string;
@@ -60,6 +72,13 @@ interface CreateJobProps {
 export function CreateJob({
   hideAlerts = false,
   onSave,
+  onCreate,
+  onChangeAlerts,
+  onKeep,
+  whenItFails,
+  creating = false,
+  createDisabled = false,
+  notice,
   onCancel,
   initialValues = {},
   selectedTests = [], // Default to empty array
@@ -69,6 +88,8 @@ export function CreateJob({
   const router = useRouter();
   const queryClient = useQueryClient();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // "No tests selected" is only a warning once the person has tried to go on.
+  const [triedToGoOn, setTriedToGoOn] = useState(false);
 
   const form = useForm<FormData>({
     resolver: zodResolver(jobFormSchema),
@@ -89,8 +110,27 @@ export function CreateJob({
     });
   }, [initialValues.name, initialValues.description, initialValues.cronSchedule, form]);
 
+  useEffect(() => {
+    if (!onKeep) return;
+    const keep = () => onKeep(form.getValues());
+    window.addEventListener("pagehide", keep);
+    return () => window.removeEventListener("pagehide", keep);
+  }, [onKeep, form]);
+
+  const createNow = () => {
+    setTriedToGoOn(true);
+    void form.handleSubmit((values) => {
+      if (selectedTests.length > 0) onCreate?.(values);
+    })();
+  };
+
   // Handle form submission
   const onSubmit = form.handleSubmit(async (values: FormData) => {
+    if (hideAlerts && selectedTests.length === 0) {
+      // Enter in a field submits without pressing the button.
+      setTriedToGoOn(true);
+      return;
+    }
     setIsSubmitting(true);
     try {
       const jobData = {
@@ -144,13 +184,19 @@ export function CreateJob({
       <Card className="flex-1">
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-6">
           <div>
-            <CardTitle>Create New Job</CardTitle>
+            <h1 className="text-2xl font-semibold leading-none tracking-tight">Create job</h1>
             <CardDescription className="mt-2">Configure a new automated or manual job</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="space-y-6">
           <Form {...form}>
             <form onSubmit={onSubmit} className="space-y-6">
+              {notice && (
+                <Alert variant="warning">
+                  <TriangleAlert aria-hidden="true" className="h-4 w-4" />
+                  <AlertDescription>{notice}</AlertDescription>
+                </Alert>
+              )}
               {/* Main grid: Left column for Name/Desc, Right for Cron */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Left Column: Name and Description */}
@@ -228,13 +274,26 @@ export function CreateJob({
               <TestSelector
                 selectedTests={selectedTests}
                 onTestsSelected={setSelectedTests || (() => { })}
-                buttonLabel={performanceMode ? "Select Performance Test" : "Select Tests"}
+                buttonLabel={performanceMode ? "Select performance test" : "Select tests"}
                 emptyStateMessage={performanceMode ? "No performance test selected" : "No tests selected"}
-                required={true}
+                required={triedToGoOn}
                 performanceMode={performanceMode}
               />
 
-              <div className="flex justify-end space-x-4 mt-6">
+              {whenItFails?.(
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="Change what happens when it fails"
+                  disabled={creating}
+                  onClick={() => onChangeAlerts?.(form.getValues())}
+                >
+                  Change
+                </Button>,
+              )}
+
+              <div className="flex flex-wrap justify-end gap-x-2 gap-y-3 mt-6 sm:gap-x-4">
                 <Button
                   type="button"
                   variant="outline"
@@ -242,14 +301,16 @@ export function CreateJob({
                     if (onCancel) onCancel();
                     else router.push("/jobs");
                   }}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || creating}
                 >
                   Cancel
                 </Button>
                 <Button
                   type="submit"
-                  className="flex items-center"
-                  disabled={isSubmitting || (hideAlerts && selectedTests.length === 0)}
+                  variant={onCreate ? "outline" : "default"}
+                  className={cn("flex items-center", onCreate && "max-sm:grow")}
+                  disabled={isSubmitting || creating}
+                  onClick={() => setTriedToGoOn(true)}
                 >
                   {isSubmitting ? (
                     <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -259,9 +320,15 @@ export function CreateJob({
                   {isSubmitting
                     ? "Processing..."
                     : hideAlerts
-                      ? "Next: Alert Settings"
-                      : "Create Job"}
+                      ? "Next: alert settings"
+                      : "Create job"}
                 </Button>
+                {onCreate && (
+                  <Button type="button" className="max-sm:w-full" disabled={isSubmitting || creating || createDisabled} onClick={createNow}>
+                    {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <SaveIcon className="mr-2 h-4 w-4" />}
+                    {creating ? "Creating..." : "Create job"}
+                  </Button>
+                )}
               </div>
             </form>
           </Form>

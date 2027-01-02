@@ -44,7 +44,7 @@ Tell customers: **Post to status page** in **Properties**, then updates from **A
 | From | How |
 |---|---|
 | **An alert** | Opens when a monitor or job alert fires. Repeat alerts for the same target join it. Or select **Open incident** next to a failure in **Communicate → Notifications → Delivery history**. No full AI investigation starts unless the project turned on **Investigate new incidents automatically** (see [Default policy](#notifications)) |
-| **By hand** | For problems no alert caught: **Declare incident** on **Respond → Incidents**, the **Create** menu, the command menu (Cmd+K), or a service or monitor page (prefilled). In the mobile app: **Declare incident** on the **Incidents** tab. Also `supercheck incident create`, `POST /api/sre/incidents` and MCP `create_incident` |
+| **By hand** | For problems no alert caught: **Declare incident** on **Respond → Incidents**, the **Create** menu, the command menu (Cmd+K), or a service or monitor page (prefilled). In the mobile app (coming soon): **Declare incident** on the **Incidents** tab. Also `supercheck incident create`, `POST /api/sre/incidents` and MCP `create_incident` |
 
 If AI triage fails, **Activity** records a *triage failed* event with the error code. If triage isn't attempted (daily AI limit reached, no paid plan or active trial, or too many runs in progress), it records one *AI triage skipped* event per open period. The **Summary** card also shows the reason until an AI run starts or the incident is resolved.
 
@@ -57,7 +57,7 @@ Only the title is required; severity defaults to SEV3. The rest can change later
 | Field | Effect |
 |---|---|
 | **Service** | Its owner becomes the assignee. Without one, you are the assignee. |
-| **Affected monitors** | The next alert from a listed monitor, or from a monitor mapped to a listed service, joins this incident instead of opening a new one, even if the monitor has **Open an incident when this alerts** turned off. Recovery doesn't resolve the incident: a person declared it, so a person resolves it. Listed under **Affected** in the sidebar and editable until resolved |
+| **Affected monitors** | The next alert from a listed monitor, or from a monitor mapped to a listed service, joins this incident instead of opening a new one, even if the monitor has **Open an incident?** turned off. Recovery doesn't resolve the incident: a person declared it, so a person resolves it. Listed under **Affected** in the sidebar and editable until resolved |
 | **Commander** | A project editor or admin; gets the incident emails |
 | **Post to a status page** | Also posts a public incident on the chosen components with an impact and a first message (needs status page permission). Subscribers are emailed only with **Notify subscribers** (off by default); if they cannot be notified, for example because the page used up its notifications, nothing is saved and you can declare again without it. If the public post fails, the incident is still created, Activity records the failure and you can post again from the status page's **Status updates** tab |
 
@@ -110,9 +110,10 @@ An edit saved from a stale page is refused with **This incident was changed by s
 
 On **Overview**:
 
+- **Paging** shows who was paged, who is next and when, or why nobody was paged. **Escalate now** and **Pass to...** [move a page on](/docs/app/investigate/on-call#move-a-page-on). See [On-call](/docs/app/investigate/on-call) for schedules and policies.
 - **Summary** has **Right** / **Wrong** and **View investigation**, or **Run investigation** before any analysis.
 - **Activity** shows old → new values for edits, severity, status and reassignments, linked alerts, and one line each for **AI triage**, **AI investigation** and **Evidence brief**. Post updates above the list.
-- **Draft customer update with AI** fills the update box with an editable, customer-safe draft.
+- **Draft customer update with AI** fills the update box with an editable, customer-safe draft, below any note you already typed.
 - **Also post to status page** publishes the note on every linked open status page incident and can move its public status. It emails subscribers only where that post has notifications on, and needs status page update permission.
 
 The right column is the same on every tab: **Properties**, **Alerts** and **Similar incidents** (when matched). **Properties** shows **Time to acknowledge**, **Time to resolve** (or **Open for**), assignee, commander, service, start time, a **Status page** row per linked page with **Post to status page** for another, and **Watch** / **Unwatch**.
@@ -138,11 +139,11 @@ If an incident can't be opened, the page says whether it was not found, you lack
 
 | Control | What it does |
 |---|---|
-| **Run investigation** / **Run again** | Bounded, read-only AI pass over stored evidence and optional live connectors. One run per incident, 10 AI runs in progress per organization. Another start returns `409` |
-| **Run options** | **Include live sources** (on by default with a valid connector; needs a linked service and connector investigation permission; the run is told each connector's id, type and query language, and the service's OTel name) and **Re-run with my note** |
+| **Run investigation** / **Run again** | Bounded, read-only AI pass over stored evidence and optional live integrations. One run per incident, 10 AI runs in progress per organization. Another start returns `409` |
+| **Run options** | **Include live sources** (on by default with a valid integration; needs a linked service and integration investigation permission; the run is told each integration's id, type and query language, and the service's OTel name) and **Re-run with my note** |
 | **Right** / **Wrong** | On the investigation or one hypothesis, with an optional note (up to 500 characters). Needs incident update permission |
 | **Re-run with my note** | New investigation that also sees your note and earlier notes |
-| **Save report snapshot** | **More** menu after a run. Locks the sanitized report for audit |
+| **Save report snapshot** | **More** menu after a run. Locks the sanitized report, with the evidence it cites, for audit |
 
 Notes are hints, not evidence. Recent notes on other incidents of the same service are also passed to future investigations as hints. If a run fails or times out, review the error before retrying.
 
@@ -160,7 +161,7 @@ Up to five **resolved incidents from the last 180 days** in the project that sha
 ![Investigation tab](/screenshots/incident-evidence-brief.webp)
 
 <Callout type="info">
-Disabling a connector stops new live searches but keeps collected evidence. Shared downloads (**Save report snapshot**, **Evidence brief**) exclude credentials and raw connector responses.
+Disabling an integration stops new live searches but keeps collected evidence. Shared downloads (**Save report snapshot**, **Evidence brief**) exclude credentials and raw integration responses.
 </Callout>
 
 ## Post-mortem
@@ -194,7 +195,7 @@ Drafts are generated in the dashboard only; the CLI reads and saves sections. Th
 
 When a monitor or job alert fires outside a maintenance window, Supercheck opens an incident. This needs no AI and happens even if alert delivery fails. It opens once the alert fires: after the failure threshold you set is reached, and once the check cycle has decided the monitor is down, which can take a short while when several regions run the check.
 
-**Monitors and jobs can open incidents without a notification channel.** Turn on **Open an incident when this alerts**. For jobs, enable alerts and select **Job failures** or **Job timeouts**. Monitors can also open incidents with alerts off.
+**Monitors and jobs can open incidents without a notification channel.** Turn on **Open an incident?**. For jobs, enable alerts and select **Job failures** or **Job timeouts**. Monitors can also open incidents with alerts off.
 
 API, CLI and config-as-code details:
 
@@ -217,7 +218,7 @@ API, CLI and config-as-code details:
 | **Reopen** | A failure within 30 minutes of an automatic resolution reopens the same incident and clears the old resolution summary, root cause and confidence. Changing a resolved incident's status in **Edit** also reopens it, and clears its acknowledgement too. An incident you reopen this way stays open until you resolve it, or until its check fails and recovers again. An earlier AI conclusion stays on the page, marked as from before the reopen, until there is a new one |
 | **Open from delivery history** | **Open incident** on a monitor-down, job failed or timed-out alert joins the open incident or reopens a recently auto-resolved one, never a duplicate. An alert older than 30 minutes only joins an open incident |
 
-Set per check under **Alert Settings → Incidents**: **Open an incident when this alerts**, **Severity** and **Resolve automatically on recovery if nobody acknowledged it** (both toggles on by default).
+Set per check under **Alert settings**: **Open an incident?**, **Severity** and, under **Advanced**, **Resolve automatically on recovery if nobody acknowledged it** (both toggles on by default).
 
 <Callout type="info">
 AI work is separate from opening incidents. A project's **Investigate new incidents automatically** starts AI work on new incidents. Manual triage needs a paid plan or active trial.
@@ -250,7 +251,7 @@ Supercheck announces an incident when it is **opened**, **assigned**, **acknowle
 | **When the opening alert reached nobody** | The check has no channels, or every delivery failed: the **Default policy** channels get the incident-opened message, then the same assignment, acknowledgement, AI finding, resolution and reopening messages |
 | **Participant email** | Assignee and commander get an email for every change by someone else: assignment, acknowledgement, resolution, reopening, recovery, automatic reopening, plus notes and severity, even if they unwatch. A reassignment also tells the previous assignee, and a new commander is told on their own. Never for your own change, and only to people who can still act. Needs email delivery |
 | **Watchers** | Email per new note and severity change (not their own), at most one per type every 5 minutes. Creator, assignee and commenters watch automatically. **Unwatch** opts out. Viewers can watch |
-| **Incidents without a monitor or job** | Hand-made and connector incidents use the **Default policy** channels. Notes and severity changes go by email only |
+| **Incidents without a monitor or job** | Hand-made and integration incidents use the **Default policy** channels. Notes and severity changes go by email only |
 | **Nobody to tell** | If a new incident is unassigned and no channel will be notified, the project's owners and admins are emailed |
 
 **Default policy**
@@ -259,10 +260,10 @@ One **Default policy** per project, edited from **Organization → Projects → 
 
 | Setting | Effect |
 |---|---|
-| **Channels** | Up to 10. For hand-made and connector incidents, and reminders for every incident. Monitors and jobs keep their own channels |
+| **Channels** | Up to 10. For hand-made and integration incidents, and reminders for every incident. Monitors and jobs keep their own channels |
 | **Email the service owners for SEV1 and SEV2** | Also emails the service owners when a SEV1 or SEV2 opens |
 | **Remind if nobody acknowledges** | First after 5 to 1,440 minutes from opening or the latest reopening; **then every** M minutes (off reminds once); **at most** K reminders (2 to 10 when repeating, default 3). To policy channels, assignee and commander. The schedule must finish within two days. Incidents over two days old get none. Off by default |
-| **Escalate if still unacknowledged** | Once, after 5 to 1,440 minutes, to one channel **or** one project member (email). Paging services can't be the target. If the target lost access, the timeline records that nobody was escalated to and the dialog says so. Other settings still save |
+| **Escalate if still unacknowledged** | Once, after 5 to 1,440 minutes, to one channel **or** one project member (email). Paging services can't be the target. Incidents already past that time when you switch it on aren't escalated. If the target lost access, the timeline records that nobody was escalated to and the dialog says so. Other settings still save |
 | **Investigate new incidents automatically** | SEV1 and SEV2 get a full investigation, SEV3 and SEV4 a quick triage. Off by default, because full investigations count toward your allowance |
 
 **Automatic investigation** covers only incidents opened after you turn it on, and uses stored evidence, not live sources. It stops after three failed attempts on an incident, and you can still start one yourself. Plan and usage limits are the same as for a manual start.
@@ -342,6 +343,6 @@ Over a limit returns `429` with `Retry-After`. One investigation and one triage 
 
 <Cards>
 <Card title="Copilot chat" href="/docs/app/investigate/copilot" description="Ask questions with an incident's evidence in scope" />
-<Card title="Connectors" href="/docs/app/investigate/connectors" description="Add read-only live sources" />
+<Card title="Integrations" href="/docs/app/investigate/connectors" description="Add read-only live sources" />
 <Card title="Notifications" href="/docs/app/communicate/alerts" description="Channels and delivery history" />
 </Cards>

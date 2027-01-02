@@ -70,15 +70,15 @@ describe("new relic provider", () => {
     const { http, calls } = mockHttp([ok([{ count: 3, beginTimeSeconds: 1761562800 }])]);
     const result = await searchNewRelic(makeContext(http, cred), params("SELECT count(*) FROM Log TIMESERIES", { maxRows: 5, logFetchRows: 100 }));
     expect(result.records[0].evidenceType).toBe("metric");
-    expect(JSON.parse(calls[0].body as string).variables.nrql).toContain("LIMIT 5 ");
+    expect(JSON.parse(calls[0].body as string).variables.nrql).toContain("LIMIT 6 ");
   });
 
   it("over-fetches only Log queries when the app asks for it", async () => {
     const { http, calls } = mockHttp([ok([]), ok([])]);
     await searchNewRelic(makeContext(http, cred), params("SELECT message FROM Log", { maxRows: 5, logFetchRows: 100 }));
-    expect(JSON.parse(calls[0].body as string).variables.nrql).toContain("LIMIT 100");
+    expect(JSON.parse(calls[0].body as string).variables.nrql).toContain("LIMIT 101");
     await searchNewRelic(makeContext(http, cred), params("SELECT count(*) FROM Transaction", { maxRows: 5, logFetchRows: 100 }));
-    expect(JSON.parse(calls[1].body as string).variables.nrql).toContain("LIMIT 5 ");
+    expect(JSON.parse(calls[1].body as string).variables.nrql).toContain("LIMIT 6 ");
   });
 
   it("truncates results to the row budget", async () => {
@@ -97,6 +97,14 @@ describe("new relic provider", () => {
     await expect(searchNewRelic(makeContext(mockHttp([{ status: 401 }]).http, cred), params("SELECT 1 FROM Log"))).rejects.toThrow(/HTTP 401/);
   });
 
+  it.each([
+    ["the account", { data: { actor: { account: null } } }],
+    ["the query result", { data: { actor: { account: { nrql: null } } } }],
+  ])("fails instead of reporting no rows when New Relic leaves out %s", async (_name, json) => {
+    await expect(searchNewRelic(makeContext(mockHttp([{ json: { data: { actor: { account: { nrql: { results: [] } } } } } }]).http, cred), params("SELECT 1 FROM Log"))).resolves.toEqual({ records: [], truncated: false });
+    await expect(searchNewRelic(makeContext(mockHttp([{ json }]).http, cred), params("SELECT 1 FROM Log"))).rejects.toThrow("New Relic returned no result");
+  });
+
   it("validates credentials and account access", async () => {
     await expect(validateNewRelic(makeContext(mockHttp([{}]).http, { apiKey: "k" }))).rejects.toThrow(/account ID/);
     await expect(validateNewRelic(makeContext(mockHttp([{}]).http, { accountId: "1" }))).rejects.toThrow(/User API key/);
@@ -111,6 +119,24 @@ describe("new relic time series", () => {
     Array.from({ length: 60 }, (_, i) => ({ beginTimeSeconds: start + i * 60, endTimeSeconds: start + (i + 1) * 60, ...row(i) }));
   const search = async (results: unknown[], maxRows = 25) =>
     searchNewRelic(makeContext(mockHttp([ok(results)]).http, cred), params("SELECT count(*) FROM TransactionError TIMESERIES", { maxRows }));
+
+  it("reads an aggregation over spans as a metric, and plain spans as traces", async () => {
+    const spans = async (query: string, results: unknown[]) =>
+      (await searchNewRelic(makeContext(mockHttp([ok(results)]).http, cred), params(query, { maxRows: 5 }))).records;
+    const latency = await spans("SELECT average(duration.ms) FROM Span WHERE service.name = 'api' TIMESERIES", buckets((i) => ({ "average.duration.ms": i >= 50 ? 900 : 20 })));
+    expect(latency).toHaveLength(1);
+    expect(latency[0]).toMatchObject({ evidenceType: "metric", summary: expect.stringContaining("max=900") });
+    expect((await spans("SELECT * FROM Span", [{ name: "GET /cart", "duration.ms": 20 }]))[0].evidenceType).toBe("trace");
+    for (const quoted of ["name = 'facet'", 'name = "count(x)"', String.raw`name = 'it\'s a timeseries'`])
+      expect((await spans(`SELECT * FROM Span WHERE ${quoted}`, [{ name: "GET /cart", "duration.ms": 20 }]))[0].evidenceType).toBe("trace");
+  });
+
+  it("keeps the rows when they hold text, such as the version, instead of splitting the series", async () => {
+    const result = await search(buckets((i) => ({ count: i >= 50 ? 900 : 10, "latest.appVersion": i >= 50 ? "1.5" : "1.4" })).slice(48, 52));
+    expect(result.records.map((r) => r.summary)).toEqual([expect.stringContaining("1.4"), expect.stringContaining("1.4"), expect.stringContaining("1.5"), expect.stringContaining("1.5")]);
+    const faceted = await search(buckets(() => ({ facet: "web", host: "web", count: 1 })));
+    expect(faceted.records).toHaveLength(1);
+  });
 
   it("summarizes all buckets, so a spike at the end is not cut off", async () => {
     const result = await search(buckets((i) => ({ count: i >= 50 ? 900 : 0 })));
@@ -141,4 +167,16 @@ describe("new relic time series", () => {
     const result = await search([200, 500].flatMap((facet) => buckets(() => ({ facet, count: facet === 500 ? 7 : 90 }))));
     expect(result.records.map((r) => r.title)).toEqual(["New Relic series: count (facet=200)", "New Relic series: count (facet=500)"]);
   });
+});
+
+it("asks for one facet more than it keeps, so a cut page is marked", async () => {
+  const { http, calls } = mockHttp([
+    { json: { data: { actor: { account: { nrql: { results: [{ facet: "api", count: 3 }, { facet: "web", count: 2 }, { facet: "cart", count: 1 }] } } } } } },
+  ]);
+  const result = await searchNewRelic(
+    makeContext(http, { apiKey: "k", accountId: "123" }),
+    params("SELECT count(*) FROM Transaction FACET appName", { maxRows: 2 }),
+  );
+  expect(JSON.parse(calls[0].body as string).variables.nrql).toContain("LIMIT 3 ");
+  expect([result.records.length, result.truncated]).toEqual([2, true]);
 });

@@ -106,6 +106,7 @@ runCommand
   .action(async (id: string, options: { idleTimeout: string }) => {
     const json = getOutputFormat() === 'json'
     let sawTerminal = false
+    let answered = false
     // The worker forwards raw chunks, so a token can span events: redact only complete lines and hold the rest.
     let pending = ''
     // After an omitted chunk, the rest of that word may still arrive: drop it up to the next whitespace.
@@ -137,6 +138,7 @@ runCommand
     }
     try {
     await getSse(`/api/runs/${encodeURIComponent(id)}/stream`, ({ event, data }) => {
+      answered = true
       const record = typeof data === 'object' && data !== null ? data as Record<string, unknown> : {}
       if (json) logger.output(JSON.stringify({ event, data }))
       else if (getOutputFormat() === 'table' && event === 'console' && typeof record.line === 'string') writeConsole(record.line)
@@ -163,7 +165,10 @@ runCommand
       flushConsole()
     }
     if (!sawTerminal) {
-      const run = await waitForRun(createAuthenticatedClient(), id, 30 * 60 * 1000)
+      const client = createAuthenticatedClient()
+      // Polling rides out a server that goes away during the run; one that was never there is an error now.
+      if (!answered) await client.get(`/api/runs/${encodeURIComponent(id)}`)
+      const run = await waitForRun(client, id, 30 * 60 * 1000)
       if (!json) logger.success(`Run complete: ${String(run.status)}`)
     }
   })

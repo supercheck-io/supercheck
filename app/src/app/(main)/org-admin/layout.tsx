@@ -18,9 +18,8 @@ export default async function OrgAdminLayout({
 }>) {
   const session = await getCachedAuthSession();
 
-  if (!session) {
-    redirect("/sign-in");
-  }
+  // The app shell's own guard sends a signed-out visitor to sign in and back to this address, tab included.
+  if (!session) return null;
 
   // Check organization admin permissions
   const currentUser = await getCurrentUser();

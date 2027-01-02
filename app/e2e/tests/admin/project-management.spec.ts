@@ -60,11 +60,11 @@ test.describe("Organization project administration @admin @projects @critical", 
 
     await row.getByRole("button", { name: /^Open actions for/ }).click();
     await orgOwnerPage.getByRole("menuitem", { name: "Edit project" }).click();
-    const dialog = orgOwnerPage.getByRole("dialog", { name: "Edit Project" });
+    const dialog = orgOwnerPage.getByRole("dialog", { name: "Edit project" });
     await expect(dialog).toBeVisible();
     await dialog.getByLabel("Name").fill(updatedName);
     await dialog.getByLabel("Description").fill("Persisted through the UI");
-    await dialog.getByRole("button", { name: "Update Project" }).click();
+    await dialog.getByRole("button", { name: "Update project" }).click();
     await expect(dialog).toBeHidden();
 
     const readResponse = await request.get(`/api/projects/${created.data.id}`);
@@ -112,7 +112,7 @@ test.describe("Organization project administration @admin @projects @critical", 
 
     await viewerPage.goto("/org-admin", { waitUntil: "domcontentloaded" });
     await expect(
-      viewerPage.getByRole("button", { name: "Create Project" }),
+      viewerPage.getByRole("button", { name: "Create project" }),
     ).toHaveCount(0);
 
     const anonymous = await playwright.request.newContext({

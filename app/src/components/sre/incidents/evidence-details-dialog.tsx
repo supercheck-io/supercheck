@@ -46,7 +46,7 @@ export function EvidenceDetailsDialog({ item, children }: { item: EvidenceDetail
             <FormSheetDescription className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
               <span className="inline-flex items-center gap-1" suppressHydrationWarning>
                 <Clock className="h-3.5 w-3.5 text-type-purple" aria-hidden="true" />
-                {observed && !Number.isNaN(observed.getTime()) ? `Observed ${format(observed, "MMM d, yyyy HH:mm:ss")}` : "Observed time not recorded"}
+                {observed && !Number.isNaN(observed.getTime()) ? `Observed ${format(observed, "MMM d, yyyy, h:mm:ss a")}` : "Observed time not recorded"}
               </span>
               <span className="inline-flex items-center gap-1">
                 <ShieldCheck className="h-3.5 w-3.5 text-success" aria-hidden="true" />

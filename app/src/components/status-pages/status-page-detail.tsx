@@ -64,6 +64,7 @@ type StatusPage = {
   id: string;
   name: string;
   subdomain: string;
+  address: string | null;
   status: string;
   pageDescription: string | null;
   headline: string | null;
@@ -155,6 +156,7 @@ export function StatusPageDetail({
     ? null
     : getPublicStatusPageUrl({
         subdomain: statusPage.subdomain,
+        address: statusPage.address,
         customDomain: statusPage.customDomain,
         customDomainVerified: statusPage.customDomainVerified,
         appUrl,
@@ -302,7 +304,7 @@ export function StatusPageDetail({
                   statusPage.status
                 )}`}
               >
-                {statusPage.status}
+                {statusPage.status.charAt(0).toUpperCase() + statusPage.status.slice(1)}
               </Badge>
               <StatusPageInfoPopover />
             </div>
@@ -520,7 +522,7 @@ export function StatusPageDetail({
                   <div className="min-w-0">
                     <div className="text-xl font-bold lg:text-2xl">{stats?.failedMonitors ?? 0}</div>
                     <div className="text-sm text-muted-foreground">
-                      Failed Monitors
+                      Failed monitors
                     </div>
                   </div>
                 </div>
@@ -534,7 +536,7 @@ export function StatusPageDetail({
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2">
                   <Activity className="h-5 w-5 text-muted-foreground" />
-                  <h3 className="text-lg font-semibold">Linked Monitors</h3>
+                  <h3 className="text-lg font-semibold">Linked monitors</h3>
                 </div>
                 <Badge variant="secondary">
                   {linkedMonitors.length} {linkedMonitors.length === 1 ? "monitor" : "monitors"}

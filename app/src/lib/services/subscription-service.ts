@@ -344,8 +344,8 @@ export class SubscriptionService {
    * - status === "past_due": Has access (payment will be retried)
    * - status === "none" or null plan: No access
    */
-  async hasActiveSubscription(organizationId: string): Promise<boolean> {
-    const access = await this.getSubscriptionAccessStatus(organizationId);
+  async hasActiveSubscription(organizationId: string, database: Pick<typeof db, "query"> = db): Promise<boolean> {
+    const access = await this.getSubscriptionAccessStatus(organizationId, database);
     return access.isActive;
   }
 
@@ -355,6 +355,7 @@ export class SubscriptionService {
    */
   async getSubscriptionAccessStatus(
     organizationId: string,
+    database: Pick<typeof db, "query"> = db,
   ): Promise<SubscriptionAccessStatus> {
     if (!isPolarEnabled()) {
       return {
@@ -365,7 +366,7 @@ export class SubscriptionService {
       };
     }
 
-    const org = await db.query.organization.findFirst({
+    const org = await database.query.organization.findFirst({
       where: eq(organization.id, organizationId),
     });
 
@@ -1111,14 +1112,15 @@ export class SubscriptionService {
    */
   async blockUntilSubscribed(
     organizationId: string,
-    options: { allowTrial?: boolean } = {},
+    /** `database`: the caller's transaction, when it holds locks: a second connection could wait for ever. */
+    options: { allowTrial?: boolean; database?: Pick<typeof db, "query"> } = {},
   ): Promise<void> {
     if (!isPolarEnabled()) {
       return; // Self-hosted: no blocking
     }
 
-    const hasSubscription = await this.hasActiveSubscription(organizationId);
-    if (!hasSubscription && options.allowTrial !== false && (await getActiveTrial(organizationId))) {
+    const hasSubscription = await this.hasActiveSubscription(organizationId, options.database);
+    if (!hasSubscription && options.allowTrial !== false && (await getActiveTrial(organizationId, options.database))) {
       return;
     }
     if (!hasSubscription) {

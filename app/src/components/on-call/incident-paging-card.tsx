@@ -9,6 +9,7 @@ import { methodText, paged, PageStatus } from "@/components/on-call/page-log-pan
 import { AcknowledgeAllButton, AcknowledgeSreIncidentButton } from "@/components/sre/incidents/acknowledge-sre-incident-button";
 import { useNow } from "@/components/sre/incidents/incident-age";
 import { PANEL_CARD, PANEL_CONTENT, PANEL_HEADER, SectionTitle } from "@/components/sre/incidents/incident-ui";
+import { InlineErrorState } from "@/components/shared/list-states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -91,7 +92,7 @@ export function IncidentPagingCard({ incidentId, number, runId, open, needsSomeo
   canConfigure?: boolean;
 }) {
   const currentUserId = useSession().data?.user?.id;
-  const { data } = useIncidentPaging(incidentId, { live: needsSomeone, open });
+  const { data, error, refetch } = useIncidentPaging(incidentId, { live: needsSomeone, open });
   const paging = data?.paging;
   const asked = open && !needsSomeone && paging?.question;
   const notPaged = data?.notPaged;
@@ -102,12 +103,13 @@ export function IncidentPagingCard({ incidentId, number, runId, open, needsSomeo
   const [all, setAll] = useState(false);
   /** The step on screen when the list of people was opened: paging may move on behind it. */
   const [shown, setShown] = useState<{ runId: string; position: number }>();
-  if (!paging && !notPaged) return null;
+  const failed = !data && error;
+  if (!paging && !notPaged && !failed) return null;
   if (!paging) {
     return (
       <Card className={PANEL_CARD} data-testid="incident-paging">
         <CardHeader className={PANEL_HEADER}><SectionTitle as="h2" icon={NAV.onCall.icon} tone={NAV.onCall.tone}>Paging</SectionTitle></CardHeader>
-        <CardContent className={PANEL_CONTENT}><NotPagedLine why={notPaged!} canConfigure={canConfigure} /></CardContent>
+        <CardContent className={PANEL_CONTENT}>{failed ? <InlineErrorState message="Paging could not be loaded." onRetry={() => void refetch()} /> : <NotPagedLine why={notPaged!} canConfigure={canConfigure} />}</CardContent>
       </Card>
     );
   }

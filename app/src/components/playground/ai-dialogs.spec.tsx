@@ -246,10 +246,10 @@ describe("AI review dialogs", () => {
   it("applies edits to generated code through the existing callback", async () => {
     const onAccept = jest.fn();
     render(<AICreateViewer currentScript="original" generatedScript="generated" explanation="Review the result." isVisible onAccept={onAccept} onReject={jest.fn()} onClose={jest.fn()} />);
-    expect(screen.getByRole("dialog", { name: "Supercheck AI - Generated Script" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Supercheck AI - Generated script" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Generated code" })).toHaveValue("generated"));
     fireEvent.change(screen.getByRole("textbox", { name: "Generated code" }), { target: { value: "edited script" } });
-    fireEvent.click(screen.getByRole("button", { name: "Apply to Editor" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply to editor" }));
     expect(onAccept).toHaveBeenCalledWith("edited script");
   });
 
@@ -258,7 +258,7 @@ describe("AI review dialogs", () => {
     const common = { explanation: "", isVisible: true, isStreaming: true, onAccept: jest.fn(), onReject: jest.fn(), onClose };
     render(kind === "create" ? <AICreateViewer {...common} currentScript="original" generatedScript="" /> : <AIDiffViewer {...common} originalScript="original" fixedScript="" />);
     expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: kind === "create" ? "Generating..." : "Accept & Apply" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: kind === "create" ? "Generating..." : "Accept & apply" })).toBeDisabled();
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -280,18 +280,18 @@ describe("AI review dialogs", () => {
     const { rerender } = render(<AIDiffViewer {...common} />);
     mockEditorEvents.change?.();
     mockEditorText = "await expect(page.locator('h1')).\n});\ntoBeVisible();";
-    fireEvent.click(screen.getByRole("button", { name: "Accept & Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Accept & apply" }));
     expect(onAccept).toHaveBeenLastCalledWith(fix);
     // A real change (any edit path) is kept.
     mockEditorText = "await expect(page.locator('h2')).toBeVisible();";
     mockEditorEvents.change?.();
-    fireEvent.click(screen.getByRole("button", { name: "Accept & Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Accept & apply" }));
     expect(onAccept).toHaveBeenLastCalledWith("await expect(page.locator('h2')).toBeVisible();");
     // The next fix starts unedited.
     const next = "await expect(page).toHaveTitle('Example');";
     rerender(<AIDiffViewer {...common} fixedScript={next} />);
     mockEditorText = "garbled";
-    fireEvent.click(screen.getByRole("button", { name: "Accept & Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Accept & apply" }));
     expect(onAccept).toHaveBeenLastCalledWith(next);
     mockEditorText = "";
   });

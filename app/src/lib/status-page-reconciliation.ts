@@ -372,12 +372,20 @@ async function reconcileBatch(): Promise<number | null> {
       .where(inArray(incidentComponents.incidentId, scheduled.map((incident) => incident.id)));
     let links = await readLinks();
     const selectBatch = () => tx.query.statusPageComponents.findMany({
-      where: sql`${statusPageComponents.lastReconciledAt} is null or ${statusPageComponents.updatedAt} >= ${statusPageComponents.lastReconciledAt} or exists (
-        select 1 from status_page_component_monitors association join monitors monitor on monitor.id = association.monitor_id
-        where association.component_id = ${statusPageComponents.id} and (monitor.last_check_at >= ${statusPageComponents.lastReconciledAt} or monitor.updated_at >= ${statusPageComponents.lastReconciledAt})
-      ) or exists (
-        select 1 from incident_components association join incidents incident on incident.id = association.incident_id
-        where association.component_id = ${statusPageComponents.id} and incident.updated_at >= ${statusPageComponents.lastReconciledAt}
+      // A union, not `or exists`: the planner cannot turn OR'd subqueries into joins, so each component re-read its links.
+      where: sql`${statusPageComponents.id} in (
+        select component.id from status_page_components component
+        where component.last_reconciled_at is null or component.updated_at >= component.last_reconciled_at
+        union
+        select component.id from status_page_components component
+        join status_page_component_monitors association on association.component_id = component.id
+        join monitors monitor on monitor.id = association.monitor_id
+        where monitor.last_check_at >= component.last_reconciled_at or monitor.updated_at >= component.last_reconciled_at
+        union
+        select component.id from status_page_components component
+        join incident_components association on association.component_id = component.id
+        join incidents incident on incident.id = association.incident_id
+        where incident.updated_at >= component.last_reconciled_at
       )`,
       orderBy: sql`${statusPageComponents.lastReconciledAt} asc nulls first, ${statusPageComponents.id}`,
       limit: RECONCILE_BATCH_SIZE,
@@ -408,9 +416,9 @@ async function reconcileBatch(): Promise<number | null> {
         incident.scheduledUntil <= now;
       if (!starting && !ending) continue;
       const affected = links.filter((link) => link.incidentId === incident.id);
-      // Re-check the post under its lock: a cancel or window delete may have resolved it since the list above.
+      // Re-check the post under its lock: since the list above it may have been resolved, or moved to another time.
       const [locked] = await tx.select({ id: incidents.id }).from(incidents)
-        .where(and(eq(incidents.id, incident.id), eq(incidents.status, incident.status))).for("update");
+        .where(and(eq(incidents.id, incident.id), eq(incidents.status, incident.status), lte(ending ? incidents.scheduledUntil : incidents.scheduledFor, now))).for("update");
       if (!locked) continue;
       for (const link of affected) {
         if (starting && !ending && incident.autoTransitionToMaintenanceState) {
@@ -508,7 +516,14 @@ async function reconcileBatch(): Promise<number | null> {
       const links = monitorsByComponent.get(component.id) ?? [];
       // A monitor being deleted no longer counts toward the component.
       const liveLinks = links.filter((association) => notFoundIfDeleting(association.monitor));
-      const calculated = statusAggregationService.calculateFromMonitors(
+      const ownOutage = active.find((entry) => entry.incident.sourceComponentId === component.id);
+      // Only while the component still shows the status its outage set; a status set by hand since then stays.
+      const ownOutageOpen = ownOutage?.link.newStatus === currentStatus;
+      // Paused, or resumed and waiting for its first check: nothing says that the component's outage is over. Maintenance or
+      // another post may have changed its status since; only "operational", set by hand, ends the outage here.
+      const outageUnchecked = ownOutage?.link.newStatus && (currentStatus !== "operational" || manual) && liveLinks.length > 0
+        && liveLinks.every((association) => ["pending", "paused"].includes(association.monitor.status));
+      const calculated = outageUnchecked ? (["operational", "under_maintenance"].includes(currentStatus) ? ownOutage.link.newStatus as ComponentStatus : currentStatus) : statusAggregationService.calculateFromMonitors(
         liveLinks.map((association) => ({
           status: association.monitor.status,
           weight: association.weight,
@@ -524,9 +539,6 @@ async function reconcileBatch(): Promise<number | null> {
         component.autoIncidentSuppressed;
       // A component whose last monitor went away keeps a manual status, unless that status came from its
       // own automatic outage incident: then it recovers with the incident instead of staying down forever.
-      const ownOutage = active.find((entry) => entry.incident.sourceComponentId === component.id);
-      // Only while the component still shows the status its outage set; a status set by hand since then stays.
-      const ownOutageOpen = ownOutage?.link.newStatus === currentStatus;
       // A resolve by hand keeps the outage status while a monitor still reports. With the last monitor gone
       // nothing recovers it, so the stale status and suppression end here rather than staying down forever.
       const staleSuppressedOutage =

@@ -1,3 +1,4 @@
+import { isCredentialOwnerActive } from "@/lib/security/credential-owner";
 import { isUuid } from "@/lib/uuid";
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/utils/db';
@@ -7,7 +8,7 @@ import { getUserOrgRole } from '@/lib/rbac/middleware';
 import { requireUserAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
 import { Role } from '@/lib/rbac/permissions';
 import { logAuditEvent } from '@/lib/audit-logger';
-import { disableTriggerKeysForMember } from '@/lib/security/disable-trigger-keys';
+import { revokeMemberKeys } from '@/lib/security/disable-trigger-keys';
 import { cancelPendingInvitesByInviter } from '@/lib/security/cancel-pending-invites';
 import { updateMemberSchema } from '@/lib/validations/member';
 import { watchAccess } from '@/lib/on-call/off-call';
@@ -16,6 +17,15 @@ import { unassignableProjectIds, unassignRevokedUser } from '@/lib/sre/incident-
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+
+/** The caller's own role was read before the lock: hold it now, so an admin who was just demoted, removed or suspended changes nobody. */
+async function stillHasRole(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], userId: string, organizationId: string, role: Role | null): Promise<boolean> {
+  const [actor] = await tx.select({ role: member.role }).from(member)
+    .where(and(eq(member.userId, userId), eq(member.organizationId, organizationId))).for("share");
+  const [person] = await tx.select({ banned: userTable.banned, banExpires: userTable.banExpires }).from(userTable).where(eq(userTable.id, userId)).for("share");
+  return actor?.role === role && isCredentialOwnerActive(person);
+}
+
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ memberId: string }> }
@@ -87,7 +97,7 @@ export async function PUT(
     }
 
     const normalizedSelectedProjects = Array.from(
-      new Set(extractedProjectIds.map((projectId) => (projectId as string).trim()))
+      new Set(extractedProjectIds.map((projectId) => (projectId as string).trim().toLowerCase()))
     );
 
     // Validate request body using Zod schema
@@ -197,6 +207,7 @@ export async function PUT(
       if (lockedMember.role === 'org_admin' && orgRole !== Role.ORG_OWNER) {
         throw new Error('MEMBER_ADMIN_PROTECTED');
       }
+      if (!(await stillHasRole(tx, userId, organizationId, orgRole))) throw new Error('ACTOR_ROLE_CHANGED');
       // Update member role only after locking and revalidating its current role.
       const updatedMembers = await tx
         .update(member)
@@ -211,17 +222,16 @@ export async function PUT(
       // Only org admins can invite, so a demoted admin's pending invitations must not stay usable.
       if (role !== 'org_admin') await cancelPendingInvitesByInviter(tx, resolvedParams.memberId, organizationId);
 
-      // Always reset organization-scoped project assignments for this member first.
-      // This keeps role/project state deterministic across all transitions.
       const organizationProjects = await tx
         .select({ id: projects.id, status: projects.status })
         .from(projects)
         .where(eq(projects.organizationId, organizationId));
 
-      // A deleted project can still be restored but can't be selected here, so its assignment is kept and follows the
-      // new role, unless it was set lower for that project. Other roles reach every project without assignments.
+      // Assignments to the selected projects, and to deleted ones (they can be restored but not selected here), are kept
+      // and follow the new role, unless it was set lower for that project. An organization admin's assignments never
+      // counted, so those to the selected projects all follow. Every other assignment is removed. Other roles reach every project without assignments.
       const keptProjectIds = requiresProjectAssignments
-        ? organizationProjects.filter((project) => project.status === 'deleted').map((project) => project.id)
+        ? organizationProjects.filter((project) => project.status === 'deleted' || selectedProjectIds.includes(project.id)).map((project) => project.id)
         : [];
       const resetProjectIds = organizationProjects.map((project) => project.id).filter((id) => !keptProjectIds.includes(id));
 
@@ -243,12 +253,12 @@ export async function PUT(
             and(
               eq(projectMembers.userId, resolvedParams.memberId),
               inArray(projectMembers.projectId, keptProjectIds),
-              eq(projectMembers.role, lockedMember.role)
+              lockedMember.role === 'org_admin' ? inArray(projectMembers.projectId, selectedProjectIds) : eq(projectMembers.role, lockedMember.role)
             )
           );
       }
 
-      // For project-scoped roles, validate exact project ownership/status and re-insert assignments.
+      // For project-scoped roles, validate exact project ownership/status and add the missing assignments.
       if (requiresProjectAssignments) {
         const validSelectedProjects = await tx
           .select({ id: projects.id })
@@ -272,8 +282,8 @@ export async function PUT(
               projectId: project.id,
               role,
             }))
-          // A project restored since it was read above still has its kept assignment.
-          ).onConflictDoUpdate({ target: [projectMembers.userId, projectMembers.projectId], set: { role } });
+          // A kept assignment already has its role.
+          ).onConflictDoNothing({ target: [projectMembers.userId, projectMembers.projectId] });
         }
       }
 
@@ -367,6 +377,7 @@ export async function PUT(
     if (error instanceof Error) {
       if (error.message === 'MEMBER_NOT_FOUND') return NextResponse.json({ error: 'Member not found' }, { status: 404 });
       if (error.message === 'MEMBER_OWNER_PROTECTED') return NextResponse.json({ error: 'Cannot change owner role' }, { status: 403 });
+      if (error.message === 'ACTOR_ROLE_CHANGED') return NextResponse.json({ error: 'Insufficient permissions to update member roles' }, { status: 403 });
       if (error.message === 'MEMBER_ADMIN_PROTECTED') return NextResponse.json({ error: 'Only organization owners can modify org admin members' }, { status: 403 });
     }
     if (error instanceof Error && error.message === 'MEMBER_PROJECT_SCOPE_MISMATCH') {
@@ -483,6 +494,7 @@ export async function DELETE(
       // Role may have changed while waiting for the lock; repeat the protections.
       if (locked.role === 'org_owner') return 'forbidden' as const;
       if (locked.role === 'org_admin' && delOrgRole !== Role.ORG_OWNER) return 'forbidden' as const;
+      if (!(await stillHasRole(tx, currentUserId, delOrgId, delOrgRole))) return 'forbidden' as const;
 
       // Clean up project member assignments for this org's projects
       const orgProjectIds = await tx
@@ -510,8 +522,8 @@ export async function DELETE(
           eq(member.organizationId, delOrgId)
         ));
 
-      // Their job trigger keys must not outlive the membership.
-      await disableTriggerKeysForMember(tx, resolvedParams.memberId, delOrgId);
+      // Their trigger keys and CLI tokens must not outlive the membership.
+      await revokeMemberKeys(tx, resolvedParams.memberId, delOrgId);
       await cancelPendingInvitesByInviter(tx, resolvedParams.memberId, delOrgId);
       return { offCall: await tellOnCall() };
     });

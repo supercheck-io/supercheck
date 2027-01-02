@@ -87,9 +87,9 @@ async function ownRunEnds() {
   await refetched();
 }
 async function save() {
-  fireEvent.click(screen.getByRole("button", { name: "Next: Alert Settings" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Next: CI/CD Settings" }));
-  const button = await screen.findByRole("button", { name: "Update Job" });
+  fireEvent.click(screen.getByRole("button", { name: "Next: alert settings" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Next: CI/CD settings" }));
+  const button = await screen.findByRole("button", { name: "Update job" });
   await waitFor(() => expect(button).toBeEnabled());
   fireEvent.click(button);
   await waitFor(() => expect(updateJob).toHaveBeenCalled());

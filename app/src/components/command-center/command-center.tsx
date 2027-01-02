@@ -34,7 +34,7 @@ const BREADCRUMBS = [
 
 function Frame({ project, status, children }: { project?: string; status?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div>
+    <div data-fit-frame="">
       <PageBreadcrumbs items={BREADCRUMBS} />
       <Card className="m-4 shadow-sm">
         <CardContent className="space-y-4 p-6">
@@ -52,7 +52,7 @@ function Loading() {
     <Frame>
       <div role="status" className="space-y-4">
         <span className="sr-only">Loading</span>
-        <Skeleton className="h-32 w-full rounded-xl" />
+        <Skeleton className="h-28 w-full rounded-xl" />
         <div className="grid gap-4 lg:grid-cols-[1.75fr_1fr]">
           <Skeleton className="h-64 w-full rounded-xl" />
           <Skeleton className="h-40 w-full rounded-xl" />
@@ -158,7 +158,7 @@ function View({ seed }: { seed: CommandCenterSeed | null }) {
   const old = age > NOT_LIVE_AFTER_MS;
   const lost = old && (query.isError || query.fetchStatus === "paused");
   const progress = steps ? { ...stepProgress(steps), site: steps.monitor?.status === "up" ? siteHost(steps.monitor.target) : null } : null;
-  const line = lost ? notLiveLine(data.at) : old ? updatingLine(data.at) : progress ? withFirstSteps(data.line, progress) : data.line;
+  const line = lost ? notLiveLine(data.at, data.line) : old ? updatingLine(data.at, data.line) : progress ? withFirstSteps(data.line, progress) : data.line;
   const canCreate = Boolean(currentProject && checkRolePermissionsClient(currentProject.userRole, { monitor: ["create"] }));
 
   return (
@@ -168,7 +168,7 @@ function View({ seed }: { seed: CommandCenterSeed | null }) {
     >
       <Announcer line={line} now={now} />
       {data.elsewhere && data.elsewhere !== "failed" && data.elsewhere.data.length > 0 && <Elsewhere incidents={data.elsewhere.data} />}
-      <TopLineBanner line={line} now={now} userId={data.userId} setupHref={steps?.canStart ? "/setup" : undefined} retry={lost ? retry : undefined} />
+      <TopLineBanner line={line} pictures={data.pagerPictures} now={now} userId={data.userId} setupHref={steps?.canStart ? "/setup" : undefined} retry={lost ? retry : undefined} />
       <div className={cn("space-y-4", old && "opacity-60 grayscale")}>
         <Parts data={data} now={now} retry={retry.run} steps={progress && progress.done < progress.total ? steps! : null} progress={progress} small={small} projectId={projectId!} canCreate={canCreate} />
       </div>
@@ -188,36 +188,35 @@ function Parts({ data, now, retry, steps, progress, small, projectId, canCreate 
   const watching = has(monitors);
   const watched = watching ? Object.values(watching.counts).some(Boolean) : false;
 
-  // Phones show one column in the order of `order-*`; from lg on the two columns stand side by side.
-  const left = [
-    (alsoOpen.incidents.length > 0 || alsoOpen.monitors.length > 0 || alsoOpen.jobs.length > 0 || alsoOpen.jobsFailed) &&
-      <div key="also" className="max-lg:order-1"><AlsoOpenCard alsoOpen={alsoOpen} userId={data.userId} now={now} /></div>,
-    monitors === "failed" || services === "failed"
-      ? <div key="watch" className="max-lg:order-4"><FailedCard id="what-we-watch" title={monitors === "failed" ? "Monitors could not be loaded" : "Services could not be loaded"} retry={retry} /></div>
-      : (watched || Boolean(has(services)?.total)) && <div key="watch" className="max-lg:order-4"><WatchCard monitors={watching} services={has(services)} now={now} /></div>,
-  ].filter(Boolean);
-  const right = [
-    statusPages === "failed"
-      ? <div key="status" className="max-lg:order-2"><FailedCard id="status-page" title="Status pages could not be loaded" retry={retry} /></div>
-      : Boolean(has(statusPages)?.length) && <div key="status" className="max-lg:order-2"><StatusPagesCard pages={has(statusPages)!} /></div>,
-    onCall === "failed" || data.elsewhere === "failed"
-      ? <div key="call" className="max-lg:order-3"><FailedCard id="on-call" title="On-call could not be loaded" note="Someone may be waiting for you." retry={retry} /></div>
-      : onCall && <div key="call" className="max-lg:order-3"><OnCallCard onCall={onCall.data} userId={data.userId} now={now} /></div>,
-    fixed === "failed"
-      ? <div key="fixed" className="max-lg:order-5"><FailedCard id="recently-fixed" title="Fixed incidents could not be loaded" retry={retry} /></div>
-      : Boolean(fixed?.data.length) && <div key="fixed" className="max-lg:order-5"><FixedCard fixed={fixed!.data} now={now} /></div>,
-  ].filter(Boolean);
+  const also = (alsoOpen.incidents.length > 0 || alsoOpen.monitors.length > 0 || alsoOpen.jobs.length > 0 || alsoOpen.jobsFailed) &&
+    <div key="also"><AlsoOpenCard alsoOpen={alsoOpen} fixed={has(fixed)} userId={data.userId} now={now} /></div>;
+  const watch = monitors === "failed" || services === "failed"
+      ? <div key="watch"><FailedCard id="what-we-watch" title={monitors === "failed" ? "Monitors could not be loaded" : "Services could not be loaded"} retry={retry} /></div>
+      : (watched || Boolean(has(services)?.total)) && <div key="watch"><WatchCard monitors={watching} services={has(services)} now={now} /></div>;
+  const recent = fixed === "failed"
+    ? <div key="fixed"><FailedCard id="recently-fixed" title="Fixed incidents could not be loaded" retry={retry} /></div>
+    : Boolean(fixed?.data.length) && <div key="fixed"><FixedCard fixed={fixed!.data} now={now} /></div>;
+  const status = statusPages === "failed"
+    ? <FailedCard id="status-page" title="Status pages could not be loaded" retry={retry} />
+    : Boolean(has(statusPages)?.length) && <StatusPagesCard pages={has(statusPages)!} />;
+  const call = onCall === "failed" || data.elsewhere === "failed"
+    ? <div key="call"><FailedCard id="on-call" title="On-call could not be loaded" note="Someone may be waiting for you." retry={retry} /></div>
+    : onCall && <div key="call"><OnCallCard onCall={onCall.data} userId={data.userId} now={now} /></div>;
+  // On phones the left column comes first, so this order is also the reading and keyboard order there.
+  const left = (also ? [also, fixed === "failed" && recent] : [watch]).filter(Boolean);
+  const right = (also ? [call, watch] : [call, recent]).filter(Boolean);
 
   return (
     <>
       {steps && progress && (data.broken
         ? <p className="rounded-xl border px-5 py-4 text-sm" data-testid="folded-steps"><span className="font-semibold">Next steps</span> <span className="text-muted-foreground">{progress.done} of {progress.total} done. They come back when this is fixed.</span></p>
         : <NextSteps key={projectId} projectId={projectId} steps={steps} />)}
-      <div className={cn("grid items-start gap-4", left.length > 0 && right.length > 0 && "lg:grid-cols-[1.75fr_1fr]")}>
-        {left.length > 0 && <div className="grid min-w-0 gap-4 max-lg:contents">{left}</div>}
-        {right.length > 0 && <div className="grid min-w-0 gap-4 max-lg:contents">{right}</div>}
+      {status}
+      <div data-fit-columns="" className={cn("grid items-start gap-4", left.length > 0 && right.length > 0 && "lg:grid-cols-[1.75fr_1fr]")}>
+        {left.length > 0 && <div data-fit-column="" className="grid min-w-0 grid-cols-1 gap-4">{left}</div>}
+        {right.length > 0 && <div data-fit-column="" className="grid min-w-0 grid-cols-1 gap-4">{right}</div>}
       </div>
-      <ExploreMore folded canCreate={canCreate} />
+      {!data.broken && <ExploreMore folded canCreate={canCreate} />}
     </>
   );
 }

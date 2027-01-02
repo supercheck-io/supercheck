@@ -29,7 +29,7 @@ interface McpToolsPanelProps {
 
 function formatAt(at: string): string {
   const date = new Date(at);
-  return Number.isNaN(date.getTime()) ? at : format(date, "MMM d, yyyy HH:mm");
+  return Number.isNaN(date.getTime()) ? at : format(date, "MMM d, yyyy, h:mm a");
 }
 
 /** Tool names come from the customer's server, so every name is rendered as plain text. */

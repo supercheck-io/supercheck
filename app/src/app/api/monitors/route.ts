@@ -68,6 +68,7 @@ import {
 } from "@/lib/monitor-write";
 import type { AlertConfig } from "@/db/schema";
 import { loadCreators } from "@/lib/creators";
+import { getMonitorDays } from "@/lib/monitor-day";
 import { MONITOR_READ_COLUMNS, monitorForResponse } from "@/lib/monitor-response";
 import { monitorsInMaintenance } from "@/lib/maintenance/predicate";
 import { buildHeartbeatPingUrl } from "@/lib/heartbeat/token";
@@ -106,6 +107,18 @@ async function loadMonitorTags(monitorIds: string[]): Promise<Map<string, Monito
   return byMonitor;
 }
 
+/**
+ * `last24h` of each listed monitor. Only the Monitors table asks for it (?include=last24h), in a request of its own, so
+ * the list never waits for it. Best effort: when it cannot be read the field is null and the list still answers.
+ */
+async function loadLast24h(scope: { organizationId: string; projectId: string }, monitorIds: string[]) {
+  const days = await getMonitorDays(scope, monitorIds, new Date(), { partial: true }).catch((error: unknown) => {
+    logger.error({ err: error }, "Error loading the last 24 hours of the monitor list");
+    return [];
+  });
+  return new Map(days.map(({ id, ...day }) => [id, day]));
+}
+
 export async function GET(request: Request) {
   try {
     // Require authentication and project context
@@ -129,6 +142,10 @@ export async function GET(request: Request) {
       const raw = url.searchParams.get(name);
       return raw === null || raw === "" ? fallback : /^\d+$/.test(raw) ? Number(raw) : NaN;
     };
+    const last24hOf = async (monitorIds: string[]) =>
+      url.searchParams.get("include") === "last24h"
+        ? loadLast24h({ organizationId: context.organizationId, projectId: context.project.id }, monitorIds)
+        : undefined;
     const page = intParam("page", 1);
     const requestedLimit = intParam("limit", 50);
     const limit = Math.min(requestedLimit, 100);
@@ -176,10 +193,11 @@ export async function GET(request: Request) {
 
       const totalPages = Math.ceil(total / limit);
       const monitorIds = monitorsList.map((m) => m.id);
-      const [tagsByMonitor, creatorOf, inMaintenance] = await Promise.all([
+      const [tagsByMonitor, creatorOf, inMaintenance, last24h] = await Promise.all([
         loadMonitorTags(monitorIds),
         loadCreators(monitorsList.map((m) => m.createdByUserId)),
         monitorsInMaintenance(monitorIds, new Date()),
+        last24hOf(monitorIds),
       ]);
 
       return NextResponse.json({
@@ -189,6 +207,7 @@ export async function GET(request: Request) {
           target: monitorTargetForRead(monitor.target, canUpdateMonitors),
           tags: tagsByMonitor.get(monitor.id) ?? [],
           inMaintenance: inMaintenance.has(monitor.id),
+          ...(last24h && { last24h: last24h.get(monitor.id) ?? null }),
           ...creatorOf(monitor.createdByUserId),
         })),
         pagination: {
@@ -211,10 +230,11 @@ export async function GET(request: Request) {
         .orderBy(desc(monitors.id))
         .limit(DEFAULT_LIMIT);
       const monitorIds = monitorsList.map((m) => m.id);
-      const [tagsByMonitor, creatorOf, inMaintenance] = await Promise.all([
+      const [tagsByMonitor, creatorOf, inMaintenance, last24h] = await Promise.all([
         loadMonitorTags(monitorIds),
         loadCreators(monitorsList.map((m) => m.createdByUserId)),
         monitorsInMaintenance(monitorIds, new Date()),
+        last24hOf(monitorIds),
       ]);
 
       // Return standardized response format for React Query hooks
@@ -225,6 +245,7 @@ export async function GET(request: Request) {
           target: monitorTargetForRead(monitor.target, canUpdateMonitors),
           tags: tagsByMonitor.get(monitor.id) ?? [],
           inMaintenance: inMaintenance.has(monitor.id),
+          ...(last24h && { last24h: last24h.get(monitor.id) ?? null }),
           ...creatorOf(monitor.createdByUserId),
         })),
         pagination: {

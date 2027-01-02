@@ -173,7 +173,7 @@ export function ProjectLocationsDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <MapPin className="h-5 w-5" />
-            Location Restrictions
+            Location restrictions
           </DialogTitle>
           <DialogDescription>
             Control which locations are available for{" "}
@@ -183,8 +183,9 @@ export function ProjectLocationsDialog({
         </DialogHeader>
 
         {loading ? (
-          <div className="flex items-center justify-center py-8">
+          <div role="status" className="flex items-center justify-center py-8">
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+            <span className="sr-only">Loading...</span>
           </div>
         ) : loadFailed ? (
           <div className="flex flex-col items-center justify-center gap-2 py-8 text-destructive">

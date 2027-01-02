@@ -5,6 +5,7 @@ import { PublicIncidentDetail } from "@/components/status-pages/public-incident-
 import { pickPublicStatusPage } from "@/lib/status-pages/public-status-page-props";
 import { pickBranding } from "@/lib/status-page-branding";
 import { isStatusPageBrandingHidden } from "@/lib/feature-flags";
+import { canonicalStatusPage } from "@/lib/status-pages/canonical";
 import { notFound } from "next/navigation";
 import { Metadata } from "next";
 import { cache } from "react";
@@ -39,7 +40,7 @@ export async function generateMetadata({
 
   if (!statusPageResult.success || !statusPageResult.statusPage) {
     return {
-      title: "Incident Not Found",
+      title: "Incident not found",
     };
   }
 
@@ -51,13 +52,14 @@ export async function generateMetadata({
 
   if (!result.success || !result.incident) {
     return {
-      title: "Incident Not Found",
+      title: "Incident not found",
     };
   }
 
   return {
     title: `${result.incident.name} - ${publicStatusPageName(statusPage)}`,
     description: result.incident.body || undefined,
+    ...canonicalStatusPage(statusPage, `/incidents/${result.incident.id}`),
   };
 }
 

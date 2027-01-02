@@ -187,7 +187,7 @@ function RoleInfoPopover() {
   return (
     <InfoPopover
       label="Role permissions"
-      title="Role Permissions"
+      title="Role permissions"
       icon={Shield}
       items={allAccessLevels.map((level) => ({
         icon: level.icon,
@@ -297,6 +297,16 @@ export function MemberAccessDialog({
     memberSelectedProjects,
     memberSelectedProjectsKey,
   ]);
+
+  // With one project there is nothing to choose, so an invitation starts with it ticked. It can still be unticked.
+  const onlyProjectId = projects.length === 1 ? projects[0].id : undefined;
+  const ticksOnlyProject = open && mode === "invite" && rolesRequiringProjectSelection.has(formData.role);
+  useEffect(() => {
+    if (!ticksOnlyProject || !onlyProjectId) return;
+    // After the reset above, which also waits for a timeout.
+    const timer = window.setTimeout(() => setFormData((prev) => ({ ...prev, selectedProjects: [onlyProjectId] })), 0);
+    return () => window.clearTimeout(timer);
+  }, [ticksOnlyProject, onlyProjectId, formData.role]);
 
   // Handle role change - clear projects when project_viewer is selected
   const handleRoleChange = (newRole: string) => {
@@ -464,7 +474,7 @@ export function MemberAccessDialog({
             <div className="min-w-0">
               <span className="text-lg block truncate">
                 {mode === "invite"
-                  ? "Invite Member"
+                  ? "Invite member"
                   : `Edit ${member?.name || "Member"}`}
               </span>
               <p className="text-sm font-normal text-muted-foreground mt-0.5">
@@ -598,7 +608,7 @@ export function MemberAccessDialog({
             <div className="flex items-center justify-between">
               <Label className="text-sm font-medium flex items-center gap-2">
                 <Shield className="h-4 w-4 text-muted-foreground" />
-                Access Level
+                Access level
               </Label>
               <RoleInfoPopover />
             </div>
@@ -610,6 +620,7 @@ export function MemberAccessDialog({
                     key={level.role}
                     type="button"
                     disabled={sending}
+                    aria-pressed={isSelected}
                     onClick={() => handleRoleChange(level.role)}
                     className={cn(
                       "relative flex flex-col items-start p-3 rounded-lg border-2 transition-all text-left",
@@ -639,11 +650,11 @@ export function MemberAccessDialog({
           {/* Project Selection - only for editor/admin roles */}
           {requiresProjectSelection && (
             <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">Selected projects receive editor or admin permissions. Other projects stay hidden from this member.</p>
+              <p className="text-sm text-muted-foreground">They can open only the projects you tick.</p>
               <div className="flex items-center justify-between">
                 <Label className="text-sm font-medium flex items-center gap-2">
                   <FolderOpen className="h-4 w-4 text-muted-foreground" />
-                  Project Permissions
+                  Project permissions
                   <span className="text-xs font-normal text-muted-foreground">
                     ({formData.selectedProjects.length} selected)
                   </span>
@@ -657,7 +668,7 @@ export function MemberAccessDialog({
                     onClick={handleSelectAllProjects}
                     disabled={sending}
                   >
-                    Select All
+                    Select all
                   </Button>
                   <Button
                     type="button"
@@ -767,10 +778,10 @@ export function MemberAccessDialog({
                 {mode === "invite" ? (
                   <>
                     <Mail className="mr-2 h-4 w-4" />
-                    {emails.length > 1 ? `Send ${emails.length} invitations` : "Send Invitation"}
+                    {emails.length > 1 ? `Send ${emails.length} invitations` : "Send invitation"}
                   </>
                 ) : (
-                  "Update Access"
+                  "Update access"
                 )}
               </>
             )}

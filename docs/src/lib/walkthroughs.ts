@@ -133,7 +133,7 @@ export const investigateWalkthrough: WalkthroughContent = single("From an incide
 
 export const statusPageUpdatesWalkthrough: WalkthroughContent = single("Status page updates", [team, { id: "page", label: "Status page" }, { id: "subscriber", label: "Subscriber" }], [
   { from: "subscriber", to: "page", text: "Someone subscribes, and confirms if that is required." },
-  { from: "team", to: "page", text: "You create an incident and choose the affected components." },
+  { from: "team", to: "page", text: "You create a status update and choose the affected components." },
   { from: "team", to: "page", text: "You select Notify subscribers." },
   { from: "page", to: "subscriber", text: "Subscribers are told about the incident." },
   { from: "team", to: "page", text: "You publish progress and the recovery." },
@@ -163,7 +163,7 @@ export const privateAgentWalkthrough: WalkthroughContent = single("Set up a Priv
   { from: "app", to: "you", text: "You get its ID and token." },
   { from: "you", to: "host", text: "Fill in .env and start Compose." },
   { from: "you", to: "app", text: "Check that the agent shows as connected." },
-  { from: "you", to: "app", text: "Add a connector and select the agent." },
+  { from: "you", to: "app", text: "Add an integration and select the agent." },
   { from: "app", to: "you", text: "Validate it and test a query." },
   { from: "you", to: "app", text: "Turn on live sources and investigate." },
   { from: "app", to: "you", text: "You get cited findings, and what evidence is missing." },
@@ -265,7 +265,7 @@ export const requirementsWalkthrough: WalkthroughContent = single("From a requir
   { from: "you", to: "app", text: "Link the tests that verify it." },
   { from: "you", to: "app", text: "Add those tests to a job and run it." },
   { from: "app", text: "Coverage updates when the job completes." },
-  { from: "app", to: "you", text: "You see Covered, Failing or Missing." },
+  { from: "app", to: "you", text: "You see Covered, Failing or No test yet." },
 ]);
 
 export const runsWalkthrough: WalkthroughContent = single("Find out why a run failed", [you, app], [
@@ -286,9 +286,9 @@ export const variablesWalkthrough: WalkthroughContent = single("Use a secret in 
 
 export const scheduledJobWalkthrough: WalkthroughContent = single("A scheduled job", [you, app, team], [
   { from: "you", to: "app", text: "Select Create job and pick your tests." },
-  { from: "you", to: "app", text: "Set a schedule in UTC and your alerts." },
+  { from: "you", to: "app", text: "Set a schedule, and check who is told." },
   { from: "app", text: "On schedule, Supercheck runs the tests." },
-  { from: "app", to: "team", text: "A failed run sends the alert you turned on." },
+  { from: "app", to: "team", text: "A failed run alerts the channels you chose." },
   { from: "you", to: "app", text: "Open the report to see what failed." },
 ]);
 
@@ -395,7 +395,7 @@ export const superAdminWalkthrough: WalkthroughContent = {
 };
 
 export const recorderWalkthrough: WalkthroughContent = single("From clicks to a saved test", [you, { id: "recorder", label: "Recorder" }, { id: "playground", label: "Playground" }], [
-  { from: "you", to: "playground", text: "In a browser test, select Start Recording." },
+  { from: "you", to: "playground", text: "In a browser test, select Start recording." },
   { from: "you", to: "recorder", text: "Click the recorder icon and use your site." },
   { from: "recorder", to: "you", text: "You see the Playwright code as you go." },
   { from: "recorder", to: "playground", text: "Select Save to send the code to the Playground." },

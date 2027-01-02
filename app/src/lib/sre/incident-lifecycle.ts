@@ -20,7 +20,7 @@ import {
 } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
-import { runCancelledSql } from "@/lib/run-status-filter";
+import { runSaysNothingSql } from "@/lib/run-status-filter";
 import { linkStatusPageIncidentsToSreIncident } from "@/lib/status-page-reconciliation";
 import { isUuid } from "@/lib/uuid";
 import { db } from "@/utils/db";
@@ -30,7 +30,7 @@ import {
   type IncidentFallback,
   type IncidentNotifyEvent,
 } from "./incident-notifier";
-import { watchIncident } from "./incident-watchers";
+import { notSuspended, watchIncident } from "./incident-watchers";
 import { monitorPassCount, sourceRecoveredSince } from "./source-recovery";
 
 export const MAX_RESOLUTION_SUMMARY_LENGTH = 2000;
@@ -65,7 +65,7 @@ export const PROJECT_WRITE_ROLES = ["project_admin", "project_editor"];
 
 /**
  * Users who may be given an incident: org owners/admins (all projects) and
- * project admins/editors of this project. Viewers cannot act on incidents.
+ * project admins/editors of this project. Viewers cannot act on incidents, and neither can someone who is suspended.
  */
 export async function listAssignableUsers(
   organizationId: string,
@@ -92,6 +92,7 @@ export async function listAssignableUsers(
     .where(
       and(
         eq(member.organizationId, organizationId),
+        notSuspended(),
         onlyIds ? inArray(member.userId, onlyIds) : undefined,
         or(
           inArray(member.role, ORG_WIDE_ROLES),
@@ -137,7 +138,7 @@ export async function unassignableProjectIds(
     .from(member)
     .innerJoin(user, eq(user.id, member.userId))
     .leftJoin(projectMembers, and(eq(projectMembers.userId, member.userId), inArray(projectMembers.projectId, projectIds)))
-    .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId)));
+    .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId), notSuspended()));
   if (rows.length === 0) return projectIds;
   if (ORG_WIDE_ROLES.includes(rows[0].orgRole)) return [];
   // lower-of-two, as in listAssignableUsers: the org role must also allow writes
@@ -697,10 +698,12 @@ export async function resolveIncident(
   return { ok: true, incident: result.incident, changed: result.changed };
 }
 
+/** `requestId` becomes the note's id, so sending the same note again changes nothing. */
 export async function addIncidentUpdate(
   actor: IncidentActor,
   incidentId: string,
   rawText: string,
+  requestId?: string,
 ): Promise<LifecycleResult<{ incident: IncidentRef; eventId: string }>> {
   const text = rawText.trim();
   if (!text || text.length > MAX_INCIDENT_UPDATE_LENGTH) {
@@ -725,17 +728,31 @@ export async function addIncidentUpdate(
   const now = new Date();
   const eventId = await db.transaction(async (tx) => {
     const [event] = await tx.insert(sreIncidentTimelineEvents).values({
+      id: requestId,
       incidentId,
       eventType: "comment",
       eventData: { text },
       actorType: "user",
       actorUserId: actor.userId,
       createdAt: now,
-    }).returning({ id: sreIncidentTimelineEvents.id });
+    }).onConflictDoNothing({ target: sreIncidentTimelineEvents.id }).returning({ id: sreIncidentTimelineEvents.id });
+    if (!event) return null;
     // Anyone who comments follows the incident until they unwatch.
     await watchIncident(tx, incidentId, actor.userId);
-    return event!.id;
+    return event.id;
   });
+  if (!eventId) {
+    const [repeated] = await db.select({ id: sreIncidentTimelineEvents.id }).from(sreIncidentTimelineEvents)
+      .where(and(
+        eq(sreIncidentTimelineEvents.id, requestId!),
+        eq(sreIncidentTimelineEvents.incidentId, incidentId),
+        eq(sreIncidentTimelineEvents.eventType, "comment"),
+        eq(sreIncidentTimelineEvents.actorUserId, actor.userId),
+        sql`${sreIncidentTimelineEvents.eventData}->>'text' = ${text}`,
+      ));
+    if (repeated) return { ok: true, incident, eventId: repeated.id };
+    return { ok: false, code: "invalid", error: "This note was already sent with other text. Check the timeline before you add it again." };
+  }
   await audit(actor, "sre_incident_update_added", incident, {});
   notify(actor, incidentId, "commented", { detail: text });
   return { ok: true, incident, eventId };
@@ -838,9 +855,9 @@ const sourceFailedAgain = (by?: SQL) => {
       // One pass is what set the status to up, so only a higher threshold needs the count.
       or(eq(monitors.status, "down"), and(eq(monitors.status, "up"), sql`${needed} > 1`, sql`${monitorPassCount} < ${needed}`)),
     ),
-    // Cancelled runs say nothing about the job, as in the worker.
+    // Cancelled and restart-interrupted runs say nothing about the job, as in the worker.
     sql`exists (select 1 from ${runs}
-      where ${runs.jobId} = ${jobs.id} and ${runs.status} in ('failed', 'error') and ${runs.completedAt} > ${by ? sql`coalesce(${sreAlertEvents.resolvedAt}, ${by} - make_interval(secs => ${INCIDENT_REOPEN_WINDOW_MS / 1000}))` : sreAlertEvents.resolvedAt} and ${by ? sql`${runs.completedAt} <= ${by}` : sql`true`} and not ${runCancelledSql}
+      where ${runs.jobId} = ${jobs.id} and ${runs.status} in ('failed', 'error') and ${runs.completedAt} > ${by ? sql`coalesce(${sreAlertEvents.resolvedAt}, ${by} - make_interval(secs => ${INCIDENT_REOPEN_WINDOW_MS / 1000}))` : sreAlertEvents.resolvedAt} and ${by ? sql`${runs.completedAt} <= ${by}` : sql`true`} and not ${runSaysNothingSql()}
         and (select count(*) from ${runs} passed
           where passed.job_id = ${jobs.id} and passed.status = 'passed' and passed.completed_at > ${runs.completedAt}) < ${needed})`,
   );
@@ -929,21 +946,24 @@ async function settleGroupedSources(tx: Executor, incidentId: string) {
   return { failing, settled: [...settled.values()], recoveredAt };
 }
 
-function incidentAlertStates(executor: Executor, incidentId: string) {
+function incidentAlertStates(executor: Executor, ...incidentIds: string[]) {
   return executor
     .select({
+      incidentId: sreIncidentAlerts.incidentId,
       role: sreIncidentAlerts.role,
       sourceType: sreAlertEvents.sourceType,
       status: sreAlertEvents.status,
       recoverable: sql<boolean>`${recoverableTrigger()}`,
       counts: sql<boolean>`coalesce(${sourceStillCounts()}, false)`,
       autoResolve: sql<string | null>`coalesce(${monitors.alertConfig}, ${jobs.alertConfig})->>'autoResolveIncident'`,
+      recoveredNow: sql<boolean>`coalesce(${sreAlertEvents.status} = 'resolved' and ${recoveryInCurrentOpenPeriod(sql`${sreAlertEvents.resolvedAt}`)}, false)`,
     })
     .from(sreIncidentAlerts)
+    .innerJoin(sreIncidents, eq(sreIncidents.id, sreIncidentAlerts.incidentId))
     .innerJoin(sreAlertEvents, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
     .leftJoin(monitors, and(eq(sreAlertEvents.sourceType, "monitor"), eq(monitors.id, sreAlertEvents.sourceId)))
     .leftJoin(jobs, and(eq(sreAlertEvents.sourceType, "job"), eq(jobs.id, sreAlertEvents.sourceId)))
-    .where(eq(sreIncidentAlerts.incidentId, incidentId));
+    .where(inArray(sreIncidentAlerts.incidentId, incidentIds));
 }
 
 /** Whether a check that only joined this incident may resolve it: its own triggers have all recovered, or no longer count, and allow it. */
@@ -969,6 +989,19 @@ export async function resolvesWithItsMonitors(incidentId: string): Promise<boole
     alerts.some((alert) => alert.status === "firing") &&
     alerts.every((alert) => alert.status === "resolved" || (alert.recoverable && alert.sourceType === "monitor"))
   );
+}
+
+/**
+ * Those of these incidents that a monitor alert opened and whose alerts are all from monitors and have recovered.
+ * An alert that only joined an incident a person declared says nothing about what that person saw, and neither does
+ * a recovery from before a person opened or reopened it.
+ */
+export async function recoveredByMonitors(incidentIds: string[]): Promise<string[]> {
+  const alerts = await incidentAlertStates(db, ...incidentIds);
+  return incidentIds.filter((id) => {
+    const own = alerts.filter((alert) => alert.incidentId === id);
+    return own.some((alert) => alert.role === "trigger") && own.some((alert) => alert.recoveredNow) && own.every((alert) => alert.sourceType === "monitor" && alert.status === "resolved");
+  });
 }
 
 function describeDuration(ms: number) {
@@ -1034,7 +1067,7 @@ async function noteMissedRecovery(
             WHERE a.incident_id = ${incident.id}::uuid AND e.source_type = ${source.sourceType} AND e.source_id = ${source.sourceId}::uuid AND e.status = 'firing' AND e.fired_at > ${at}),
           ${isMonitor
             ? sql`(SELECT m.last_status_change_at FROM monitors m WHERE m.id = ${source.sourceId}::uuid AND m.status = 'down' AND m.last_status_change_at > ${at})`
-            : sql`(SELECT min(${runs.completedAt}) FROM ${runs} WHERE ${runs.jobId} = ${source.sourceId}::uuid AND ${runs.status} IN ('failed', 'error') AND ${runs.completedAt} > ${at} AND NOT ${runCancelledSql}
+            : sql`(SELECT min(${runs.completedAt}) FROM ${runs} WHERE ${runs.jobId} = ${source.sourceId}::uuid AND ${runs.status} IN ('failed', 'error') AND ${runs.completedAt} > ${at} AND NOT ${runSaysNothingSql()}
                 AND NOT EXISTS (SELECT 1 FROM ${runs} passed WHERE passed.job_id = ${runs.jobId} AND passed.status = 'passed' AND passed.completed_at > ${runs.completedAt}))`}
         )::text AS failed,
         EXISTS (SELECT 1 FROM sre_incident_timeline_events t WHERE t.incident_id = ${incident.id}::uuid AND t.event_data->>'state' = 'recovered' AND coalesce((t.event_data->>'recoveredAt')::timestamptz, t.created_at) >= ${at}) AS noted,

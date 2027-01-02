@@ -28,7 +28,7 @@ import { revokeUserApiCredentials } from "@/lib/security/password-reset-cleanup"
 import { leaveSchedules } from "@/lib/on-call/shift-changes";
 import { DELETE, POST, PUT } from "./route";
 // The deletion transaction locks the user's memberships, then checks for sole ownership again.
-const noMemberships = () => ({ from: () => ({ where: () => ({ orderBy: () => ({ for: async () => [] }) }), innerJoin: () => ({ where: () => ({ limit: async () => [], orderBy: () => ({ for: async () => [] }) }) }) }) });
+const noMemberships = () => ({ from: () => ({ where: () => ({ for: async () => [], orderBy: () => ({ for: async () => [] }) }), innerJoin: () => ({ where: () => ({ limit: async () => [], orderBy: () => ({ for: async () => [] }) }) }) }) });
 beforeEach(() => {
   jest.clearAllMocks();
   (readOrgPendingOn as jest.Mock).mockResolvedValue(true); // organizations this request scheduled are still pending
@@ -37,6 +37,7 @@ beforeEach(() => {
     .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ id: "0c11ab1e-7460-5139-b3b8-920f69f95082", email: "target@example.test" }] }) }) })
     .mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [] }) }) }) }); // no sole-owned organizations
   const tx = {
+    execute: jest.fn(), // the lock on this person's deletion
     select: noMemberships,
     delete: () => ({ where: async () => undefined }),
     update: () => ({ set: () => ({ where: async () => undefined }) }),
@@ -53,6 +54,7 @@ it("records the administrator and deleted account inside the deletion transactio
 it("removes the user's verification rows (trusted devices, second-factor challenges) in the same transaction", async () => {
   const deleted: unknown[] = [];
   (db.transaction as jest.Mock).mockImplementation(async (fn) => fn({
+    execute: jest.fn(), // the lock on this person's deletion
     select: noMemberships,
     delete: (table: unknown) => { deleted.push(table); return { where: async () => undefined }; },
     update: () => ({ set: () => ({ where: async () => undefined }) }),
@@ -68,6 +70,7 @@ it("removes the user from on-call schedules inside the transaction before deleti
   let txSeen: unknown;
   (db.transaction as jest.Mock).mockImplementation(async (fn) => {
     const tx = {
+      execute: jest.fn(), // the lock on this person's deletion
       select: noMemberships,
       delete: (table: unknown) => { events.push(table === user ? "delete-user" : "delete-other"); return { where: async () => undefined }; },
       update: () => ({ set: () => ({ where: async () => undefined }) }),
@@ -98,6 +101,15 @@ it("blocks deleting a user who is the only owner of an organization that has oth
   expect(db.transaction).not.toHaveBeenCalled();
 });
 
+it("rejects an impersonation with an organization id that is not one", async () => {
+  const request = new NextRequest("http://localhost/api/admin/users/target", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "impersonate", organizationId: "nope" }),
+  });
+  const response = await POST(request, { params: Promise.resolve({ id: "0c11ab1e-7460-5139-b3b8-920f69f95082" }) });
+  expect(response.status).toBe(400);
+  expect(db.transaction).not.toHaveBeenCalled();
+});
+
 it("refuses to impersonate from an already impersonated session", async () => {
   jest.mocked(isImpersonatedSession).mockResolvedValueOnce(true);
   const request = new NextRequest("http://localhost/api/admin/users/target", {
@@ -114,7 +126,8 @@ it("refuses when a concurrent request already turned the session into an imperso
   auth.api.getSession.mockResolvedValueOnce({ session: { id: "s1", token: "t1" }, user: { id: "admin" } });
   const update = { set: () => update, where: () => update, returning: async () => [] };
   (db.transaction as jest.Mock).mockImplementation(async (fn) => fn({
-    select: () => ({ from: () => ({ where: () => ({ limit: () => ({ for: async () => [{ id: "0c11ab1e-7460-5139-b3b8-920f69f95082", role: "project_viewer" }] }) }) }) }),
+    // The target is locked for the switch; the admin's own row is read again under a share lock.
+    select: () => ({ from: () => ({ where: () => ({ limit: () => ({ for: async (mode: string) => [mode === "share" ? { role: "super_admin", twoFactorEnabled: true } : { id: "0c11ab1e-7460-5139-b3b8-920f69f95082", role: "project_viewer" }] }) }) }) }),
     update: () => update,
   }));
   const request = new NextRequest("http://localhost/api/admin/users/target", {
@@ -166,6 +179,8 @@ describe("organizations where the user is the only member", () => {
   });
 
   it("schedules the confirmed organizations for deletion (pending window), then deletes the user", async () => {
+    // Asked first before anything is scheduled, then again inside the deletion, when it is pending.
+    jest.mocked(soleMemberOrganizations).mockResolvedValueOnce([org]).mockResolvedValue([{ ...org, alreadyPending: true }]);
     jest.mocked(requestOrganizationDeletion).mockResolvedValue({ status: "requested", purgeAfter: new Date("2026-12-01T00:00:00Z"), deletionId: "d", billing: "none" });
     const response = await del({ confirmDeleteOrganizationIds: ["org-solo"] });
     expect(response.status).toBe(200);
@@ -207,6 +222,12 @@ describe("PUT validation and audit", () => {
   it.each([{ role: "owner" }, { admin: true }, {}, { email: "nope" }])("rejects invalid update %j", async (body) => {
     expect((await put(body)).status).toBe(400);
     expect(logAdminEvent).not.toHaveBeenCalled();
+  });
+  it("says the email is taken instead of failing", async () => {
+    (db as unknown as { update: jest.Mock }).update = jest.fn(() => ({ set: () => ({ where: () => ({ returning: async () => { throw Object.assign(new Error("Failed query"), { cause: { code: "23505" } }); } }) }) }));
+    const response = await put({ email: "used@example.test" });
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe("Another user already has this email");
   });
   it("rejects self-demotion", async () => {
     const response = await PUT(new NextRequest("http://localhost/api/admin/users/admin", { method: "PUT", body: JSON.stringify({ role: "project_viewer" }) }), { params: Promise.resolve({ id: "admin" }) });
@@ -257,4 +278,12 @@ describe("PUT validation and audit", () => {
     expect((await put({ name: "New" })).status).toBe(200);
     expect(db.transaction).not.toHaveBeenCalled();
   });
+});
+it("does not end an impersonation here, only the route made for it does", async () => {
+  const response = await POST(new NextRequest("http://localhost/api/admin/users/target", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "stop-impersonation" }),
+  }), { params: Promise.resolve({ id: "0c11ab1e-7460-5139-b3b8-920f69f95082" }) });
+  expect(response.status).toBe(400);
+  expect(db.transaction).not.toHaveBeenCalled();
+  expect(db.update).not.toHaveBeenCalled();
 });

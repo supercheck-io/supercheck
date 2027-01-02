@@ -7,11 +7,12 @@ import { WifiOff } from "@/components/icons";
 import { Button, Empty, Txt } from "@/components/ui";
 import { ConnectionError, errorText } from "@/lib/api";
 import { moment } from "@/lib/format";
+import { useMe } from "@/lib/queries";
 import { TOUCH, useColors } from "@/lib/theme";
 
 export const useOnline = () => useSyncExternalStore((change) => onlineManager.subscribe(change), () => onlineManager.isOnline(), () => true);
 
-type Query = Pick<UseQueryResult<unknown>, "data" | "error" | "isError" | "dataUpdatedAt" | "refetch" | "isPending">;
+type Query = Pick<UseQueryResult<unknown>, "data" | "error" | "isError" | "dataUpdatedAt" | "refetch" | "isPending" | "fetchStatus">;
 
 type Props = {
   /** What the screen shows. Decides between loading, an error with a retry, and the content with its age. */
@@ -25,6 +26,8 @@ type Props = {
   /** Search and filters. They stay in place while the list below loads or fails. */
   controls?: ReactNode;
   footer?: ReactNode;
+  /** Below the error when there is nothing to show. */
+  whenFailed?: ReactNode;
   /** The screen has no navigation bar above it. */
   top?: boolean;
   children: ReactNode;
@@ -44,9 +47,33 @@ function StaleBar({ query }: { query: Query }) {
   );
 }
 
-export function Screen({ query, refresh, header, title, action, controls, footer, top, children }: Props) {
+export function Loading() {
+  const colors = useColors();
+  return (
+    <View style={styles.loading}>
+      <ActivityIndicator accessibilityLabel="Loading" color={colors.mutedText} />
+    </View>
+  );
+}
+
+function NotLoaded({ error, retry }: { error: unknown; retry: () => unknown }) {
+  return (
+    <Empty title="This could not be loaded" text={errorText(error)}>
+      <Button label="Try again" onPress={() => void retry()} style={styles.retry} />
+    </Empty>
+  );
+}
+
+/** For a query that cannot start before the account, which names the project, is loaded. */
+function WaitForAccount() {
+  const me = useMe();
+  return me.isError && !me.data ? <NotLoaded error={me.error} retry={me.refetch} /> : <Loading />;
+}
+
+export function Screen({ query, refresh, header, title, action, controls, footer, whenFailed, top, children }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const online = useOnline();
   const [pulling, setPulling] = useState(false);
   const pull = async () => {
     setPulling(true);
@@ -58,15 +85,10 @@ export function Screen({ query, refresh, header, title, action, controls, footer
   };
   let body = children;
   if (query && query.data === undefined) {
-    body = query.isError ? (
-      <Empty title="This could not be loaded" text={errorText(query.error)}>
-        <Button label="Try again" onPress={() => void query.refetch()} style={styles.retry} />
-      </Empty>
-    ) : (
-      <View style={styles.loading}>
-        <ActivityIndicator accessibilityLabel="Loading" color={colors.mutedText} />
-      </View>
-    );
+    if (query.isError) body = <><NotLoaded error={query.error} retry={query.refetch} />{whenFailed}</>;
+    // Nothing is asked without a connection; it goes on by itself once there is one.
+    else if (!online) body = <><NotLoaded error={new ConnectionError()} retry={query.refetch} />{whenFailed}</>;
+    else body = query.fetchStatus === "idle" && query.isPending ? <WaitForAccount /> : <Loading />;
   }
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.page }} behavior={Platform.OS === "ios" ? "padding" : undefined}>

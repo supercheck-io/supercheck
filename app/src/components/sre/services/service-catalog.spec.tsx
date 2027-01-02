@@ -56,9 +56,31 @@ const service: SreServiceListItem = {
 
 describe("ServiceCatalog", () => {
   beforeEach(() => {
+    // Each test is a new visit: the list keeps its filters with the history entry.
+    window.history.replaceState(null, "", "/services");
     mockPush.mockClear();
     mockReplace.mockReset();
     mockSearch = "";
+  });
+
+  it("shows the health of each service, and only that in green", () => {
+    const named = (name: string) => ({ ...service, id: name, name });
+    render(<ServiceCatalog initialServices={["good", "bad", "empty", "new"].map(named)} health={{ good: "healthy", bad: "failing", empty: "unlinked" }} loadError={null} />);
+    const row = (name: string) => screen.getByText(name).closest("tr")!;
+    expect(within(row("good")).getByText("Healthy")).toHaveClass("bg-emerald-500/10");
+    expect(within(row("good")).getByText("active")).toHaveClass("bg-muted");
+    expect(within(row("bad")).getByText("Failing")).toBeInTheDocument();
+    expect(within(row("empty")).getByText("Nothing linked")).toBeInTheDocument();
+    const headers = screen.getAllByRole("columnheader").map((header) => header.textContent);
+    expect(headers.indexOf("Health")).toBe(headers.indexOf("Status") + 1);
+
+    fireEvent.click(within(screen.getByRole("columnheader", { name: "Health" })).getByRole("button"));
+    expect(screen.getAllByRole("row").slice(1).map((line) => line.querySelector("td")!.textContent)).toEqual(["bad", "good", "empty", "new"]);
+  });
+
+  it("says when the health could not be loaded", () => {
+    render(<ServiceCatalog initialServices={[service]} health={null} loadError={null} />);
+    expect(screen.getByText("Unavailable")).toBeInTheDocument();
   });
 
   it("switches between list and map through the URL", () => {

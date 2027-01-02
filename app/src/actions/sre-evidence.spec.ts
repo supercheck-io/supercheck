@@ -61,7 +61,7 @@ it("refuses when AI SRE is switched off for the deployment, before any other wor
   const previous = process.env.SRE_ENABLED;
   process.env.SRE_ENABLED = "false";
   try {
-    expect(await generateSreEvidenceBrief(input)).toEqual({ success: false, error: "AI SRE is disabled" });
+    expect(await generateSreEvidenceBrief(input)).toEqual({ success: false, error: "Copilot is disabled" });
     expect(subscriptionService.blockUntilSubscribed).not.toHaveBeenCalled();
     expect(runSreEvidenceBriefGeneration).not.toHaveBeenCalled();
   } finally {

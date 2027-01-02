@@ -9,23 +9,30 @@ import { Sheet } from "@/components/sheet";
 import { TestList } from "@/components/test-list";
 import { useToast } from "@/components/toast";
 import { Badge, Button, ErrorText, Facts, Heading, Txt } from "@/components/ui";
+import { unclear } from "@/lib/api";
 import { duration, milliseconds, moment, plural, since } from "@/lib/format";
 import { RUN_STATUS, TRIGGER } from "@/lib/labels";
-import { isRunning, useCancelRun, useProject, useRun, useRunJob } from "@/lib/queries";
+import { useKeptItem } from "@/lib/open-item";
+import { isRunning, runJobKey, useCancelRun, useProject, useRun, useRunJob, useUnclearTry } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import { openWebPage } from "@/lib/web-page";
+import { useNow } from "@/lib/use-now";
 
 export default function RunScreen() {
+  useNow();
   const { id } = useLocalSearchParams<{ id: string }>();
+  useKeptItem("run", id);
   const colors = useColors();
   const router = useRouter();
   const toast = useToast();
   const { can } = useProject();
   const query = useRun(id);
-  const start = useRunJob();
   const cancel = useCancelRun(id);
   const [asking, setAsking] = useState(false);
   const run = query.data;
+  const start = useRunJob(run?.job?.id);
+  // A second tap would run it twice. Reading the run again shows the new one, if there is one.
+  const lastTry = useUnclearTry(runJobKey(run?.job?.id), query);
   const live = isRunning(run?.status);
   const status = run && (RUN_STATUS[run.status] ?? { label: run.status, tone: "neutral" as const });
   const { passed, failed, total } = run?.tests ?? {};
@@ -43,7 +50,7 @@ export default function RunScreen() {
         toast.done("Job started");
         if (runId) router.replace({ pathname: "/run/[id]", params: { id: runId } });
       },
-      onError: toast.failed,
+      onError: (error) => (unclear(error) ? toast.warn("We could not confirm that the job started.") : toast.failed(error)),
     });
 
   const footer = !run ? null : live && can.cancelRuns ? (
@@ -51,7 +58,14 @@ export default function RunScreen() {
   ) : run.latestRunId ? (
     <Button label="Open latest run" onPress={() => router.replace({ pathname: "/run/[id]", params: { id: run.latestRunId! } })} share />
   ) : !live && can.runJobs && run.job?.testIds.length ? (
-    <Button primary label="Run job again" icon={RotateCcw} busy={start.isPending} onPress={runAgain} share />
+    lastTry?.state === "checking" ? (
+      <Button primary label="Checking" busy onPress={runAgain} share />
+    ) : lastTry?.state === "unread" || lastTry?.state === "read" ? (
+      <>
+        <Txt kind="small" color="warningText" accessibilityLiveRegion="polite" style={styles.unclear}>{`We could not confirm that the job started. ${lastTry.state === "read" ? "No new run shows so far." : "It may be running already."}`}</Txt>
+        <Button label="Run again anyway" icon={RotateCcw} onPress={runAgain} share />
+      </>
+    ) : <Button primary label="Run job again" icon={RotateCcw} busy={lastTry?.state === "sending"} onPress={runAgain} share />
   ) : null;
 
   return (
@@ -136,6 +150,7 @@ const styles = StyleSheet.create({
   badges: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, marginVertical: 12 },
   tests: { gap: 12, marginTop: 22 },
   report: { marginTop: 14 },
+  unclear: { width: "100%" },
   failure: { gap: 12, marginBottom: 16 },
   reason: { borderRadius: 14, padding: 14, gap: 4 },
   progress: { flexDirection: "row", height: 8, borderRadius: 4, overflow: "hidden", marginBottom: 8 },

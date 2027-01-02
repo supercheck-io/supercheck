@@ -4,8 +4,10 @@ import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronsUpDown, Loader2, Plus, Send, X } from "lucide-react";
 
-import { getSreServices } from "@/actions/sre-services";
+import { InlineErrorState } from "@/components/shared/list-states";
+import { useSreServicePicker } from "@/hooks/use-sre-service-picker";
 import { nextPersonText, testPageText } from "@/components/on-call/format";
+import { TARGET_LOOK } from "@/components/on-call/policy-steps";
 import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -22,9 +24,15 @@ import { useCallSetup, useOnCallPeople, useOnCallSave, useSchedules, type Person
 import { useProjectContext } from "@/hooks/use-project-context";
 import { useSession } from "@/utils/auth-client";
 import { personName } from "@/components/on-call/format";
+import { ONE_PERSON_ROUNDS } from "@/lib/on-call/rotation";
 import { isPagingWebhook } from "@/lib/sre/paging-webhook";
+import { cn } from "@/lib/utils";
 
 const MAX_STEPS = 5;
+function TargetIcon({ type }: { type: Policy["steps"][number]["targetType"] }) {
+  const { icon: Icon, tone } = TARGET_LOOK[type];
+  return <Icon aria-hidden className={cn("size-4", tone)} />;
+}
 /** `target` is "type:id"; "next:id" pages the next person in turn of that schedule. */
 type StepRow = { key: number; target: string; wait: string };
 const targetValue = (step: Policy["steps"][number]) => `${step.next ? "next" : step.targetType}:${step.targetId}`;
@@ -45,7 +53,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
   const channels = useNotificationProviders();
   const calls = useCallSetup().data?.calls;
   const currentUserId = useSession().data?.user?.id;
-  const services = useQuery({ queryKey: ["sre-services", "picker", projectId], queryFn: () => getSreServices(), enabled: Boolean(projectId), staleTime: 60_000 });
+  const services = useSreServicePicker();
   const { save, pending } = useOnCallSave();
 
   const nextKey = useRef(policy?.steps.length ?? 1);
@@ -61,15 +69,22 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
   // The wait shown on each row that stays is kept: the step before takes over the wait of the removed one.
   const remove = (index: number) => setSteps((list) => list.map((step, i) => (i === index - 1 ? { ...step, wait: list[index]!.wait } : step)).filter((_, i) => i !== index));
 
-  const groups = [
+  const groups = ([
     { type: "schedule", label: "Schedules", items: schedules.data?.schedules ?? [] },
     { type: "user", label: "People", items: (people.data?.people ?? []).filter((person) => person.inProject) },
     { type: "channel", label: "Channels", items: (channels.providers ?? []).filter((channel) => channel.isEnabled !== false && !isPagingWebhook(channel.type, { ...channel.config })) },
-  ].map((group) => ({ ...group, items: group.items.map((item) => ({ value: `${group.type}:${item.id}`, name: item.name })) })).filter((group) => group.items.length > 0);
+  ] as const).map((group) => ({ ...group, items: group.items.map((item) => ({ value: `${group.type}:${item.id}`, name: item.name })) })).filter((group) => group.items.length > 0);
   const nextItems = (schedules.data?.schedules ?? []).map((schedule) => ({ value: `next:${schedule.id}`, name: nextLabel(schedule.name) }));
   /** Next in turn means something only once the same schedule was paged. */
   const pagedBefore = (index: number, target: string) => steps.slice(0, index).some((step) => step.target === target.replace("next:", "schedule:"));
   const known = new Set([...nextItems, ...groups.flatMap((group) => group.items)].map((item) => item.value));
+  const targetsRead = Boolean(schedules.data && people.data && !channels.isLoading && !channels.error);
+  const targetsFailed = Boolean((!schedules.data && schedules.error) || (!people.data && people.error) || channels.error);
+  const retryTargets = () => {
+    void schedules.refetch();
+    void people.refetch();
+    void channels.refetch();
+  };
   // A target that is gone or switched off still shows by name, so it can be seen and replaced.
   const missing = (policy?.steps ?? []).map((step) => ({ value: targetValue(step), name: step.next ? nextLabel(step.targetName ?? "a removed schedule") : step.targetName ?? "Removed" })).filter((step, index, all) => !known.has(step.value) && all.findIndex((other) => other.value === step.value) === index);
 
@@ -95,17 +110,19 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
     }),
     repeatCount: Number(repeatCount), askAgainMinutes: askAgain === "off" ? null : Number(askAgain), callUnanswered, wholeProject, serviceIds,
   };
-  const saved = policy && { name: policy.name, steps: policy.steps.map(({ targetType, targetId, waitMinutes, next }) => ({ targetType, targetId, waitMinutes, ...(next ? { next } : {}) })), repeatCount: policy.repeatCount, askAgainMinutes: policy.askAgainMinutes, callUnanswered: policy.callUnanswered, wholeProject: policy.wholeProject, serviceIds: policy.services.map((service) => service.id) };
-  const changed = JSON.stringify(values) !== JSON.stringify(saved);
   const [initial] = useState(() => JSON.stringify(values));
-  const { close, dialog } = useDiscardDialog(JSON.stringify(values) !== initial, "This policy", onClose);
+  const changed = JSON.stringify(values) !== initial;
+  const { close, dialog } = useDiscardDialog(changed, "This policy", onClose);
   const blocker = !values.name ? "Add a name." : steps.some((step) => !step.target) ? "Pick who each step pages." : steps.some((step, index) => step.target.startsWith("next:") && !pagedBefore(index, step.target)) ? "Page the schedule itself before the next person in it." : steps.some((step) => !validWait(step.wait)) ? "Waits must be 1 to 1440 minutes." : null;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (blocker || pending) return;
-    if (!changed) return onClose();
-    if (await save(policy ? "PATCH" : "POST", policy ? `/api/on-call/policies/${policy.id}` : "/api/on-call/policies", values, { success: policy ? "Policy saved" : "Policy created. Send a test page from its menu." })) onClose();
+    // An edit sends only what changed: resending the rest could take a service back that moved to another policy meanwhile.
+    const before: Record<string, unknown> = policy ? JSON.parse(initial) : {};
+    const edits = Object.fromEntries(Object.entries(values).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key])));
+    if (policy && !changed) return onClose();
+    if (await save(policy ? "PATCH" : "POST", policy ? `/api/on-call/policies/${policy.id}` : "/api/on-call/policies", edits, { success: policy ? "Policy saved" : "Policy created. Send a test page to check it." })) onClose();
   };
   const test = () => save<{ people: Person[] }>("POST", `/api/on-call/policies/${policy!.id}/test`, undefined, { success: testPageText });
 
@@ -137,7 +154,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                     "Step 1 is paged at once.",
                     "The next step is paged only if nobody acknowledges in the time you set.",
                     "If a step reaches nobody, the next one is paged right away.",
-                    "Next person in a schedule: whoever has the next turn and was not paged yet. With nobody left, the steps do not repeat and the project admins are paged.",
+                    "Next person in a schedule: whoever has the next turn and was not paged yet. With nobody left, the steps do not repeat and the project admins are paged, unless only one person can be paged at all.",
                     "Acknowledging or resolving the incident, or lowering its severity, stops all paging.",
                   ]}
                 />
@@ -151,17 +168,17 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                     <Select value={step.target} onValueChange={(target) => update(index, { target })}>
                       <SelectTrigger aria-label={`Who step ${index + 1} pages`} className="h-8 min-w-0 flex-1"><SelectValue placeholder="Pick who to page" /></SelectTrigger>
                       <SelectContent>
-                        {missing.some((item) => item.value === step.target) && <SelectGroup><SelectLabel>Not available any more</SelectLabel>{missing.filter((item) => item.value === step.target).map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}</SelectGroup>}
+                        {missing.some((item) => item.value === step.target) && <SelectGroup>{targetsRead && <SelectLabel>Not available any more</SelectLabel>}{missing.filter((item) => item.value === step.target).map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}</SelectGroup>}
                         {nextItems.some((item) => item.value === step.target || pagedBefore(index, item.value)) && (
                           <SelectGroup>
                             <SelectLabel>Next in turn</SelectLabel>
-                            {nextItems.filter((item) => item.value === step.target || pagedBefore(index, item.value)).map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}
+                            {nextItems.filter((item) => item.value === step.target || pagedBefore(index, item.value)).map((item) => <SelectItem key={item.value} value={item.value}><TargetIcon type="schedule" />{item.name}</SelectItem>)}
                           </SelectGroup>
                         )}
                         {groups.map((group) => (
                           <SelectGroup key={group.type}>
                             <SelectLabel>{group.label}</SelectLabel>
-                            {group.items.map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}
+                            {group.items.map((item) => <SelectItem key={item.value} value={item.value}><TargetIcon type={group.type} />{item.name}</SelectItem>)}
                           </SelectGroup>
                         ))}
                       </SelectContent>
@@ -179,6 +196,8 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                   <span>then page the project admins.</span>
                 </li>
               </ol>
+              {steps.some((step) => step.target.startsWith("next:")) && <p className="text-xs text-muted-foreground">If only one person can be paged in the schedules that page a next person, all steps repeat until someone acknowledges, up to {ONE_PERSON_ROUNDS} times. The project admins are told after the first round and at the end.</p>}
+              {targetsFailed && <InlineErrorState message="Some people, schedules or channels could not be loaded." onRetry={retryTargets} />}
               <Button type="button" variant="outline" size="sm" disabled={steps.length >= MAX_STEPS} onClick={() => { const key = nextKey.current++; setSteps((list) => [...list, { key, target: "", wait: "5" }]); }}><Plus className="h-4 w-4" />Step</Button>
               {steps.length >= MAX_STEPS && <span className="ml-2 text-xs text-muted-foreground">A policy has at most {MAX_STEPS} steps.</span>}
             </div>
@@ -217,6 +236,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                 </PopoverTrigger>
                 <PopoverContent className="max-h-72 w-[var(--radix-popover-trigger-width)] space-y-1 overflow-y-auto p-2" align="start">
                   <label className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent"><Checkbox checked={wholeProject} onCheckedChange={(on) => setWholeProject(on === true)} />Whole project</label>
+                  {services.error && !services.data && <div className="px-2 py-1.5"><InlineErrorState message="Services could not be loaded." onRetry={() => void services.refetch()} /></div>}
                   {serviceItems.map((service) => (
                     <label key={service.id} className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent">
                       <Checkbox checked={serviceIds.includes(service.id)} onCheckedChange={(on) => setServiceIds((ids) => (on === true ? [...ids, service.id] : ids.filter((id) => id !== service.id)))} />
@@ -231,7 +251,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
 
             {policy && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
-                <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">{changed ? "Save your changes to test them." : "Pages everyone this policy would page right now, marked as a test. Phones ring like a real page." + (callUnanswered && calls?.included ? " People with a verified number are called too." : "")}</p>
+                <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">{changed ? "Save your changes to test them." : "Everyone this policy would page right now gets a test email. Phones signed in to the Supercheck app ring like a real page." + (callUnanswered && calls?.included ? " People with a verified number are called too." : "")}</p>
                 <Button type="button" variant="outline" size="sm" disabled={pending || changed} onClick={() => void test()}><Send className="h-4 w-4" />Send test page</Button>
               </div>
             )}

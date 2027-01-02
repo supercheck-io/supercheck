@@ -24,6 +24,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { formatBillingBlockedMessage, isBillingBlockedStatus } from "@/lib/billing-errors";
 import { ACTION_ICON } from "@/lib/action-icons";
+import { isCancellationError } from "@/lib/run-cancellation-marker";
 
 const HEARTBEAT_STALE_THRESHOLD_MS = 45_000;
 const HEARTBEAT_CHECK_INTERVAL_MS = 15_000;
@@ -34,6 +35,8 @@ export const CONSOLE_TRUNCATED_NOTICE = "[earlier output truncated]\n";
 
 interface PerformanceTestReportProps {
   runId: string;
+  /** Why the run failed, when the caller knows it; else the stored k6 error is shown. */
+  failureReason?: string | null;
   onStatusChange?: (
     status: K6RunStatus,
     payload?: {
@@ -45,6 +48,7 @@ interface PerformanceTestReportProps {
 }
 export function PerformanceTestReport({
   runId,
+  failureReason,
   onStatusChange,
 }: PerformanceTestReportProps) {
   const [status, setStatus] = useState<K6RunStatus>("running");
@@ -540,6 +544,12 @@ export function PerformanceTestReport({
     return `/api/test-results/${encodeURIComponent(runId)}/summary.json`;
   }, [runDetails, runId]);
 
+  const storedReason = failureReason ?? runDetails?.errorDetails;
+  const shownReason =
+    (status === "failed" || status === "error") && !isCancellationError(storedReason)
+      ? storedReason
+      : null;
+
   const billingBlockedMessage =
     status === "blocked"
       ? formatBillingBlockedMessage(runDetails?.errorDetails)
@@ -549,7 +559,7 @@ export function PerformanceTestReport({
     return (
       <>
         <K6Logo width={36} height={36} />
-        <h2 className="text-xl font-semibold">k6 Performance Report</h2>
+        <h2 className="text-xl font-semibold">k6 performance report</h2>
       </>
     );
   }, []);
@@ -612,7 +622,7 @@ export function PerformanceTestReport({
               link.click();
               document.body.removeChild(link);
             }}
-            title="Download JSON Summary"
+            title="Download JSON summary"
           >
             <Download className={`h-4 w-4 ${ACTION_ICON.download}`} />
           </Button>
@@ -667,11 +677,23 @@ export function PerformanceTestReport({
                 <Alert className="border-muted bg-muted/95 text-muted-foreground shadow-sm">
                   <AlertTriangle className="h-4 w-4 text-amber-500 dark:text-amber-400" />
                   <AlertTitle className="text-sm font-medium">
-                    Logs not fully available
+                    {shownReason ? "Run failed" : "Logs not fully available"}
                   </AlertTitle>
                   <AlertDescription className="text-sm">
-                    Execution may have been cancelled by user or the system encountered an issue while saving the log.
+                    {shownReason ||
+                      "Execution may have been cancelled by user or the system encountered an issue while saving the log."}
                   </AlertDescription>
+                </Alert>
+              </div>
+            ) : null}
+
+            {/* The log of a run without a report does not say that the run timed out, for example. */}
+            {consoleFetchState === "loaded" && !reportUrl && shownReason ? (
+              <div className="shrink-0 border-b p-3">
+                <Alert variant="warning">
+                  <AlertTriangle />
+                  <AlertTitle>Run failed</AlertTitle>
+                  <AlertDescription>{shownReason}</AlertDescription>
                 </Alert>
               </div>
             ) : null}
@@ -685,7 +707,7 @@ export function PerformanceTestReport({
                   runDetails?.consoleOutput ||
                   consoleBuffer
               }
-              className="rounded-none border-0"
+              className="min-h-0 flex-1 rounded-none border-0"
             />
           </div>
         </TabsContent>

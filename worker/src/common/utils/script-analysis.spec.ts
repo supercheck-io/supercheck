@@ -167,6 +167,31 @@ describe('script-analysis', () => {
       expect(Object.keys(result).sort()).toEqual(['CONFIG', 'DATA', 'UNUSED']);
     });
 
+    // As for getSecret: a key that cannot be read from the script must not lose its file.
+    it.each([
+      `const paths = ['DATA', 'CONFIG'].map(getFile);`,
+      `const read = readFile; const csv = read('DATA');`,
+      `const csv = readFile('DATA'); const rest = ['CONFIG'].map(getFile);`,
+      `const paths: string[] = ['DATA', 'CONFIG'].map(getFile);`,
+      `const paths = ['DATA', 'CONFIG'].map(globalThis.getFile);`,
+      `const files: Files = { readFile };`,
+      `const load = (): typeof getFile => getFile; const path = load()('DATA');`,
+    ])('should return full map when a helper is passed on: %s', (script) => {
+      const result = filterFileVariablesToUsedKeys(allFiles, [script]);
+      expect(Object.keys(result).sort()).toEqual(['CONFIG', 'DATA', 'UNUSED']);
+    });
+
+    it.each([
+      `import fs from 'fs'; const read = fs.readFile; const csv = readFile('DATA');`,
+      `const readFile = (path) => path; ['CONFIG'].map(readFile); getFile('DATA');`,
+      `const csv: string = readFile('DATA'); // readFile gives text`,
+      `if (typeof readFile === 'function') globalThis.readFile('DATA');`,
+      `type Files = { readFile: string }; const csv: string = readFile('DATA');`,
+    ])('should not take another readFile for the helper: %s', (script) => {
+      const result = filterFileVariablesToUsedKeys(allFiles, [script]);
+      expect(Object.keys(result)).toEqual(['DATA']);
+    });
+
     it('should return full map when scripts is empty', () => {
       const result = filterFileVariablesToUsedKeys(allFiles, []);
       expect(result).toBe(allFiles);
@@ -202,6 +227,30 @@ describe('script-analysis', () => {
       // resolve to any key at runtime
       expect(Object.keys(result).sort()).toEqual(['CONFIG', 'DATA', 'UNUSED']);
     });
+
+    it.each([
+      "getFile('USERS_' + region)",
+      'getFile(`USERS_${region}`)',
+      "readFile('USERS_' + region, 'utf8')",
+      "globalThis.getFile('USERS_' + region)",
+    ])(
+      'should return full map for a key put together in TypeScript: %s',
+      (call) => {
+        const files = { USERS_EU: {}, USERS_US: {} };
+        const typed = `const region: string = 'EU'; const users = ${call};`;
+        expect(filterFileVariablesToUsedKeys(files, [typed])).toEqual(files);
+      },
+    );
+
+    it.each(["getFile('USERS_EU')", 'readFile( `USERS_EU` , "utf8")'])(
+      'should still keep only the named file in TypeScript: %s',
+      (call) => {
+        const typed = `const region: string = 'EU'; const users = ${call};`;
+        expect(
+          filterFileVariablesToUsedKeys({ USERS_EU: 1, USERS_US: 2 }, [typed]),
+        ).toEqual({ USERS_EU: 1 });
+      },
+    );
 
     it('should return full map when multiple scripts contain mixed literal and dynamic keys', () => {
       const scripts = [`getFile('CONFIG');`, `getFile(dynamicVar);`];

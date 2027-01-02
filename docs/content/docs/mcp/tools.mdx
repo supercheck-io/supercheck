@@ -10,7 +10,7 @@ Every connection lists every tool. Read tools always work. Incident, maintenance
 |---|---|
 | `readOnlyHint: true` | All read tools |
 | `destructiveHint: true` | Every optional tool, because it changes data, mutes alerts or sends notifications. AI apps can ask you to confirm first |
-| `openWorldHint: true` | Tools that can email people or post to channels: creating, assigning, acknowledging, updating, noting and resolving incidents, paging, AI triage and investigations. An investigation with `useLiveConnectors: true` also queries live connectors |
+| `openWorldHint: true` | Tools that can email people or post to channels: creating, assigning, acknowledging, updating, noting and resolving incidents, paging, on-call cover, AI triage and investigations. An investigation with `useLiveConnectors: true` also queries live integrations |
 
 An argument a tool does not know is refused with an error that names it.
 
@@ -22,7 +22,7 @@ Returned text (titles, error excerpts, summaries, findings) is **untrusted data*
 |---|---|---|---|
 | `mcp:read` | Read (always on) | The read tools below | Viewing that resource type |
 | `mcp:incidents:write` | Manage incidents (optional) | `create_incident`, `assign_incident`, `acknowledge_incident`, `resolve_incident`, `add_incident_note`, `update_incident`, `save_incident_postmortem`, `update_incident_resources`, `escalate_incident`, `pass_incident_page`, `add_on_call_cover`, and the maintenance window tools | Creating or updating incidents; updating monitors for maintenance windows (deleting monitors for `delete_maintenance_window`) |
-| `mcp:sre` | AI SRE (optional) | `triage_incident`, `investigate_incident`, `generate_incident_brief` | Investigating incidents (completed full investigations count toward the AI SRE investigation allowance) |
+| `mcp:sre` | AI investigations (optional) | `triage_incident`, `investigate_incident`, `generate_incident_brief` | Investigating incidents (completed full investigations count toward the AI SRE investigation allowance) |
 
 ## Read tools
 
@@ -34,12 +34,12 @@ Returned text (titles, error excerpts, summaries, findings) is **untrusted data*
 | `list_jobs` | jobs | `limit`, `cursor`, `search` | `id`, `name`, `jobType`, `status`, `cronSchedule`, `lastRunAt`, `nextRunAt` (no alert settings) |
 | `get_job` | jobs | `id` | The job, up to 100 test IDs, and which alerts are on (`enabled`, `alertOnFailure`, `alertOnSuccess`, `alertOnTimeout`, `incidentEnabled`, `incidentSeverity`, `autoResolveIncident`). No notification channels, trigger keys or scripts |
 | `list_runs` | runs | `limit`, `cursor`, `status`, `jobId`, `since`, `until` | Newest first: `status`, `cancelled` (`true` for a user-cancelled run, stored as `error`), `trigger`, `location`, `durationMs`, start, end. Includes runs of a test executed on its own (`jobId` is `null`), which the Runs page and `supercheck run list` omit |
-| `get_run` | runs | `id` | The run (with `cancelled`), a redacted, truncated `error` excerpt and `logsUrl` (console log path for k6 runs with a report, else `null`). See [get_run and get_monitor details](#tool-details) |
+| `get_run` | runs | `id` | The run (with `cancelled`), a redacted, truncated `error` excerpt and `logsUrl` (console log path for k6 runs, else `null`). See [get_run and get_monitor details](#tool-details) |
 | `list_monitors` | monitors | `limit`, `cursor`, `status`, `search` | `id`, `name`, `type`, `target` (scheme and host only), `status`, `lastCheckAt`, `silentLocations` (location codes with no recent result; empty when none), `failureThreshold`, `recoveryThreshold`, `alertOnSslExpiration`. Heartbeat monitors add `frequencyMinutes` and a `heartbeat` summary |
 | `get_monitor` | monitors | `id` | One monitor with `target` (scheme and host only), `status`, `enabled`, `frequencyMinutes`, `locations`, `silentLocations`, `settings` and `alerts`. See [get_run and get_monitor details](#tool-details). No headers, auth, request body, notification channels or heartbeat ping URL |
 | `list_requirements` | requirements | `limit`, `cursor`, `coverageStatus` | `id`, `title`, `priority`, `coverageStatus` (`covered`, `failing`, `missing`), `linkedTestCount`, `updatedAt` |
 | `get_requirement` | requirements | `id` | Description, tags, external ID and link, coverage counts, up to 100 linked tests |
-| `list_status_pages` | status pages | `limit`, `cursor` | `id`, `name`, `status`, `subdomain`, `customDomain`, `customDomainVerified`, `headline` |
+| `list_status_pages` | status pages | `limit`, `cursor` | `id`, `name`, `status`, `subdomain`, `address`, `customDomain`, `customDomainVerified`, `headline` |
 | `get_status_page` | status pages | `id` | The page, its components and their monitor IDs. Never subscribers |
 | `list_services` | services | `limit`, `cursor` | `id`, `name`, `description`, `tier`, `environment`, `ownerTeam`, `tags`, `status` |
 | `get_service` | services | `id` | The service, dependencies in both directions, owning teams, repository host, current health |
@@ -74,7 +74,7 @@ Listed on every connection. Without the scope, a call returns `scope_required` (
 | `update_maintenance_window` | `mcp:incidents:write` | update monitors | `id` plus any `create_maintenance_window` field | Pass at least one field. Edits future occurrences; `serviceIds` or `monitorIds` replace the targets. An active one-off window cannot be rescheduled |
 | `delete_maintenance_window` | `mcp:incidents:write` | delete monitors | `id` | Deletes a window that is not active |
 | `assign_incident` | `mcp:incidents:write` | update incidents | `id`, `assigneeUserId` (`null` to unassign), `role` (`assignee` or `commander`) | Assigns the incident or sets its commander |
-| `acknowledge_incident` | `mcp:incidents:write` | update incidents | `id`, `opening` | Acknowledges it, claiming it for you if unassigned. On an incident you already acknowledged, or one that asks "Still working on this?", it means "still on it", so nobody is paged again for now, and `stillOnIt` is `true`. When someone else has it, nothing changes and you get their name. Pass `openingAt` as `opening` to be refused if it opened again since |
+| `acknowledge_incident` | `mcp:incidents:write` | update incidents | `id`, `opening` | Acknowledges it, claiming it for you if unassigned. On an incident you already acknowledged, or one that asks "Still working on this?", it means "still on it" if its escalation policy asks that question: nobody is paged again for now, and `stillOnIt` is `true`. Without such a policy, or within a minute of the last answer, nothing changes. When someone else has it, nothing changes and you get their name. Pass `openingAt` as `opening` to be refused if it opened again since |
 | `resolve_incident` | `mcp:incidents:write` | update incidents | `id`, `resolutionSummary` (up to 2000 characters) | Resolves it with a summary |
 | `add_incident_note` | `mcp:incidents:write` | update incidents | `id`, `text` (up to 2000 characters) | Adds a timeline note. Never posts to a status page |
 | `update_incident` | `mcp:incidents:write` | update incidents | `id` plus any of `status`, `title`, `severity`, `primaryServiceId` | Edits like the Supercheck editor. To resolve, use `resolve_incident` |
@@ -84,10 +84,10 @@ Listed on every connection. Without the scope, a call returns `scope_required` (
 | `pass_incident_page` | `mcp:incidents:write` | update incidents | `id`, `userId` | Pages someone else for this incident now and starts the current wait again. Reaches a real person: only when the user asked. Take `userId` from `people` in `get_on_call` (one with `inProject: true`) |
 | `add_on_call_cover` | `mcp:incidents:write` | update incidents | `scheduleId`, `userId`, `startsAt`, `endsAt` | Puts someone on call for that time instead of the rotation; they are paged during it. Times are ISO 8601 with an offset. Take ids from `get_on_call`. Returns the updated `schedule` |
 | `triage_incident` | `mcp:sre` | investigate incidents | `incidentId` | Starts AI triage; returns `investigationRunId` |
-| `investigate_incident` | `mcp:sre` | investigate incidents | `incidentId`, `useLiveConnectors`, `guidance` | Starts a full investigation. Live connectors also need connector investigate permission |
+| `investigate_incident` | `mcp:sre` | investigate incidents | `incidentId`, `useLiveConnectors`, `guidance` | Starts a full investigation. Live integrations also need integration investigate permission |
 | `generate_incident_brief` | `mcp:sre` | investigate incidents | `incidentId` | Generates an evidence brief; returns `investigationRunId`. Read the text from `get_investigation` (`briefSummary`) when the run completes |
 
-- Maintenance windows shown on a status page: `end_`, `extend_`, `cancel_` and `update_maintenance_window` are refused, and `delete_maintenance_window` is refused while the window has an open status page post. Change it in Supercheck.
+- Maintenance windows shown on a status page: `end_`, `extend_`, `cancel_` and `update_maintenance_window` are refused, and `delete_maintenance_window` is refused while the window has an open status page post or is a repeating window still shown there. Change it in Supercheck.
 - On-call schedules are shared by the organization's projects; escalation policies belong to the project. Changing cover on a schedule this project does not use needs an organization owner or admin.
 - Write tools behave like the dashboard, with the same notifications, timelines and checks (AI SRE enabled, plan, daily AI limit, rate limits). Completed `mcp:sre` investigations count toward the investigation allowance.
 - AI starts return `accepted: true` and the `investigationRunId` at once, or `conflict` if a run of that kind is already in progress (including a second call at the same moment). Poll `get_investigation` with that id.
@@ -143,8 +143,8 @@ List tools take `limit` (1 to 50, default 20) and `cursor`, except `list_deploym
 | `scope_required` | The connection lacks the permission for this tool. `requiredScope` names it and `howToEnable` says how to grant it |
 | `not_found` | No such item in the connected project |
 | `internal_error` | The request failed; try again |
-| `rate_limited`, `daily_limit`, `unavailable`, `feature_disabled` | An `mcp:sre` start was refused by the same limits as the dashboard. `conflict` means a run of that kind (triage, investigation or brief) is already in progress for the incident (poll it with `list_investigations`), or the organization is at its limit of active AI runs (retry when one finishes) |
-| `subscription_required` | Needs a paid plan or an active trial (Supercheck Cloud): `triage_incident`, `investigate_incident`, `create_incident`, `create_maintenance_window`, `update_maintenance_window` and `extend_maintenance_window`. `generate_incident_brief` needs a paid plan; a trial is not enough. Ending and cancelling windows, acknowledging and resolving incidents still work |
+| `rate_limited`, `daily_limit`, `unavailable`, `feature_disabled` | An `mcp:sre` start was refused by the same limits as in the app. Incident, maintenance and on-call writes can also return `rate_limited`. `conflict` means a run of that kind (triage, investigation or brief) is already in progress for the incident (poll it with `list_investigations`), or the organization is at its limit of active AI runs (retry when one finishes) |
+| `subscription_required` | Needs a paid plan or an active trial (Supercheck Cloud): `triage_incident`, `investigate_incident`, `create_incident`, `create_maintenance_window`, `update_maintenance_window`, `extend_maintenance_window` and `add_on_call_cover`. `generate_incident_brief` needs a paid plan; a trial is not enough. Ending and cancelling windows, acknowledging and resolving incidents still work |
 | `invalid`, `conflict` | An incident or maintenance write was refused (for example an assignee who cannot act on incidents, or a window on a status page) |
 | `org_pending_deletion` | The organization is scheduled for deletion and is read-only. Read tools keep working; the owner can cancel the deletion in the app. `get_context` reports it as `organization.pendingDeletion` |
 
@@ -165,7 +165,7 @@ Invalid arguments (an `id` that is not a UUID, a `limit` outside 1 to 50, or out
 | `503` | `rate_limiter_unavailable` or `server_unavailable`, with `Retry-After` when known |
 
 </Accordion>
-<Accordion title="AI SRE" id="ai-sre">
+<Accordion title="AI investigations" id="ai-sre">
 
 Existing results (hypotheses, confidence, recommendations) are readable with `mcp:read`. Starting AI work needs `mcp:sre` and runs asynchronously, so poll for the result. Copilot chat stays in the dashboard and the CLI (`supercheck sre ask`).
 

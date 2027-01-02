@@ -9,6 +9,8 @@ import { toast } from "sonner";
 
 import { MonitorStatusIndicator } from "./monitor-status-indicator";
 import { HeartbeatStateBadge } from "./heartbeat-state-badge";
+import { Last24hCell } from "./last-24h-cell";
+import { MissingChecksChip } from "./missing-checks-hint";
 import { displayMonitorType, monitorTypes } from "./data";
 import { maskUrlPassword } from "@/lib/mask-url-password";
 import { heartbeatGraceMinutes, heartbeatSchedule } from "@/lib/heartbeat/state";
@@ -67,7 +69,7 @@ export const columns: ColumnDef<Monitor>[] = [
   },
   {
     accessorKey: "name",
-    meta: { label: "Title", fill: true, fillMinClass: "min-w-44" },
+    meta: { label: "Title", fill: true, fillMinClass: "min-w-44 xl:min-w-24" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -85,7 +87,7 @@ export const columns: ColumnDef<Monitor>[] = [
   },
   {
     accessorKey: "target",
-    meta: { fill: true },
+    meta: { fill: true, fillShare: 14, fillMinClass: "min-w-24 xl:min-w-20" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Target" />
     ),
@@ -159,21 +161,23 @@ export const columns: ColumnDef<Monitor>[] = [
         : <MonitorStatusIndicator status={statusValue} monitorId={row.original.id} />;
       // Status stays the real up/down during a window; a wrench chip says alerts are muted. It is icon-only, so
       // the cell never wraps (a taller row would change the fitted page size).
-      if (!row.original.inMaintenance || statusValue === "maintenance") return indicator;
       return (
         <div className="flex items-center gap-1">
           {indicator}
-          <TableBadge
-            tone="purple"
-            compact
-            className="px-1.5"
-            role="img"
-            aria-label="In maintenance: alerts muted"
-            title="In maintenance: alerts muted"
-            data-testid="monitor-maintenance-chip"
-          >
-            <Wrench aria-hidden="true" className="h-3.5 w-3.5" />
-          </TableBadge>
+          {row.original.inMaintenance && statusValue !== "maintenance" && (
+            <TableBadge
+              tone="purple"
+              compact
+              className="px-1.5"
+              role="img"
+              aria-label="In maintenance: alerts muted"
+              title="In maintenance: alerts muted"
+              data-testid="monitor-maintenance-chip"
+            >
+              <Wrench aria-hidden="true" className="h-3.5 w-3.5" />
+            </TableBadge>
+          )}
+          <MissingChecksChip monitor={row.original} />
         </div>
       );
     },
@@ -183,6 +187,14 @@ export const columns: ColumnDef<Monitor>[] = [
     filterFn: (row, _id, value: string[]) =>
       effectiveStatuses(row.original, row.getValue("status")).some((s) => value.includes(s as string)) ||
       (value.includes("maintenance") && row.original.inMaintenance === true),
+  },
+  {
+    accessorKey: "last24h",
+    meta: { label: "Last 24 hours" },
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Last 24 hours" />,
+    cell: ({ row }) => <Last24hCell monitor={row.original} status={effectiveStatuses(row.original)[0]} />,
+    enableSorting: false,
+    enableGlobalFilter: false,
   },
   {
     accessorKey: "tags",
@@ -216,7 +228,7 @@ export const columns: ColumnDef<Monitor>[] = [
   createdByColumn<Monitor>(),
   {
     accessorKey: "createdAt",
-    meta: { label: "Created" },
+    meta: { label: "Created", wideOnly: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Created" />
     ),

@@ -27,7 +27,7 @@
         "id": "ai-and-sre",
         "label": "AI SRE",
         "focus": ["app", "sre", "ai", "tools", "notify"],
-        "note": "AI repair and generation, background alert triage, and read-only investigations with opted-in connectors."
+        "note": "AI repair and generation, background alert triage, and read-only investigations with opted-in integrations."
       },
       {
         "id": "entry-and-access",
@@ -73,7 +73,7 @@
     { "id": "app-to-ai", "from": "app", "to": "ai", "label": "AI features", "variant": "dashed", "fromSide": "bottom", "toSide": "top" },
     { "id": "worker-to-notify", "from": "worker", "to": "notify", "label": "alerts", "variant": "dashed" },
     { "id": "queue-to-sre", "from": "queue", "to": "sre", "label": "alert triage", "variant": "dashed", "fromSide": "bottom", "toSide": "top", "labelAt": [605, 437] },
-    { "id": "sre-to-tools", "from": "sre", "to": "tools", "label": "connectors", "variant": "dashed", "fromSide": "bottom", "toSide": "top", "labelAt": [605, 566] },
+    { "id": "sre-to-tools", "from": "sre", "to": "tools", "label": "integrations", "variant": "dashed", "fromSide": "bottom", "toSide": "top", "labelAt": [605, 566] },
     { "id": "app-to-status", "from": "app", "to": "status", "label": "publish status", "fromSide": "bottom", "toSide": "top", "via": [[310, 420], [210, 420], [210, 580], [105, 580]], "labelAt": [210, 540] }
   ],
   "cards": [
@@ -104,7 +104,7 @@
         "Postgres stores runs, usage, audits",
         "Redis holds queues and heartbeats",
         "RustFS or R2 keeps reports and traces",
-        "AI SRE reads opted-in connectors"
+        "AI SRE reads opted-in integrations"
       ]
     }
   ]

@@ -1,3 +1,4 @@
+import { publicConsoleLog } from "@/lib/run-failure-reason";
 import { authErrorStatus, AuthError } from "@/lib/auth-context";
 import { getClientIP } from "@/lib/session-security";
 import { NextRequest, NextResponse } from "next/server";
@@ -368,7 +369,7 @@ async function getK6TestResults(runId: string): Promise<{
       getS3FileContent(testBucketName, summaryPath),
     ]);
 
-    return { consoleLog, summaryJSON };
+    return { consoleLog: consoleLog && publicConsoleLog(consoleLog), summaryJSON };
   } catch (error) {
     console.error("Error getting K6 test results:", error);
     return { consoleLog: null, summaryJSON: null };

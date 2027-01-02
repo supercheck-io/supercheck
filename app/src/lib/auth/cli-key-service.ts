@@ -1,7 +1,8 @@
 import crypto from "crypto";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
-import { apikey, jobs } from "@/db/schema";
+import { apikey, jobs, member, projectMembers, user } from "@/db/schema";
+import { hasSuperAdminPower } from "@/lib/rbac/super-admin-power";
 import { clampExpiry } from "@/lib/auth/cli-token-expiry";
 import {
   generateCliToken,
@@ -39,7 +40,7 @@ export type IssueCliKeyResult =
         createdAt: Date;
       };
     }
-  | { ok: false; reason: "limit_reached" | "name_conflict" | "parent_expired" };
+  | { ok: false; reason: "limit_reached" | "name_conflict" | "parent_expired" | "access_ended" };
 
 /**
  * Serialises CLI-key issuance per project for the rest of the transaction.
@@ -146,11 +147,30 @@ export async function issueCliApiKey(
   };
 }
 
-/** Convenience wrapper for callers that have no surrounding transaction. */
+/**
+ * Whether the person still belongs to the project, locked until commit: a removal waits for the key being created and
+ * then ends it, or has finished and the key is refused. Take it before any other lock, as the removal does.
+ */
+export async function lockAccessForKeyIssuance(tx: DbTransaction, userId: string, organizationId: string, projectId: string): Promise<boolean> {
+  const [inOrganization] = await tx.select({ id: member.id }).from(member)
+    .where(and(eq(member.userId, userId), eq(member.organizationId, organizationId))).for("key share");
+  if (inOrganization) return true;
+  const [inProject] = await tx.select({ id: projectMembers.id }).from(projectMembers)
+    .where(and(eq(projectMembers.userId, userId), eq(projectMembers.projectId, projectId))).for("key share");
+  if (inProject) return true;
+  const [person] = await tx.select({ role: user.role, twoFactorEnabled: user.twoFactorEnabled }).from(user).where(eq(user.id, userId));
+  return Boolean(person) && hasSuperAdminPower(person.role, person.twoFactorEnabled);
+}
+
+/** For callers that have no surrounding transaction. */
 export function issueCliApiKeyAtomically(
   input: IssueCliKeyInput,
 ): Promise<IssueCliKeyResult> {
-  return db.transaction((tx) => issueCliApiKey(tx, input));
+  return db.transaction(async (tx) =>
+    (await lockAccessForKeyIssuance(tx, input.userId, input.organizationId, input.projectId))
+      ? issueCliApiKey(tx, input)
+      : { ok: false, reason: "access_ended" },
+  );
 }
 
 /** Ids of every key minted, directly or through other minted keys, by `rootId` (not including `rootId`). */

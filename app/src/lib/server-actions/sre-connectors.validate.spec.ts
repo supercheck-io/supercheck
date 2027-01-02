@@ -63,7 +63,7 @@ describe("validateSreConnector with a row of a removed type", () => {
     expect(mockSet).toHaveBeenCalledWith(
       expect.objectContaining({
         lastValidationStatus: "policy_blocked",
-        lastValidationError: "This connector type is not supported",
+        lastValidationError: "This integration type is not supported",
       }),
     );
   });
@@ -107,7 +107,7 @@ describe("validateSreConnector with an expired credential", () => {
     expect(mockSet).toHaveBeenCalledWith(
       expect.objectContaining({
         lastValidationStatus: "invalid_credentials",
-        lastValidationError: "Connector credential expired. Rotate it and try again.",
+        lastValidationError: "Integration credential expired. Rotate it and try again.",
       }),
     );
   });
@@ -119,7 +119,7 @@ describe("validateSreConnector with a credential that cannot be decrypted", () =
     const { ConnectorCredentialUnreadableError, decryptConnectorCredential } = jest.requireMock("@/lib/sre/connectors");
     decryptConnectorCredential.mockImplementationOnce(() => { throw new ConnectorCredentialUnreadableError(); });
     mockFindConnector.mockResolvedValue({ id: "018f0000-0000-7000-8000-000000000004", type: "sentry", status: "valid", privateAgentId: null, config: { endpointUrl: "https://sentry.io" }, outputLimits: {} });
-    const message = "The stored connector credential cannot be read. Enter it again.";
+    const message = "The stored integration credential cannot be read. Enter it again.";
     await validateSreConnector({ id: "018f0000-0000-7000-8000-000000000004" });
     expect(mockSet).toHaveBeenCalledWith(expect.objectContaining({ status: "missing_credentials", lastValidationStatus: "invalid_credentials", lastValidationError: message }));
   });
@@ -158,7 +158,7 @@ describe("validateSreConnector while someone disables the connector", () => {
     });
     const result = await validateSreConnector({ id: "018f0000-0000-7000-8000-000000000004" });
     mockUpdated = [{ id: "c1" }];
-    expect(result).toEqual({ success: false, error: "Disabled connectors cannot be validated" });
+    expect(result).toEqual({ success: false, error: "Disabled integrations cannot be validated" });
     const { sql, params } = new PgDialect().sqlToQuery(mockWhere.mock.calls[0]![0] as never);
     expect(sql).toContain('"status" <> ');
     expect(params).toContain("disabled");
@@ -181,6 +181,32 @@ describe("expectedProjectId guard", () => {
     const r = await rotateSreConnectorCredential({ id: "018f0000-0000-7000-8000-000000000004", credentialType: "api_key", value: { secret: "x" } }, "other-project");
     expect(r.success).toBe(false);
     expect(mockFindConnector).not.toHaveBeenCalled();
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+});
+
+describe("a credential that must not leak or vanish", () => {
+  const id = "018f0000-0000-7000-8000-000000000004";
+
+  it("hides a credential that the failure repeats, whatever its form", async () => {
+    mockSet.mockClear();
+    const { createDirectConnector, decryptConnectorCredential } = jest.requireMock("@/lib/sre/connectors");
+    const secret = "first-half\r\nsecond-half";
+    decryptConnectorCredential.mockReturnValueOnce({ secret });
+    createDirectConnector.mockReturnValueOnce({
+      validate: async () => ({ status: "unreachable", message: `Headers.append: "Bearer ${secret}" is an invalid header value.` }),
+    });
+    mockFindConnector.mockResolvedValue({ id, type: "sentry", status: "configured", privateAgentId: null, config: { endpointUrl: "https://sentry.io" }, outputLimits: {} });
+    const result = await validateSreConnector({ id });
+    const persisted = mockSet.mock.calls.find(([v]) => v.lastValidationStatus)?.[0];
+    for (const text of [persisted.lastValidationError, JSON.stringify(result)]) expect(text).not.toMatch(/first-half|second-half/);
+    expect(persisted.lastValidationError).toContain("invalid header value");
+  });
+
+  it.each<Record<string, string>>([{}, { foo: "x" }, { secret: "  " }])("refuses a rotation without a new credential: %j", async (value) => {
+    mockSet.mockClear();
+    mockFindConnector.mockResolvedValue({ id, type: "github", status: "valid", privateAgentId: null, config: {}, updatedAt: new Date() });
+    expect(await rotateSreConnectorCredential({ id, credentialType: "api_key", value })).toEqual({ success: false, error: "Enter the new credential" });
     expect(mockSet).not.toHaveBeenCalled();
   });
 });

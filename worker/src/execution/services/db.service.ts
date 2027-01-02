@@ -50,6 +50,15 @@ import { WORKER_INTERRUPTED_ERROR } from '../../common/security/container-execut
 export { DB_PROVIDER_TOKEN };
 export { isTransientDbError };
 
+/** Not a cancelled or restart-interrupted run: those are neither a failure nor a pass. App copy: runSaysNothingSql. */
+const runSaysSomething = or(
+  isNull(runs.errorDetails),
+  notInArray(runs.errorDetails, [
+    RUN_CANCELLATION_MARKER,
+    WORKER_INTERRUPTED_ERROR,
+  ]),
+);
+
 type JobAlertClaim = {
   jobId: string;
   runId: string;
@@ -557,12 +566,14 @@ export class DbService implements OnModuleInit {
 
   /**
    * Get recent runs for a job to check alert thresholds. `finishedBy` leaves out runs that finished later, so a
-   * redelivered alert is judged on the history its run had.
+   * redelivered alert is judged on the history its run had. `withoutBlocked` leaves out runs that never started, so
+   * they do not hide the runs around them.
    */
   async getRecentRunsForJob(
     jobId: string,
     limit: number = 5,
     finishedBy?: Date,
+    withoutBlocked = false,
   ) {
     try {
       const runs = await this.db
@@ -577,19 +588,12 @@ export class DbService implements OnModuleInit {
         .where(
           and(
             eq(schema.runs.jobId, jobId),
-            // A cancelled or restart-interrupted run is neither a failure nor a pass for streaks.
-            or(
-              isNull(schema.runs.errorDetails),
-              notInArray(schema.runs.errorDetails, [
-                RUN_CANCELLATION_MARKER,
-                WORKER_INTERRUPTED_ERROR,
-              ]),
-            ),
+            runSaysSomething,
             inArray(sql<string>`${schema.runs.status}`, [
               'passed',
               'failed',
               'error',
-              'blocked',
+              ...(withoutBlocked ? [] : ['blocked']),
               'skipped',
             ]),
             finishedBy
@@ -1144,22 +1148,27 @@ export class DbService implements OnModuleInit {
 
   /**
    * Recompute a job's status from its runs in one statement: running while any run is queued or
-   * running, otherwise the newest finished run that actually ran. A blocked run never ran, so it
-   * changes neither the status nor lastRunAt; a job left running with only blocked runs goes back to
-   * pending. lastRunAt moves forward to the chosen run's completion time. Call after the run's own
+   * running, otherwise the newest finished run with a result. A blocked run never ran, so it changes
+   * neither the status nor lastRunAt; a cancelled or interrupted run says nothing, so it only moves
+   * lastRunAt. A job left running with only such runs goes back to pending. Call after the run's own
    * row is written. Throws on failure so callers can decide; with no runs the status is left unchanged.
    */
   async syncJobStatusFromRuns(jobId: string): Promise<void> {
     await this.db.execute(sql`
       WITH latest AS (
-        SELECT status, completed_at FROM runs
+        SELECT completed_at FROM runs
          WHERE job_id = ${jobId} AND status IN ('passed', 'failed', 'error')
+         ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 1),
+      result AS (
+        SELECT status FROM runs
+         WHERE job_id = ${jobId} AND status IN ('passed', 'failed', 'error')
+           AND (error_details IS NULL OR error_details NOT IN (${RUN_CANCELLATION_MARKER}, ${WORKER_INTERRUPTED_ERROR}))
          ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 1)
       UPDATE jobs SET last_run_at = GREATEST(jobs.last_run_at, (SELECT completed_at FROM latest)),
       status = CASE
         WHEN EXISTS (SELECT 1 FROM runs WHERE job_id = ${jobId} AND status IN ('queued', 'running')) THEN 'running'
-        WHEN EXISTS (SELECT 1 FROM latest) THEN (SELECT status FROM latest)
-        WHEN jobs.status = 'running' AND EXISTS (SELECT 1 FROM runs WHERE job_id = ${jobId} AND status = 'blocked') THEN 'pending'
+        WHEN EXISTS (SELECT 1 FROM result) THEN (SELECT status FROM result)
+        WHEN jobs.status = 'running' AND EXISTS (SELECT 1 FROM runs WHERE job_id = ${jobId}) THEN 'pending'
         ELSE jobs.status
       END
       WHERE id = ${jobId}`);
@@ -1300,8 +1309,8 @@ export class DbService implements OnModuleInit {
                 sql`, `,
               )})`,
               sql`${schema.runs.status} IN ('passed', 'failed', 'error')`,
-              // A cancelled run is stored as 'error' with no test outcomes; it must not decide coverage.
-              sql`${schema.runs.errorDetails} IS DISTINCT FROM ${RUN_CANCELLATION_MARKER}`,
+              // Stored as a failure, but with no test outcomes; it must not decide coverage.
+              runSaysSomething,
               // A k6 job can replace its only test. Match the performance record from execution time.
               sql`(not exists (select 1 from ${schema.jobs} j where j.id = ${schema.runs}.job_id and j.job_type = 'k6')
                 or exists (select 1 from ${schema.k6PerformanceRuns} k where k.run_id = ${schema.runs}.id and k.test_id = ${testId}))`,

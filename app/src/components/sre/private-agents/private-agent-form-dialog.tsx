@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { ACTION_ICON } from "@/lib/action-icons";
 
 type PrivateAgentFormDialogProps = {
@@ -41,6 +42,7 @@ export function PrivateAgentFormDialog({
   onSaved,
 }: PrivateAgentFormDialogProps) {
   const [isPending, startTransition] = useTransition();
+  const openedProjectId = useOpenedProjectId();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>();
   const [name, setName] = useState("");
   const [region, setRegion] = useState("");
@@ -62,7 +64,7 @@ export function PrivateAgentFormDialog({
         region,
         networkLabel,
         projectScoped,
-      }).catch(() => ({ success: false as const, error: "Could not confirm that the Private Agent was registered. Check the list before you try again.", fieldErrors: undefined }));
+      }, openedProjectId).catch(() => ({ success: false as const, error: "Could not confirm that the Private Agent was registered. Check the list before you try again.", fieldErrors: undefined }));
 
       if (!result.success) {
         setFieldErrors(result.fieldErrors);
@@ -102,7 +104,7 @@ export function PrivateAgentFormDialog({
         <DialogHeader>
           <DialogTitle>Register Private Agent</DialogTitle>
           <DialogDescription>
-            Private Agents proxy read-only connector requests to private
+            Private Agents proxy read-only integration requests to private
             networks. The token is shown once.
           </DialogDescription>
         </DialogHeader>
@@ -160,7 +162,7 @@ export function PrivateAgentFormDialog({
               <code className="rounded-sm bg-muted/60 px-1 py-0.5 font-mono text-xs dark:bg-muted">
                 deploy/docker/docker-compose-private-agent.yml
               </code>
-              . Connector execution remains read-only and policy-gated by
+              . Integration execution remains read-only and policy-gated by
               Supercheck.
             </div>
             <DialogFooter>

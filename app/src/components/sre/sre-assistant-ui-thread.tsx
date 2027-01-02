@@ -50,7 +50,8 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { TableBadge } from "@/components/ui/table-badge";
 import { UserAvatar } from "@/components/ui/user-cell";
-import { useProjectContext } from "@/hooks/use-project-context";
+import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
+import { PROJECT_HEADER } from "@/lib/project-header";
 import { canProposeSreCopilotActions, canUseSreLiveConnectors } from "@/lib/rbac/permissions-client";
 import { extractCitations, parseCitations, type SreChatCitation } from "@/lib/sre/chat-citations";
 import {
@@ -505,16 +506,6 @@ function UserMessage() {
           <TableBadge tone="info" compact>You</TableBadge>
         </div>
         <MessagePrimitive.Content components={{ Text: AssistantTextPart }} />
-        <BranchPickerPrimitive.Root
-          hideWhenSingleBranch
-          className="mt-2 ml-auto flex w-fit items-center gap-1 rounded border bg-background/50 px-1 py-0.5 text-xs text-muted-foreground"
-        >
-          <BranchPickerPrimitive.Previous aria-label="Previous response" className="rounded-sm hover:bg-background p-0.5 transition-colors" />
-          <span className="font-medium">
-            <BranchPickerPrimitive.Number /> / <BranchPickerPrimitive.Count />
-          </span>
-          <BranchPickerPrimitive.Next aria-label="Next response" className="rounded-sm hover:bg-background p-0.5 transition-colors" />
-        </BranchPickerPrimitive.Root>
       </div>
       <UserAvatar name={user?.name || user?.email || "You"} userId={user?.id} image={user?.image} allowExternalImage className="mt-1 h-8 w-8 border shadow-sm" />
     </MessagePrimitive.Root>
@@ -535,7 +526,7 @@ export function emptyCopilotReplyError(finish: { hasText: boolean; isAbort: bool
   if (finish.hasText) return null;
   if (finish.isDisconnect) return "The connection to Copilot was lost before it answered. Check your connection and try again.";
   if (finish.isError) return null;
-  return "Copilot could not complete the read-only check. No failed connector result was treated as evidence.";
+  return "Copilot could not complete the read-only check. No failed integration result was treated as evidence.";
 }
 
 export function thinkingLabel(messages: ReadonlyArray<{ role: string; content?: unknown; parts?: unknown }>) {
@@ -784,7 +775,7 @@ function SreComposer({
                 id="copilot-live-connectors-description"
                 className="sr-only"
               >
-                Allow this chat to query configured read-only connectors.
+                Allow this chat to query configured read-only integrations.
               </span>
             </div>
           ) : null}
@@ -884,6 +875,7 @@ export function SreAssistantUiThread({
   onUseLiveConnectorToolsChange,
 }: SreAssistantUiThreadProps) {
   const { currentProject } = useProjectContext();
+  const openedProjectId = useOpenedProjectId();
   const canUseLiveConnectors = canUseSreLiveConnectors(
     currentProject?.userRole,
   );
@@ -899,6 +891,7 @@ export function SreAssistantUiThread({
     () =>
       new AssistantChatTransport<SreAssistantUiMessage>({
         api: "/api/sre/chat/assistant-ui",
+        headers: openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : undefined,
         body: {
           conversationId,
           incidentId,
@@ -908,7 +901,7 @@ export function SreAssistantUiThread({
         // last reply we saw (its id is the stored row id) or the loaded history.
         prepareSendMessagesRequest: (options) => buildSendRequest(options, lastAssistant),
       }),
-    [conversationId, incidentId, useLiveConnectorTools, canUseLiveConnectors, lastAssistant],
+    [conversationId, incidentId, useLiveConnectorTools, canUseLiveConnectors, lastAssistant, openedProjectId],
   );
   // Set false on unmount (New chat / history switch / archive remount this component)
   // so a late stream can neither keep running nor write into the next thread.

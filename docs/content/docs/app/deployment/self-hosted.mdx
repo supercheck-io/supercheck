@@ -8,6 +8,8 @@ import { selfHostedWalkthrough } from "../../../../src/lib/walkthroughs";
 
 One command installs Docker, the isolated test sandbox and every Supercheck service on one Linux server, then checks that it is healthy. Self-hosted installs have no billing or plan limits.
 
+These docs can describe features that are newer than the latest release. The repository's [changelog](https://github.com/supercheck-io/supercheck/blob/main/CHANGELOG.md) lists them under **Unreleased**, and you get them with the next release.
+
 <Walkthrough {...selfHostedWalkthrough} />
 
 ## Architecture
@@ -61,7 +63,7 @@ flowchart TB
 |-------------|---------|
 | OS | Ubuntu 22.04+ or Debian 12+ (x86_64 or arm64). Linux only: macOS, Windows, WSL2 and Docker Desktop are not supported |
 | Resources | 2 vCPU, 4 GB RAM and 10 GB free disk minimum (15 GB or more recommended) |
-| Access | `sudo` and outbound internet. Docker and Compose are installed for you |
+| Access | `sudo` and outbound internet, including GitHub, `ghcr.io` and Docker Hub. Docker and Compose are installed for you |
 | Public HTTPS | A domain pointing at the server, inbound ports 80 and 443, and an email address for certificate notices. Status page subdomains also need a wildcard DNS record and a [wildcard certificate](#status-page-https) |
 
 ## Install
@@ -72,7 +74,7 @@ flowchart TB
 ### Download the installer
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.1/deploy/docker/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.9.0/deploy/docker/install.sh -o install.sh
 ```
 
 Use the same release in the URL and `--version`. Add `--dry-run` to preview the plan.
@@ -84,11 +86,11 @@ Use the same release in the URL and `--version`. Add `--dry-run` to preview the 
 
 ```bash
 # Guided: asks for the domain and certificate email on a public install, and confirms before starting
-sudo bash install.sh --version 1.8.1
+sudo bash install.sh --version 1.9.0
 # Local, no prompts
-sudo bash install.sh --version 1.8.1 --local --yes
+sudo bash install.sh --version 1.9.0 --local --yes
 # Public HTTPS, no prompts
-sudo bash install.sh --version 1.8.1 --domain app.example.com --email you@example.com --yes
+sudo bash install.sh --version 1.9.0 --domain app.example.com --email you@example.com --yes
 ```
 
 This takes about 10 minutes. Re-running is safe: it keeps your `.env` and secrets. Run `sudo bash install.sh --help` for every option.
@@ -101,7 +103,7 @@ This takes about 10 minutes. Re-running is safe: it keeps your `.env` and secret
 Open the URL it prints: `https://<your-domain>`, or `http://localhost:3000` for a local install. The HTTPS certificate can take a minute on first visit. To open a local install from your laptop, run `ssh -L 3000:localhost:3000 <user>@<server>` first.
 
 <Callout type="warn">
-On a public server anyone who can reach the URL can sign up. Create your account, then set `SIGNUP_ENABLED=false` in `.env` and run `sudo docker compose up -d --force-recreate app`.
+On a public server anyone who can reach the URL can sign up. Create your account, then set `SIGNUP_ENABLED=false` in `/opt/supercheck/deploy/docker/.env` and run `sudo docker compose up -d --force-recreate app` from that directory.
 </Callout>
 
 To make an account a super admin, run this from `/opt/supercheck/deploy/docker` after they sign up:
@@ -124,7 +126,7 @@ curl --fail --silent --show-error http://localhost:3000/api/health
 
 Every service should be healthy and the address should return `{"status":"ok"...`.
 
-Postgres, Redis and RustFS listen only on `127.0.0.1`. Never publish them on a public IP. To check services inside another network, use a [Private Agent](/docs/app/deployment/private-agent).
+Postgres, Redis and RustFS listen only on `127.0.0.1`. Never publish them on a public IP. To monitor private addresses, set [`ALLOW_INTERNAL_TARGETS`](#optional-configuration). To let AI SRE read from tools inside another network, use a [Private Agent](/docs/app/deployment/private-agent).
 
 ## Optional configuration
 
@@ -134,20 +136,21 @@ Edit `.env` in `deploy/docker`, then run `sudo docker compose up -d --force-recr
 |----------|---------|---------|
 | `SIGNUP_ENABLED` | `true` | `false` stops open sign-up. Invited users can still join |
 | `ALLOWED_EMAIL_DOMAINS` | empty | Email domains that may sign up, for example `acme.com,acme.org` |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL`, `SMTP_USER`, `SMTP_PASSWORD` | unset, port `587` | Email for alerts and invitations. Without it, you copy and share invite links yourself |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL`, `SMTP_USER`, `SMTP_PASSWORD` | unset, port `587` | Email for alerts and invitations. For port `465`, also set `SMTP_SECURE=true`. Without email, you copy and share invite links yourself |
 | `OPENAI_API_KEY` | unset | Turns on AI features |
 | `AI_PROVIDER`, `AI_MODEL` | `openai`, provider default | Use another AI provider or model |
 | `MCP_SERVER_ENABLED` | `false` | `true` lets [AI tools connect](/docs/mcp) at `https://<your-domain>/api/mcp` |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | unset | Phone calls for on-call. Calls stay hidden until all three are set |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | unset | Phone calls for [on-call](/docs/app/investigate/on-call), in Supercheck 1.9.0 or later. Calls stay hidden until all three are set. Twilio must be able to reach your Supercheck URL |
+| `MOBILE_APP_ENABLED` | `false` | `true` lets people sign in with the [mobile app](#mobile-app) |
 | `ALLOW_INTERNAL_TARGETS` | `false` | `true` lets monitors and webhooks reach private addresses |
 
 Every other setting is explained in [`app/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/app/.env.example). It works only when `docker-compose.yml` passes it to the service.
 
 <Callout type="warn">
-Never replace `SECRET_ENCRYPTION_KEY` on its own: saved secrets can no longer be read. To change it, set `NEW_KEY,OLD_KEY` on the app and every worker.
+Never replace `SECRET_ENCRYPTION_KEY` on its own: saved secrets can no longer be read. To change it, set `NEW_KEY,OLD_KEY` on the app and every worker, and keep the old key listed: secrets saved before still need it.
 </Callout>
 
-To use another hostname or IP for a local install, set `NEXT_PUBLIC_APP_URL`, `APP_URL` and `BETTER_AUTH_URL` to it.
+A local install listens on `127.0.0.1` only. To open it at another hostname or IP, put your own reverse proxy in front and set `NEXT_PUBLIC_APP_URL`, `APP_URL` and `BETTER_AUTH_URL` to that address.
 
 ### Status page HTTPS
 
@@ -170,9 +173,27 @@ Your app domain gets a certificate automatically. Status pages on subdomains (`<
 
 **Custom domain:** add the CNAME and TXT records from the status page's **Settings → Custom domain**, with the CNAME on **DNS only** until **Verify DNS** succeeds. Then add a certificate to Traefik, or proxy through Cloudflare with SSL **Full** (**Flexible** causes a redirect loop).
 
+### Mobile app
+
+The iPhone and Android app is coming soon. It can sign in to your server once you turn it on:
+
+1. Give Supercheck an `https://` address with a trusted certificate that the phones can reach, from the internet or over a VPN.
+2. Set `MOBILE_APP_ENABLED=true` in `.env`, then run `sudo docker compose up -d --force-recreate app`.
+3. In the app, people select **Use your own server**, enter that address and sign in as they do on the web.
+
+<Callout type="warn">
+The title and text of each phone alert pass through Expo, and then Apple or Google. To send alerts without saying what is down, turn on **Settings → Hide details on the lock screen** in the app on each phone.
+</Callout>
+
+People can also delete their own account from the app when it is on.
+
+**If alerts don't arrive:** your server must reach `https://exp.host`. Then open **Settings** in the app, check that alerts are allowed and select **Send a test alert**.
+
+If you turn the app off again, phones are signed out the next time the app opens.
+
 ### CLI and recorder
 
-- **CLI:** run `supercheck login --url https://<your-domain> --token <token>`. Browser sign-in needs `DEVICE_AUTH_ENABLED=true`.
+- **CLI:** create a token under **Settings → Organization → CLI Tokens**, then run `supercheck login --url https://<your-domain> --token <token>`. Browser sign-in needs `DEVICE_AUTH_ENABLED=true`.
 - **Recorder:** open the extension's **Options**, expand **Self-hosted instance**, enter your URL and select **Save**. Then sign in to it in the same browser.
 
 ## Upgrade
@@ -180,14 +201,14 @@ Your app domain gets a certificate automatically. Status pages on subdomains (`<
 Run the target release's installer with `--upgrade`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.1/deploy/docker/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.9.0/deploy/docker/install.sh -o install.sh
 sudo bash install.sh --upgrade
 ```
 
-Replace `v1.8.1` with the release you want. The upgrade backs up the database, keeps your `.env` and takes a few minutes of downtime. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers) if you have any.
+Replace `v1.9.0` with the release you want. If you installed in another directory, add `--dir <path>`. The upgrade backs up the database, keeps your `.env` and takes a few minutes of downtime. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers) if you have any.
 
 <Callout type="warn">
-Run `sudo bash backup.sh` first. Coming from before 1.7.0, history older than the retention windows is deleted. Coming from before 1.6.0, follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first. Never run `docker compose down -v`: it deletes your data.
+Run `sudo bash backup.sh` from `/opt/supercheck/deploy/docker` first. Coming from before 1.7.0, history older than the retention windows is deleted. Coming from before 1.6.0, follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first. Never run `docker compose down -v`: it deletes your data.
 </Callout>
 
 **To go back to the old release,** restore the backup you took on it:
@@ -202,7 +223,7 @@ sudo bash backup.sh --restore /var/backups/supercheck/<UTC time>
 
 ### Upgrade K3s
 
-Only needed when `k3s --version` is older than v1.37. Run it when no tests are running. It goes through every version in between, starting from v1.32. First run `stat -fc %T /sys/fs/cgroup`: it must print `cgroup2fs`, or newer K3s versions will not start.
+Skip this on Supercheck 1.8.1 and earlier: they use K3s v1.32. After you upgrade to 1.9.0 or later, run it if `k3s --version` is older than v1.37. Run it when no tests are running. It goes through every version in between, starting from v1.32. First run `stat -fc %T /sys/fs/cgroup`: it must print `cgroup2fs`, or newer K3s versions will not start.
 
 ```bash
 HOST_IP=$(ip route get 1.1.1.1 | awk '{for (i = 1; i <= NF; i++) if ($i == "src") print $(i+1)}')
@@ -228,6 +249,7 @@ sudo bash backup.sh
 # Restore. Replaces all current data and settings
 sudo bash backup.sh --restore /var/backups/supercheck/<UTC time>
 # Back up every day at 03:00
+sudo mkdir -p /var/log/supercheck
 echo '0 3 * * * root cd /opt/supercheck/deploy/docker && bash backup.sh >>/var/log/supercheck/backup.log 2>&1' | sudo tee /etc/cron.d/supercheck-backup
 ```
 
@@ -241,7 +263,14 @@ echo '0 3 * * * root cd /opt/supercheck/deploy/docker && bash backup.sh >>/var/l
 <Accordions>
 <Accordion title="Test runs cannot start" id="sandbox-blocked">
 
-A firewall such as `ufw` can keep the worker from reaching the test sandbox while everything else works. From `deploy/docker`, run `sudo bash setup-k3s.sh --check-worker`. If the worker is blocked, it prints the firewall rule to add. Check again after `docker compose down`, because Docker can then give the worker a different network.
+A firewall such as `ufw` can keep the worker from reaching the test sandbox while everything else works. On Supercheck 1.9.0 or later, run `sudo bash setup-k3s.sh --check-worker` from `deploy/docker`. If the worker is blocked, it prints the firewall rule to add. On 1.8.1 and earlier, add the `ufw` rule yourself:
+
+```bash
+subnet=$(sudo docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' supercheck_supercheck-network)
+sudo ufw allow from "$subnet" to any port 6443 proto tcp
+```
+
+Check again after `docker compose down`, because Docker can then give the worker a different network.
 
 </Accordion>
 <Accordion title="HTTPS certificate is not issued" id="acme-failure">

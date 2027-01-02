@@ -790,7 +790,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
                         setCurrentPage(1);
                       }}
                     >
-                      <SelectTrigger className="h-8 w-[70px]">
+                      <SelectTrigger aria-label="Rows per page" className="h-8 w-[70px]">
                         <span>{itemsPerPage}</span>
                       </SelectTrigger>
                       <SelectContent side="top">
@@ -888,7 +888,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
         <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Remove Subscriber</AlertDialogTitle>
+              <AlertDialogTitle>Remove subscriber</AlertDialogTitle>
               <AlertDialogDescription>
                 Are you sure you want to remove this subscriber? They will no
                 longer receive notifications and their data will be permanently

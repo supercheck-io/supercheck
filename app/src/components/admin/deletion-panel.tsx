@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTimestamp } from "@/lib/date-utils";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ADMIN_DELETION_JOBS_QUERY_KEY } from "@/hooks/use-deletion-jobs";
@@ -73,7 +74,7 @@ export function DeletionPanel({ organizations, isLoading = false, error = null, 
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium">{o.name}</span>
                   <span className="block text-xs text-muted-foreground">
-                    Purge on {o.deletionPurgeAfter ? new Date(o.deletionPurgeAfter).toLocaleString() : "unknown"}
+                    Purge on {o.deletionPurgeAfter ? formatTimestamp(o.deletionPurgeAfter) : "unknown"}
                   </span>
                 </span>
                 <Button size="sm" variant="destructive" aria-label={`Purge ${o.name} now`} onClick={() => { setTarget(o); setReason(""); setTypedId(""); }}>

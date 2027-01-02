@@ -232,7 +232,7 @@ export async function renderTestEmail(params?: {
   const component = TestEmail(params || {});
 
   return {
-    subject: "[Supercheck] Test email",
+    subject: "[Supercheck] Test alert",
     html: await render(component, { pretty: false }),
     text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
   };

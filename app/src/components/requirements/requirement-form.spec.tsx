@@ -21,12 +21,13 @@ jest.mock("@/actions/requirements", () => ({
 jest.mock("@/hooks/use-tags", () => ({
   useTags: () => ({ tags: [], isLoading: false }),
   // Stable like the real hook (a new [] each render would loop the tag-reset effect).
-  useRequirementTags: () => ({ requirementTags: mockNoTags, isLoading: false }),
+  useRequirementTags: () => ({ requirementTags: mockNoTags, isSuccess: true, isFetchedAfterMount: true }),
   useTagMutations: () => ({ createTag: { mutateAsync: jest.fn() }, deleteTag: { mutateAsync: jest.fn() } }),
   useSaveRequirementTags: () => ({ mutateAsync: mockSaveRequirementTags }),
 }));
 jest.mock("@/hooks/use-project-context", () => ({
   useProjectContext: () => ({ currentProject: { id: "p1", userRole: mockUserRole } }),
+  useOpenedProjectId: () => "p1",
 }));
 jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: { user: { id: "u1" } } }) }));
 jest.mock("@/components/shared/test-selector", () => ({
@@ -305,8 +306,25 @@ it.each(["create", "edit"] as const)("keeps the %s button off for a viewer and s
       <RequirementForm mode={mode} defaultValues={mode === "edit" ? { id: "req-1", title: "Login works", priority: "medium" } : undefined} />
     </QueryClientProvider>,
   );
-  const button = await screen.findByRole("button", { name: mode === "create" ? "Create Requirement" : "Save Changes" });
+  const button = await screen.findByRole("button", { name: mode === "create" ? "Create requirement" : "Save changes" });
   expect(button).toBeDisabled();
   expect(button).toHaveAttribute("title", `Insufficient permissions to ${mode} requirements`);
+  client.clear();
+});
+
+it("pins the opened project when creating a requirement", async () => {
+  mockUserRole = "project_admin";
+  (createRequirement as jest.Mock).mockResolvedValueOnce({ id: "", success: false, error: "Project changed in another tab" });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RequirementForm mode="create" />
+    </QueryClientProvider>,
+  );
+  fireEvent.change(screen.getByPlaceholderText("User should be able to..."), { target: { value: "Login works" } });
+  fireEvent.click(screen.getByRole("button", { name: /create requirement/i }));
+  await waitFor(() => expect(toastError).toHaveBeenCalledWith("Failed to save requirement", { description: "Project changed in another tab" }));
+  expect((createRequirement as jest.Mock).mock.calls.at(-1)![1]).toBe("p1");
+  expect(screen.getByDisplayValue("Login works")).toBeInTheDocument();
   client.clear();
 });

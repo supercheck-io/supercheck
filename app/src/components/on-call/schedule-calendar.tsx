@@ -17,8 +17,8 @@ import { cn } from "@/lib/utils";
 
 const KEYS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 
-const dayName = (day: Date) => day.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
-const shortDate = (day: Date) => day.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+const dayName = (day: Date) => day.toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long" });
+const shortDate = (day: Date) => day.toLocaleDateString("en-US", { day: "numeric", month: "short" });
 
 function shiftText(shift: CalendarShift, currentUserId: string | undefined) {
   if (!shift.person) return "Nobody";
@@ -84,7 +84,7 @@ export function ScheduleCalendar({ schedule, canCover, currentUserId, side }: { 
   };
   const label = (day: DayPlan) => [dayName(day.start), day.start.getTime() === today.getTime() && "today", ...[...(day.main ? [day.main] : []), ...day.short].map((shift) => shiftText(shift, currentUserId))].filter(Boolean).join(", ");
 
-  const title = narrow ? `${shortDate(days[0]!.start)} to ${shortDate(days.at(-1)!.start)}` : selected.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const title = narrow ? `${shortDate(days[0]!.start)} to ${shortDate(days.at(-1)!.start)}` : selected.toLocaleDateString("en-US", { month: "long", year: "numeric" });
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const span = narrow ? "two weeks" : "month";
 
@@ -102,7 +102,7 @@ export function ScheduleCalendar({ schedule, canCover, currentUserId, side }: { 
               return (
                 <li key={shift.startsAt} className="flex items-center gap-3 py-1.5 text-sm">
                   <span className="min-w-0 flex-1">
-                    {shift.person ? <UserCell name={personName(shift.person, currentUserId)} userId={shift.person.id} className="font-medium" /> : <span className="font-medium text-destructive">Nobody</span>}
+                    {shift.person ? <UserCell name={personName(shift.person, currentUserId)} userId={shift.person.id} image={shift.person.image} className="font-medium" /> : <span className="font-medium text-destructive">Nobody</span>}
                     {covered && <span className="block truncate text-muted-foreground" title={covered}>{covered[0]!.toUpperCase() + covered.slice(1)}</span>}
                     <span className="block tabular-nums" title={shiftRange(shift)}>{part}{part.startsWith("From") && <span className="text-muted-foreground"> to {shiftDay(shift.endsAt)}</span>}</span>
                     {part === "All day" && <span className="block text-xs tabular-nums text-muted-foreground" title={shiftRange(shift)}>{shiftDay(shift.startsAt)} to {shiftDay(shift.endsAt)}</span>}
@@ -131,7 +131,7 @@ export function ScheduleCalendar({ schedule, canCover, currentUserId, side }: { 
   const calendar = (
     <div ref={grid} role="grid" aria-labelledby="oc-calendar" aria-busy={query.isPending} onKeyDown={onKeyDown} className={cn(side && "flex flex-1 flex-col")}>
       <div role="row" className="grid grid-cols-7 border-b bg-muted/40 text-center text-xs text-muted-foreground">
-        {days.slice(0, 7).map(({ start }) => <div key={start.getTime()} role="columnheader" aria-label={start.toLocaleDateString(undefined, { weekday: "long" })} className="py-1.5">{start.toLocaleDateString(undefined, { weekday: "short" })}</div>)}
+        {days.slice(0, 7).map(({ start }) => <div key={start.getTime()} role="columnheader" aria-label={start.toLocaleDateString("en-US", { weekday: "long" })} className="py-1.5">{start.toLocaleDateString("en-US", { weekday: "short" })}</div>)}
       </div>
       {weeks.map((week) => (
         <div key={week[0]!.start.getTime()} role="row" className={cn("relative grid grid-cols-7 border-b last:border-b-0", side && "xl:flex-1")}>

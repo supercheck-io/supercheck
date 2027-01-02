@@ -2052,6 +2052,8 @@ export class ExecutionService implements OnModuleDestroy {
   private determinePlaywrightTestOutcome(
     test: PlaywrightTestEntry,
   ): 'passed' | 'flaky' | 'failed' | 'unknown' {
+    // A test.fail() test that failed as expected on a retry has no passed attempt.
+    if (test.status === 'flaky') return 'flaky';
     const statuses = this.extractPlaywrightAttemptStatuses(test);
     const hasPassed = statuses.includes('passed');
     const hasFailure = statuses.some((status) =>
@@ -2071,6 +2073,11 @@ export class ExecutionService implements OnModuleDestroy {
   }
 
   private isPlaywrightTestFailure(test: PlaywrightTestEntry): boolean {
+    // Playwright's own verdict knows about test.fail(), where a failed attempt is the pass. It reports a cut-off
+    // test as "skipped", so that one is still judged by its attempts below.
+    if (test.status === 'expected' || test.status === 'flaky') return false;
+    if (test.status === 'unexpected') return true;
+
     const statuses = this.extractPlaywrightAttemptStatuses(test);
     const hasPassed = statuses.includes('passed');
     const hasFailure = statuses.some((status) =>
@@ -2579,7 +2586,8 @@ function __scInstallHelpers() {
 
     const fullPath = __scTmpDir + '/' + filePath;
     const fs = require('fs');
-    return fs.readFileSync(fullPath, encoding || 'utf-8');
+    // A number is the index that keys.map(readFile) adds.
+    return fs.readFileSync(fullPath, (typeof encoding !== 'number' && encoding) || 'utf-8');
   };
 }
 `;

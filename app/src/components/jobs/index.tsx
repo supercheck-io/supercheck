@@ -56,6 +56,7 @@ import { createJobTestColumns } from "./job-test-columns";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { canDeleteJobs, canEditJobs } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
+import { useLinkedSearch } from "@/hooks/use-linked-search";
 import { useJobs, useJob, useJobMutations } from "@/hooks/use-jobs";
 import { mapToTestType, toLocalJob } from "./to-local-job";
 import Link from "next/link";
@@ -80,6 +81,7 @@ export default function Jobs() {
   const { canCreateJob } = useJobPermissions();
   const accessPaused = useAccessPaused();
   const searchParams = useSearchParams();
+  const linkedSearch = useLinkedSearch();
   const [selectedJobOverride, setSelectedJobOverride] = useState<Job | null>(null);
   const [isEditTestDialogOpen, setIsEditTestDialogOpen] = useState(false);
   const [selectedTest, setSelectedTest] = useState<Test | null>(null);
@@ -348,6 +350,8 @@ export default function Jobs() {
         />
       ) : (
         <DataTable
+          key={linkedSearch.key}
+          initialSearch={linkedSearch.text}
           data={jobs}
           columns={columns}
           isLoading={isLoading}
@@ -526,7 +530,7 @@ export default function Jobs() {
                     {/* Timing Information */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="space-y-0.5 bg-card p-4 rounded-lg border border-border/40">
-                        <h3 className="text-xs font-medium text-muted-foreground">Last Run</h3>
+                        <h3 className="text-xs font-medium text-muted-foreground">Last run</h3>
                         <div>
                           <p className="text-sm">
                             {formatDate(selectedJob.lastRunAt)}
@@ -538,7 +542,7 @@ export default function Jobs() {
                         </div>
                       </div>
                       <div className="space-y-0.5 bg-card p-4 rounded-lg border border-border/40">
-                        <h3 className="text-xs font-medium text-muted-foreground">Next Run</h3>
+                        <h3 className="text-xs font-medium text-muted-foreground">Next run</h3>
                         <div>
                           <p className="text-sm">
                             {formatDate(selectedJob.nextRunAt)}
@@ -583,7 +587,7 @@ export default function Jobs() {
                     <div className="space-y-4 bg-card p-4 rounded-lg border border-border/40">
                       <div className="flex items-center gap-2">
                         {/* <Key className="h-4 w-4 text-muted-foreground" /> */}
-                        <h3 className="text-xs font-medium text-muted-foreground">CI/CD Remote Job Trigger</h3>
+                        <h3 className="text-xs font-medium text-muted-foreground">CI/CD remote job trigger</h3>
                         <UrlTriggerTooltip jobId={selectedJob.id} />
                       </div>
 
@@ -647,7 +651,7 @@ export default function Jobs() {
                 >
                   <DialogContent>
                     <DialogHeader>
-                      <DialogTitle>Edit Test</DialogTitle>
+                      <DialogTitle>Edit test</DialogTitle>
                       <DialogDescription>
                         Update the test details.
                       </DialogDescription>
@@ -721,7 +725,7 @@ export default function Jobs() {
                               );
                             }}
                           >
-                            <SelectTrigger>
+                            <SelectTrigger id="edit-test-type">
                               <SelectValue placeholder="Select type" />
                             </SelectTrigger>
                             <SelectContent>
@@ -760,7 +764,7 @@ export default function Jobs() {
                               });
                             }}
                           >
-                            <SelectTrigger className="col-span-3">
+                            <SelectTrigger id="edit-test-status" className="col-span-3">
                               <SelectValue placeholder="Select status" />
                             </SelectTrigger>
                             <SelectContent>
@@ -780,7 +784,7 @@ export default function Jobs() {
                       >
                         Cancel
                       </Button>
-                      <Button onClick={handleEditTest}>Save Changes</Button>
+                      <Button onClick={handleEditTest}>Save changes</Button>
                     </DialogFooter>
                   </DialogContent>
                 </Dialog>

@@ -2,7 +2,6 @@ import { QueryClient } from "@tanstack/react-query";
 import {
   canToggleMonitors,
   formatUptime,
-  getResumeStatus,
   invalidateDeletedMonitorCaches,
   invalidateMonitorCaches,
   mergeEditConfig,
@@ -89,11 +88,6 @@ describe("formatUptime", () => {
 });
 
 describe("pause/resume helpers", () => {
-  it("resumes to last known result, else pending", () => {
-    expect(getResumeStatus(true)).toBe("up");
-    expect(getResumeStatus(false)).toBe("down");
-    expect(getResumeStatus(undefined)).toBe("pending");
-  });
   it("viewers cannot toggle, editors can", () => {
     expect(canToggleMonitors(Role.PROJECT_VIEWER)).toBe(false);
     expect(canToggleMonitors(Role.PROJECT_EDITOR)).toBe(true);
@@ -122,8 +116,8 @@ describe("invalidateDeletedMonitorCaches", () => {
 
     const invalidated = invalidate.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey));
     expect(invalidated.some((key) => key?.includes("m1"))).toBe(false);
-    expect(cancel).toHaveBeenCalledTimes(5);
-    expect(remove).toHaveBeenCalledTimes(5);
+    expect(cancel).toHaveBeenCalledTimes(6);
+    expect(remove).toHaveBeenCalledTimes(6);
     for (const [filters] of remove.mock.calls) expect(filters?.queryKey).toContain("m1");
     for (const [filters] of cancel.mock.calls) expect(filters?.queryKey).toContain("m1");
   });
@@ -138,8 +132,8 @@ describe("invalidateDeletedMonitorCaches", () => {
     invalidateDeletedMonitorCaches(client, "m1");
     invalidateDeletedMonitorCaches(client, "m2");
 
-    expect(calls.filter((key) => key.includes("m1"))).toHaveLength(5);
-    expect(calls.filter((key) => key.includes("m2"))).toHaveLength(5);
+    expect(calls.filter((key) => key.includes("m1"))).toHaveLength(6);
+    expect(calls.filter((key) => key.includes("m2"))).toHaveLength(6);
   });
 });
 

@@ -45,6 +45,45 @@ function isCancelledRun(run: { errorDetails?: string | null }) {
   );
 }
 
+/** The longest row of passes that finished after `since`. Runs that say nothing do not end a row, and a pass does not count when a run that started after it had failed by then. */
+function passedInARow(
+  runs: {
+    status: string;
+    createdAt?: Date | null;
+    completedAt?: Date | null;
+    errorDetails?: string | null;
+  }[],
+  since: Date,
+): number {
+  const failures = runs.filter(
+    (run) =>
+      !isCancelledRun(run) &&
+      (run.status === 'failed' || run.status === 'error'),
+  );
+  let row = 0;
+  let longest = 0;
+  for (const run of runs) {
+    if (!run.completedAt || run.completedAt <= since || isCancelledRun(run))
+      continue;
+    const passedAt = run.completedAt;
+    if (
+      run.status === 'passed' &&
+      failures.some(
+        (failure) =>
+          failure.createdAt &&
+          run.createdAt &&
+          failure.createdAt > run.createdAt &&
+          failure.completedAt &&
+          failure.completedAt <= passedAt,
+      )
+    )
+      continue;
+    if (run.status === 'passed') longest = Math.max(longest, ++row);
+    else if (run.status === 'failed' || run.status === 'error') row = 0;
+  }
+  return longest;
+}
+
 /** A run that started after this one has failed: that failure is the job's state now, so this pass recovers nothing. */
 function hasNewerFailure(
   runs: {
@@ -146,9 +185,12 @@ export class JobNotificationService {
     recoveryThreshold: number,
     redeliveredFor?: Date,
   ): Promise<void> {
+    // Without blocked runs: a job whose runs were blocked after it failed recovers on its next pass.
     let recentRuns = await this.dbService.getRecentRunsForJob(
       jobId,
       recoveryThreshold + 1,
+      undefined,
+      true,
     );
     if (hasNewerFailure(recentRuns, runId, recoveryThreshold + 1)) return;
     // Later passes must not hide that this run was the one that recovered the job.
@@ -157,6 +199,7 @@ export class JobNotificationService {
         jobId,
         recoveryThreshold + 1,
         redeliveredFor,
+        true,
       );
     // The passing run's finish time: failures are compared on run time, not on when this code ran.
     const recoveredAt =
@@ -328,14 +371,22 @@ export class JobNotificationService {
         // +1 so the count can pass the last alert point (otherwise it saturates there).
         maxFailureAlertStreak(alertConfig.failureThreshold) + 1,
       );
+      // A pass is judged as for its incident: a run that never started does not break the recovery.
+      const withoutBlocked = finalStatus === 'passed';
       const recentRuns = await this.dbService.getRecentRunsForJob(
         jobId,
         recentRunsLimit,
         redeliveredFor,
+        withoutBlocked,
       );
       // What finished after the run of a redelivered alert; the same list otherwise.
       const latestRuns = redeliveredFor
-        ? await this.dbService.getRecentRunsForJob(jobId, recentRunsLimit)
+        ? await this.dbService.getRecentRunsForJob(
+            jobId,
+            recentRunsLimit,
+            undefined,
+            withoutBlocked,
+          )
         : recentRuns;
 
       // A timeout is a failed run for the streak; alertOnTimeout only picks the alert type.
@@ -608,14 +659,10 @@ export class JobNotificationService {
             await this.dbService.getSuccessAlertedProviders(runId);
           sendTo = sendTo.filter((provider) => !alerted.has(provider.id));
         } else if (
-          latestRuns.some(
-            (run) =>
-              run.status === 'passed' &&
-              !!run.completedAt &&
-              run.completedAt > redeliveredFor,
-          )
+          passedInARow(latestRuns, redeliveredFor) >=
+          (alertConfig.recoveryThreshold || 1)
         ) {
-          // The job has passed since: that pass sent no resolve, so a page opened now would stay open.
+          // The job has recovered since: that pass sent no resolve, so a page opened now would stay open.
           sendTo = sendTo.filter(
             (provider) => !isPagingPreset(provider.config?.preset),
           );

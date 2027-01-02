@@ -19,6 +19,9 @@ const monitorTypeSchema = z.enum([
 const hostnamePattern =
   /^(?=.{1,253}\.?$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.?$/;
 
+/** Only an IPv4 address ends in a number (999.1.1.1 looks like a hostname but never resolves). */
+export const endsInNumber = (host: string) => /(^|\.)\d+\.?$/.test(host);
+
 type MonitorValidationInput = {
   type: unknown;
   target: unknown;
@@ -89,7 +92,7 @@ const UNEVALUATED_CONFIG_KEYS = [
 const HTTP_METHODS: string[] = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"];
 
 /** Same grammar the worker evaluates: "200", "200-299" or "2xx", comma-separated. Empty means the 2xx default. */
-function isValidStatusCodes(value: unknown): boolean {
+export function isValidStatusCodes(value: unknown): boolean {
   if (typeof value !== "string") return false;
   if (value.trim() === "") return true;
   return value.split(",").every((raw) => {
@@ -334,6 +337,15 @@ export function validateHeaders(headers: unknown): MonitorValidationResult {
   return { success: true };
 }
 
+const isBoolean = (value: unknown) => typeof value === "boolean";
+/** Settings the worker compares by type: a wrong one ("true" for true) would change or switch off the check. */
+const TYPED_CONFIG_KEYS: [key: string, isValid: (value: unknown) => boolean, rule: string][] = [
+  ["keywordInBody", (value) => typeof value === "string", "must be a string"],
+  ["keywordInBodyShouldBePresent", isBoolean, "must be true or false"],
+  ["expectClosed", isBoolean, "must be true or false"],
+  ["sslCheckFrequencyHours", (value) => Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 8760, "must be a whole number between 1 and 8760"],
+];
+
 /** Ports the Supercheck Cloud locations cannot connect to: a check there would report every service as down. */
 const CLOUD_UNREACHABLE_PORTS = [2379, 2380, 6443, 9100, 9345, 10250, 10255];
 
@@ -391,7 +403,7 @@ export function validateMonitorConfiguration({
   if (typeof incomingTarget === "string" && URL.canParse(incomingTarget)) {
     const url = new URL(incomingTarget);
     if ((url.protocol === "http:" || url.protocol === "https:") && (url.username || url.password)) {
-      return invalid("Invalid monitor target", "target must not include a username or password; use config.auth instead");
+      return invalid("Invalid monitor target", "target must not include a username or password; set them under authentication (config.auth in the API)");
     }
   }
 
@@ -404,6 +416,15 @@ export function validateMonitorConfiguration({
   if (isRecord(incomingConfig) && incomingConfig.headers !== undefined) {
     const headersResult = validateHeaders(incomingConfig.headers);
     if (!headersResult.success) return headersResult;
+  }
+
+  if (isRecord(incomingConfig)) {
+    // null means "not set" (a PATCH deletes with it), and a stored legacy value sent back unchanged must not block an edit.
+    const stored = isRecord(storedConfig) ? storedConfig : {};
+    const mistyped = TYPED_CONFIG_KEYS.find(
+      ([key, isValid]) => incomingConfig[key] != null && JSON.stringify(incomingConfig[key]) !== JSON.stringify(stored[key]) && !isValid(incomingConfig[key]),
+    );
+    if (mistyped) return invalid("Invalid monitor configuration", `config.${mistyped[0]} ${mistyped[2]}`);
   }
 
   const timeoutResult = validateTimeout(monitorConfig);
@@ -499,7 +520,8 @@ export function validateMonitorConfiguration({
 
   if (
     (monitorType === "ping_host" || monitorType === "port_check") &&
-    !hostnamePattern.test(target) && !z.ipv6().safeParse(target).success
+    (!hostnamePattern.test(target) || (typeof incomingTarget === "string" && endsInNumber(target) && !z.ipv4().safeParse(target).success)) &&
+    !z.ipv6().safeParse(target).success
   ) {
     return invalid(
       "Invalid monitor target",

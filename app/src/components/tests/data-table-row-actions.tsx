@@ -7,16 +7,10 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { PermissionMenuItem } from "@/components/ui/permission-menu-item";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -125,7 +119,7 @@ export function DataTableRowActions<TData>({
   };
 
   return (
-    <TooltipProvider>
+    <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
           <Button
@@ -133,62 +127,40 @@ export function DataTableRowActions<TData>({
             className="flex h-8 w-8 p-0 data-[state=open]:bg-muted"
           >
             <MoreHorizontal className="h-4 w-4" />
-            <span className="sr-only">Open menu</span>
+            <span className="sr-only">Open actions for {test.title}</span>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-[160px]">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div>
-                <DropdownMenuItem
-                  onClick={canEditTest ? handleEditTest : undefined}
-                  disabled={!canEditTest}
-                  className={!canEditTest ? "opacity-50 cursor-not-allowed" : ""}
-                >
-                  <PencilIcon className={`mr-2 h-4 w-4 ${ACTION_ICON.edit}`} />
-                  <span>Edit</span>
-                </DropdownMenuItem>
-              </div>
-            </TooltipTrigger>
-            {!canEditTest && (
-              <TooltipContent>
-                <p>Insufficient permissions to edit tests</p>
-              </TooltipContent>
-            )}
-          </Tooltip>
+        <DropdownMenuContent align="end" className="w-[160px]" onClick={(e) => e.stopPropagation()}>
+          <PermissionMenuItem
+            allowed={canEditTest}
+            reason="Insufficient permissions to edit tests"
+            onClick={handleEditTest}
+          >
+            <PencilIcon className={`mr-2 h-4 w-4 ${ACTION_ICON.edit}`} />
+            <span>Edit</span>
+          </PermissionMenuItem>
 
           <DropdownMenuSeparator />
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div>
-                <DropdownMenuItem
-                  onClick={canDeleteTest ? (e) => {
-                    e.stopPropagation();
-                    setShowDeleteDialog(true);
-                  } : undefined}
-                  variant="destructive"
-                  disabled={!canDeleteTest}
-                  className={!canDeleteTest ? "opacity-50 cursor-not-allowed" : ""}
-                >
-                  <TrashIcon className="mr-2 h-4 w-4" />
-                  <span>Delete</span>
-                </DropdownMenuItem>
-              </div>
-            </TooltipTrigger>
-            {!canDeleteTest && (
-              <TooltipContent>
-                <p>Insufficient permissions to delete tests</p>
-              </TooltipContent>
-            )}
-          </Tooltip>
+          <PermissionMenuItem
+            allowed={canDeleteTest}
+            reason="Insufficient permissions to delete tests"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowDeleteDialog(true);
+            }}
+            variant="destructive"
+          >
+            <TrashIcon className="mr-2 h-4 w-4" />
+            <span>Delete</span>
+          </PermissionMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent onClick={(e) => e.stopPropagation()}>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Test</AlertDialogTitle>
+            <AlertDialogTitle>Delete test</AlertDialogTitle>
             <AlertDialogDescription>
               This will permanently delete the test <span className="font-semibold">&quot;{test.title}&quot;</span>. This action cannot be undone.
               <br /><br />
@@ -210,6 +182,6 @@ export function DataTableRowActions<TData>({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </TooltipProvider>
+    </>
   );
 }

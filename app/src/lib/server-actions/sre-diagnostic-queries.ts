@@ -9,7 +9,7 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { requireProjectContext, type ProjectAuthContext, type ProjectContext } from "@/lib/project-context";
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { DIAGNOSTIC_QUERY_LIMITS } from "@/lib/sre/connectors/diagnostic-query-limits";
+import { DIAGNOSTIC_RECIPE_LIMITS } from "@/lib/sre/connectors/diagnostic-query-limits";
 import { isDiagnosticQueryTypeCompatible } from "@/lib/sre/connectors/diagnostic-query-adapters";
 import { diagnosticQueryPatternDeadline, isAzureMetricsTemplate, validateDiagnosticQueryParameterSchema, validateTemplateFreeTextPositions, validateTemplatePlaceholderCoverage } from "@/lib/sre/connectors/diagnostic-query";
 import { db } from "@/utils/db";
@@ -29,9 +29,9 @@ const createDiagnosticQuerySchema = z.object({
   template: z.string().trim().min(1, "Template is required").max(5000),
   parameterSchema: parameterSchemaJson.default({}),
   allowlist: flatJsonSchema.refine((value) => Object.keys(value).length > 0, "Allowlist is required"),
-  maxRows: z.number().int().min(1).max(DIAGNOSTIC_QUERY_LIMITS.maxRows).default(DIAGNOSTIC_QUERY_LIMITS.maxRows),
-  maxBytes: z.number().int().min(1024).max(DIAGNOSTIC_QUERY_LIMITS.maxBytes).default(DIAGNOSTIC_QUERY_LIMITS.maxBytes),
-  maxSeconds: z.number().int().min(1).max(DIAGNOSTIC_QUERY_LIMITS.maxSeconds).default(10),
+  maxRows: z.number().int().min(1).max(DIAGNOSTIC_RECIPE_LIMITS.maxRows).default(DIAGNOSTIC_RECIPE_LIMITS.maxRows),
+  maxBytes: z.number().int().min(1024).max(DIAGNOSTIC_RECIPE_LIMITS.maxBytes).default(DIAGNOSTIC_RECIPE_LIMITS.maxBytes),
+  maxSeconds: z.number().int().min(1).max(DIAGNOSTIC_RECIPE_LIMITS.maxSeconds).default(DIAGNOSTIC_RECIPE_LIMITS.maxSeconds),
 });
 
 const disableDiagnosticQuerySchema = z.object({ id: z.string().guid() });
@@ -185,27 +185,27 @@ export async function createSreDiagnosticQuery(input: z.infer<typeof createDiagn
       .limit(1);
 
     if (!connector) {
-      return { success: false, error: "Connector not found for this project" };
+      return { success: false, error: "Integration not found for this project" };
     }
 
     if (connector.status === "disabled") {
       return {
         success: false,
-        error: "Enable or replace this connector before adding a saved query",
+        error: "Enable or replace this integration before adding a saved query",
       };
     }
 
     if (!isDiagnosticQueryTypeCompatible(connector.type, parsed.data.queryType)) {
       return {
         success: false,
-        error: `${parsed.data.queryType} diagnostic queries are not supported for ${connector.type.replace(/_/g, " ")} connectors`,
+        error: `${parsed.data.queryType} diagnostic queries are not supported for ${connector.type.replace(/_/g, " ")} integrations`,
       };
     }
 
     // Parens are only safe as Azure resource-path characters; other connectors treat them as query grouping.
     const schemaEntries = Object.values((parsed.data.parameterSchema ?? {}) as Record<string, unknown>);
     if (connector.type !== "azure_monitor" && schemaEntries.some((entry) => (entry as { allowParens?: unknown } | null)?.allowParens !== undefined)) {
-      return { success: false, error: "allowParens is only supported for Azure Monitor connectors" };
+      return { success: false, error: "allowParens is only supported for Azure Monitor integrations" };
     }
 
     if (!isAzureMetricsTemplate(parsed.data.template) && schemaEntries.some((entry) => (entry as { allowParens?: unknown } | null)?.allowParens !== undefined)) {
@@ -235,7 +235,7 @@ export async function createSreDiagnosticQuery(input: z.infer<typeof createDiagn
     if (duplicate) {
       return {
         success: false,
-        error: "This connector already has a saved query with that name. Choose a different name.",
+        error: "This integration already has a saved query with that name. Choose a different name.",
         fieldErrors: { name: ["A saved query with this name already exists"] },
       };
     }

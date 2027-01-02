@@ -23,6 +23,9 @@ import { useMonitorPermissions } from "@/hooks/use-monitor-details";
 //   description: "Edit your monitor configuration",
 // };
 
+/** The API also stores a body as JSON, not only as text; the form edits text. */
+const bodyText = (body: unknown) => (typeof body === "string" ? body : body ? JSON.stringify(body) : "");
+
 export default function EditMonitorPage({
   params,
 }: {
@@ -122,7 +125,7 @@ export default function EditMonitorPage({
         />
         <div className="flex flex-col items-center justify-center min-h-[400px] space-y-4">
           <div className="text-center space-y-2">
-            <h2 className="text-2xl font-semibold text-destructive">Failed to Load Monitor</h2>
+            <h2 className="text-2xl font-semibold text-destructive">Failed to load monitor</h2>
             <p className="text-muted-foreground">
               {error || "Monitor not found"}
             </p>
@@ -138,7 +141,7 @@ export default function EditMonitorPage({
               onClick={() => router.push("/monitors")}
               variant="secondary"
             >
-              Back to Monitors
+              Back to monitors
             </Button>
           </div>
         </div>
@@ -218,14 +221,14 @@ export default function EditMonitorPage({
     // HTTP-specific fields
     httpConfig_method:
       formType === "http_request"
-        ? (monitor.config?.method as
+        ? (String(monitor.config?.method || "GET").toUpperCase() as // the API also stores lower case
           | "GET"
           | "POST"
           | "PUT"
           | "DELETE"
           | "PATCH"
           | "HEAD"
-          | "OPTIONS") || "GET"
+          | "OPTIONS")
         : "GET",
     httpConfig_expectedStatusCodes:
       formType === "http_request" || formType === "website"
@@ -236,14 +239,14 @@ export default function EditMonitorPage({
         ? JSON.stringify(monitor.config.headers, null, 2)
         : "",
     httpConfig_body:
-      formType === "http_request" ? monitor.config?.body || "" : "",
+      formType === "http_request" ? bodyText(monitor.config?.body) : "",
     httpConfig_keywordInBody:
       formType === "http_request" || formType === "website"
-        ? monitor.config?.keywordInBody || ""
+        ? String(monitor.config?.keywordInBody ?? "")
         : "",
     httpConfig_keywordShouldBePresent:
       formType === "http_request" || formType === "website"
-        ? monitor.config?.keywordInBodyShouldBePresent !== false
+        ? String(monitor.config?.keywordInBodyShouldBePresent) !== "false" // older monitors can hold text
         : true,
 
     // Auth fields
@@ -281,7 +284,7 @@ export default function EditMonitorPage({
         ? (monitor.config?.protocol as "tcp" | "udp") || "tcp"
         : "tcp",
     portConfig_expectClosed:
-      formType === "port_check" ? monitor.config?.expectClosed || false : false,
+      formType === "port_check" && String(monitor.config?.expectClosed) === "true",
 
     // Website SSL-specific
     websiteConfig_enableSslCheck:

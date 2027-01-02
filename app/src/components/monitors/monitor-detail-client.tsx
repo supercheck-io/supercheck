@@ -16,6 +16,7 @@ import {
   Activity,
   CheckCircle,
   Clock,
+  ClockAlert,
   CalendarIcon,
   Trash2,
   Edit3,
@@ -124,18 +125,20 @@ import {
 } from "@/hooks/use-monitor-details";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useQueryClient } from "@tanstack/react-query";
-import { formatUptime, getResumeStatus, invalidateMonitorCaches, invalidateDeletedMonitorCaches } from "./monitor-actions";
+import { formatUptime, invalidateMonitorCaches, invalidateDeletedMonitorCaches } from "./monitor-actions";
 import { useLocationMetadata } from "@/hooks/use-locations";
 import { HeartbeatPingUrlPanel } from "./heartbeat-ping-url-panel";
 import { InfoPopover } from "@/components/ui/info-popover";
 import { HeartbeatPingHistory, heartbeatResultKind } from "./heartbeat-ping-history";
 import { HeartbeatStateBadge } from "./heartbeat-state-badge";
+import { missingChecksText } from "./missing-checks-hint";
 import { useFitPanelRows } from "./use-fit-panel-rows";
 import { formatCheckedAgo, formatSince, formatSpan } from "./monitor-detail-format";
 import { formatHeartbeatMinutes, formatPingAgo, formatPingDue, formatStampInZone, formatRunningFor, formatRunDuration } from "./heartbeat-format";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { rawCutoff } from "@/lib/raw-cutoff";
 import { MonitorTagList } from "./monitor-tags-field";
+import { MonitorWhenItFails } from "./monitor-when-it-fails";
 import { ACTION_ICON } from "@/lib/action-icons";
 
 export interface MonitorResultItem {
@@ -584,9 +587,7 @@ export function MonitorDetailClient({
     }
 
     const newStatus: DBMoniotorStatusType =
-      monitor.status === "paused"
-        ? getResumeStatus(monitor.recentResults?.[0]?.isUp)
-        : "paused";
+      monitor.status === "paused" ? "pending" : "paused";
 
     try {
       const response = await fetch(`/api/monitors/${monitor.id}`, {
@@ -640,7 +641,7 @@ export function MonitorDetailClient({
 
     // Labels need the day once the points span more than a day (a daily heartbeat always runs at the same time).
     const times = filteredResults.map((r) => new Date(r.checkedAt).getTime());
-    const nameFormat = Math.max(...times) - Math.min(...times) > 24 * 3_600_000 ? "MMM d" : "HH:mm";
+    const nameFormat = Math.max(...times) - Math.min(...times) > 24 * 3_600_000 ? "MMM d" : "h:mm a";
     const chartData = filteredResults
       .map((r) => {
         const date =
@@ -655,7 +656,7 @@ export function MonitorDetailClient({
           name: format(date, nameFormat),
           time: r.responseTimeMs ?? null, // null leaves a gap for failed checks instead of plotting 0 ms
           firstToken: typeof aiDetails(r)?.firstTokenMs === "number" ? Math.round(aiDetails(r)!.firstTokenMs as number) : null,
-          fullDate: format(date, "MMM dd, HH:mm"), // Keep full date for tooltips
+          fullDate: format(date, "MMM d, h:mm a"), // Keep full date for tooltips
           isUp: r.isUp, // Keep status for conditional styling
           status: r.status,
           locationCode: r.location ?? null,
@@ -808,6 +809,7 @@ export function MonitorDetailClient({
     selectedLocation === "all"
       ? toValidDate(monitor.lastCheckedAt) ?? toValidDate(latestResult?.checkedAt)
       : toValidDate(latestResult?.checkedAt);
+  const missingChecks = hydrated ? missingChecksText(monitor, clockNow) : null;
   // Where this monitor measures: Playwright and agent checks time a run, ping a round trip, port a TCP connect.
   const metricTitle =
     monitor.type === "synthetic_test" ? "Run duration" : monitor.type === "ping_host" ? "Latency" : monitor.type === "port_check" ? "Connect time" : "Response time";
@@ -916,7 +918,7 @@ export function MonitorDetailClient({
       const outside = b.total > 0 ? undefined : end <= created ? "created" as const : end <= retained ? "retention" as const : undefined;
       return { t: b.t, end, total: b.total, up: b.up, outside };
     });
-    const label = history.range === "24h" ? "HH:mm" : history.range === "7d" ? "MMM d, HH:mm" : "MMM d";
+    const label = history.range === "24h" ? "h:mm a" : history.range === "7d" ? "MMM d, h:mm a" : "MMM d";
     const response = history.buckets.map((b, i) => ({
       name: format(new Date(b.t), label),
       t: b.t,
@@ -1138,7 +1140,7 @@ export function MonitorDetailClient({
           <Button variant="outline" size="sm" className="h-8">
             <CalendarIcon className="h-3 w-3 mr-1" />
             {selectedDate
-              ? format(selectedDate, "MMM dd")
+              ? format(selectedDate, "MMM d")
               : "Filter by date"}
           </Button>
         </PopoverTrigger>
@@ -1192,7 +1194,7 @@ export function MonitorDetailClient({
                   <Home className="h-4 w-4" />
                 </Link>
                 <span className="mx-1 text-muted-foreground">/</span>
-                <span className="text-foreground">Monitor Report</span>
+                <span className="text-foreground">Monitor report</span>
               </div>
             </div>
             <NavUser />
@@ -1201,9 +1203,9 @@ export function MonitorDetailClient({
 
         {/* Status and Type Header */}
         <div className="border rounded-lg p-4 mb-4 shadow-sm bg-card shrink-0" data-testid="monitor-detail-header">
-          {/* One line on desktop: the name and target truncate (full text in the title) so the actions never wrap. */}
-          <div className="flex flex-wrap items-center justify-between gap-2 lg:flex-nowrap">
-            <div className="flex min-w-0 flex-1 basis-60 items-center gap-3">
+          {/* The actions move below a name that does not fit beside them. The target takes no part in that: it truncates (full text in the title). */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 max-w-full flex-1 basis-60 items-center gap-3 lg:basis-auto">
               {!isNotificationView && (
                 <Button
                   variant="outline"
@@ -1222,11 +1224,11 @@ export function MonitorDetailClient({
                       className={`h-6 w-6 shrink-0 ${monitorTypeInfo.color}`}
                     />
                   )}
-                  <span className="truncate" title={monitor.name} data-testid="monitor-detail-name">
+                  <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]" title={monitor.name} data-testid="monitor-detail-name">
                     {monitor.name}
                   </span>
                 </h1>
-                <div className={isHeartbeat ? "flex flex-wrap items-center gap-x-2 gap-y-1" : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 lg:flex-nowrap"}>
+                <div className={isHeartbeat ? "flex flex-wrap items-center gap-x-2 gap-y-1" : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 lg:w-0 lg:min-w-full lg:flex-nowrap"}>
                   {heartbeat && <HeartbeatStateBadge state={heartbeat.state} />}
                   {/* Only when the badge and the stored status agree: an unswept /fail shows Down before the status moves. */}
                   {heartbeat && heartbeat.state === currentActualStatus && (heartbeat.state === "up" || heartbeat.state === "down") && statusHint && (
@@ -1340,8 +1342,19 @@ export function MonitorDetailClient({
                 )}
               </div>
 
+              {/* The whole monitor is silent, so the status shown is old. */}
+              {missingChecks && (
+                <div
+                  className="flex items-center px-2 py-2 rounded-md border bg-warning/10 border-warning/30"
+                  data-testid="missing-checks"
+                >
+                  <ClockAlert className="h-4 w-4 mr-1 shrink-0 text-warning" aria-hidden="true" />
+                  <span className="text-xs text-warning">{missingChecks}</span>
+                </div>
+              )}
+
               {/* Locations with no result for 3 intervals (worker-owned `staleLocations`); the monitor can still look green */}
-              {staleLocationCodes.length > 0 && (
+              {staleLocationCodes.length > 0 && !missingChecks && (
                 <div
                   className="flex items-center px-2 py-2 rounded-md border bg-warning/10 border-warning/30"
                   data-testid="stale-locations"
@@ -1364,7 +1377,7 @@ export function MonitorDetailClient({
                         ? "bg-warning/10 border-warning/30"
                         : "bg-success/10 border-success/30"
                       }`}
-                    title={sslCertificateInfo.validTo && hydrated ? `Certificate valid until ${new Date(sslCertificateInfo.validTo).toLocaleDateString()}` : "SSL enabled"}
+                    title={sslCertificateInfo.validTo && hydrated ? `Certificate valid until ${formatTimestamp(sslCertificateInfo.validTo)}` : "SSL enabled"}
                   >
                     <Shield
                       className={`h-4 w-4 mr-1 ${sslCertificateInfo.daysRemaining <= 7 || sslCertificateInfo.valid === false
@@ -1674,6 +1687,15 @@ export function MonitorDetailClient({
             )}
           </div>
           )}
+          {/* Needs project context, which the notification view has none of. */}
+          {!isNotificationView && (
+            <MonitorWhenItFails
+              monitorId={monitor.id}
+              alertConfig={monitor.alertConfig}
+              mayViewIncidents={monitor.openIncidents !== null}
+              mayEdit={permissionsReady && canEditMonitor}
+            />
+          )}
         </div>
 
         {isHeartbeat ? (
@@ -1780,7 +1802,7 @@ export function MonitorDetailClient({
                 }}
                 footer={
                   rangeCharts?.purged
-                    ? `Checks before ${format(new Date(rangeCharts.purged), "MMM d, HH:mm")} are no longer kept.`
+                    ? `Checks before ${format(new Date(rangeCharts.purged), "MMM d, h:mm a")} are no longer kept.`
                     : undefined
                 }
                 headerActions={
@@ -1834,7 +1856,7 @@ export function MonitorDetailClient({
             <CardHeader className="flex-shrink-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1">
-                  <CardTitle className="text-lg font-semibold">Recent Check Results</CardTitle>
+                  <CardTitle className="text-lg font-semibold">Recent check results</CardTitle>
                   <InfoPopover
                     label="About recent check results"
                     title="Recent check results"
@@ -2214,7 +2236,7 @@ export function MonitorDetailClient({
               <div className="p-4 border-b flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <PlaywrightLogo width={36} height={36} />
-                  <h2 className="text-xl font-semibold">Monitor Report</h2>
+                  <h2 className="text-xl font-semibold">Monitor report</h2>
                 </div>
                 <Button
                   aria-label="Close report"

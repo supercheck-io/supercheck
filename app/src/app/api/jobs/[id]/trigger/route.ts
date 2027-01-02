@@ -40,6 +40,7 @@ import {
   buildExecutionPolicyFailureResponse,
 } from "@/lib/execution-api-responses";
 import { isDeletingError } from "@/lib/deletion/errors";
+import { syncJobStatusFromRuns } from "@/lib/job-status-sync";
 
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 // POST /api/jobs/[id]/trigger - Trigger job remotely via API key
@@ -49,6 +50,8 @@ export async function POST(
 ) {
   let apiKeyUsed: string | null = null;
   let createdRunId: string | null = null;
+  // The worker settles the job status of a run it was given; the rest is settled here.
+  let admitted = false;
 
   try {
     const { id } = await params;
@@ -402,6 +405,8 @@ export async function POST(
       throw insertError;
     }
     createdRunId = runId;
+    // Also while it waits for a free slot. Before it is queued: a fast worker may set the final status.
+    await syncJobStatusFromRuns(db, jobId).catch((error) => console.error("Failed to mark the job as running:", { jobId, error }));
 
     console.log(
       `[${jobId}/${runId}] Created queued test run record: ${runId}`
@@ -532,6 +537,7 @@ export async function POST(
         };
 
         const queueResult = await addK6JobToQueue(k6Task, "k6-job-execution");
+        admitted = true;
         queueStatus = queueResult.status;
         queuePosition = queueResult.position;
 
@@ -565,6 +571,7 @@ export async function POST(
         };
 
         const queueResult = await addJobToQueue(task);
+        admitted = true;
         queueStatus = queueResult.status;
         queuePosition = queueResult.position;
 
@@ -659,6 +666,11 @@ export async function POST(
       },
       { status: 500 }
     );
+  } finally {
+    if (createdRunId && !admitted) {
+      const { id: jobId } = await params;
+      await syncJobStatusFromRuns(db, jobId).catch((error) => console.error("Failed to settle the job status:", { jobId, error }));
+    }
   }
 }
 

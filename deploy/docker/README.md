@@ -3,10 +3,10 @@
 Install on an Ubuntu 22.04+ or Debian 12+ server with sudo access and `curl` (at least 2 vCPU, 4 GB RAM, and 10 GB free disk, with 15 GB or more recommended):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.1/deploy/docker/install.sh -o install.sh && sudo bash install.sh --version 1.8.1
+curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.9.0/deploy/docker/install.sh -o install.sh && sudo bash install.sh --version 1.9.0
 ```
 
-This installs **1.8.1**, which includes RustFS. Choose local evaluation or public HTTPS and follow the prompts. The installer installs Docker and Compose, generates secrets, prepares the execution sandbox, starts the services, and checks health. Open the printed URL to create your account and run a test.
+This installs **1.9.0**, which includes RustFS. Choose local evaluation or public HTTPS and follow the prompts. The installer installs Docker and Compose, generates secrets, prepares the execution sandbox, starts the services, and checks health. Open the printed URL to create your account and run a test.
 
 For HTTPS, point your domain at the server and allow inbound ports 80 and 443. macOS, Windows, WSL2, and Docker Desktop are not supported.
 
@@ -20,7 +20,7 @@ Run maintenance commands from your installation's `deploy/docker` directory as `
 |------|----------|
 | `docker-compose.yml` | Bundled stack; optional `https`, `private-agent` and `monitor-control` profiles |
 | `docker-compose-secure.yml` | Compatibility entry point for existing HTTPS installations |
-| `docker-compose-external.yml` | Connect to managed external PostgreSQL, Redis, and S3 services |
+| `docker-compose-external.yml` | Connect to managed external PostgreSQL (version 18 or later), Redis, and S3 services |
 | `docker-compose-worker.yml` | Remote regional worker |
 | `docker-compose-private-agent.yml` | Standalone agent for remote networks or Supercheck Cloud |
 | `docker-compose-local.yml` | Source-based local development |
@@ -45,7 +45,7 @@ This section covers the main variables the Compose files forward. Advanced tunab
 
 | Variable | Description |
 |----------|-------------|
-| `SUPERCHECK_VERSION` | App/worker image tag for prebuilt Compose variants, including the sandbox image (default in this checkout: `1.8.1`); set explicitly in `.env` when upgrading |
+| `SUPERCHECK_VERSION` | App/worker image tag for prebuilt Compose variants, including the sandbox image (default in this checkout: `1.9.0`); set explicitly in `.env` when upgrading |
 | `SELF_HOSTED` | Self-hosted mode toggle (default: `true`) |
 | `SIGNUP_ENABLED` | Toggle open email/password signup (default: `true`) |
 | `ALLOWED_EMAIL_DOMAINS` | Optional comma-separated signup allowlist (default: empty = allow all) |
@@ -75,6 +75,7 @@ When you are running the app locally on `http://localhost:3000`, Supercheck keep
 | `MCP_SERVER_ENABLED` | Remote MCP server sign-in (OAuth 2.1 for MCP clients). Off by default; needs `BETTER_AUTH_URL` set to the public HTTPS URL | `false` |
 | `MCP_JWKS_URL` | Where the MCP server loads its own token-signing keys. Defaults to `http://localhost:$PORT/api/auth/jwks` (same process), so it works behind a CDN that blocks the server calling its public URL. An override must serve this app's own keys | loopback |
 | `MCP_ALLOWED_ORIGINS` | Comma-separated exact browser origins (no wildcards) allowed to call `/api/mcp`, for browser-based MCP clients. The app's own origin is always allowed; `CORS_ALLOWED_ORIGINS` does not apply to MCP, so list any browser client origin here | Empty |
+| `MOBILE_APP_ENABLED` | Let people sign in with the mobile app and get alerts on their phones. Alert text then passes through Expo and Apple or Google. Needs a public or VPN-reachable HTTPS URL | `false` |
 | `MCP_DYNAMIC_CLIENT_REGISTRATION` | With the MCP server on, accept self-registering clients. `false` accepts only clients that identify themselves with a Client ID Metadata Document | `true` |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Optional GitHub social sign-in | - |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional Google social sign-in | - |
@@ -103,7 +104,7 @@ When you are running the app locally on `http://localhost:3000`, Supercheck keep
 | `WORKER_LOCATION` | Worker queue mode (`local` for single-server self-hosted, or any enabled Super Admin location code) | `local` |
 | `WORKER_QUEUES` | Comma list of queue consumers: `monitor`, `k6`, `global-playwright`, `global-k6`. Empty starts all for self-hosted and development deployments. Cloud production (`SELF_HOSTED=false`, `NODE_ENV=production`, non-agent) requires an explicit list; use `monitor` for a monitoring-only worker. The private-agent runtime consumes no queues | all for self-hosted |
 
-`docker-compose-external.yml` also needs `REDIS_HOST`, `REDIS_PASSWORD`, `S3_ENDPOINT`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For Redis over TLS, set `REDIS_TLS_ENABLED=true` (default `false`); `REDIS_TLS_REJECT_UNAUTHORIZED` (default `true`) checks the server certificate.
+`docker-compose-external.yml` has no usable defaults for these, so set them all: `DATABASE_URL`, `REDIS_HOST`, `REDIS_PASSWORD`, `S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `NEXT_PUBLIC_APP_URL`, `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `SECRET_ENCRYPTION_KEY`, `APP_DOMAIN`, `ACME_EMAIL` and `STATUS_PAGE_DOMAIN`. It always runs Traefik with HTTPS. For Redis over TLS, set `REDIS_TLS_ENABLED=true` (default `false`); `REDIS_TLS_REJECT_UNAUTHORIZED` (default `true`) checks the server certificate.
 
 OpenAI GPT-6 Luna is the default. To opt into DeepSeek V4.1 Flash, set `AI_PROVIDER=deepseek`, `AI_MODEL=deepseek-flash`, and `DEEPSEEK_API_KEY`. This sends AI prompts, code, requirement text, and supplied evidence to DeepSeek's hosted API; review data handling and China-related residency requirements first. To use DeepSeek V4.1 Flash through OpenRouter instead, set `AI_PROVIDER=openrouter`, `AI_MODEL=deepseek/deepseek-v4.1-flash-1214`, and `OPENROUTER_API_KEY`. `deepseek/deepseek-v4.1-flash-1214` is the default model with OpenRouter. Requests use zero-data-retention routing with data collection denied, and models from any vendor other than Anthropic, OpenAI, Google, xAI, Mistral, Cohere, Amazon, Microsoft and Meta (including DeepSeek) go only to DeepInfra, Fireworks, Together and BaseTen. Set the OpenRouter account privacy setting to zero data retention only. `AI_PROVIDER` must be one of the listed values; anything else disables AI. Provider selection applies to the entire installation.
 
@@ -125,7 +126,7 @@ sudo docker compose up -d
 
 `RUNNING_CAPACITY` and `QUEUED_CAPACITY` are **App-side** settings. The App uses them to gate how many runs can be in `running` and `queued` states before submissions are throttled or rejected. Keep `RUNNING_CAPACITY` aligned with total worker replicas so the gate matches actual execution throughput.
 
-Run at most 4 workers on one server (plan 16 GB of memory and 8 CPUs for them). A run that does not fit in the test sandbox waits until another one ends. For more workers, [add servers](https://supercheck.io/docs/app/deployment/multi-server).
+Run at most 4 workers on one server, or 3 before 1.9.0 (plan 16 GB of memory and 8 CPUs for them). A run that does not fit in the test sandbox waits until another one ends. For more workers, [add servers](https://supercheck.io/docs/app/deployment/multi-server).
 
 For single-server deployments, keep `WORKER_LOCATION=local` so one worker processes all regional queues.
 

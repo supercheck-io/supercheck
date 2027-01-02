@@ -29,7 +29,7 @@ test.describe('Requirements lifecycle @requirements @critical', () => {
       // By role: while the page streams in, a hidden second copy of the form can be in the DOM.
       await page.getByRole('textbox', { name: 'Title' }).fill(title);
       await page.getByRole('textbox', { name: 'Description' }).fill('Original E2E requirement description');
-      await page.getByRole('button', { name: 'Create Requirement', exact: true }).click();
+      await page.getByRole('button', { name: 'Create requirement', exact: true }).click();
       await expect(page).toHaveURL(/\/requirements(?:\?|$)/);
 
       const created = await findRequirement(request, title);
@@ -53,7 +53,7 @@ test.describe('Requirements lifecycle @requirements @critical', () => {
       // Saving is refused ("Linked tests haven't loaded yet") until that fetch finishes, so click again until it saves.
       await expect(async () => {
         if (/\/requirements\/edit\//.test(page.url())) {
-          await page.getByRole('button', { name: 'Save Changes', exact: true }).click({ timeout: 2_000 });
+          await page.getByRole('button', { name: 'Save changes', exact: true }).click({ timeout: 2_000 });
         }
         await expect(page).toHaveURL(/\/requirements(?:\?|$)/, { timeout: 5_000 });
       }).toPass({ timeout: 30_000 });
@@ -116,9 +116,9 @@ async function deleteRequirementThroughUi(
   await filter.fill(requirement.title);
   const row = page.getByRole('row').filter({ hasText: requirement.title });
   await expect(row).toBeVisible();
-  await row.getByRole('button', { name: 'Open menu' }).click();
+  await row.getByRole('button', { name: /^Open actions for/ }).click();
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
-  const dialog = page.getByRole('alertdialog', { name: 'Delete Requirement?' });
+  const dialog = page.getByRole('alertdialog', { name: 'Delete requirement?' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page).toHaveURL(/\/requirements(?:\?|$)/);

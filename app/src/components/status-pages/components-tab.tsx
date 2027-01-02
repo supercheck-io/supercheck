@@ -3,6 +3,7 @@
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { ListErrorState } from "@/components/shared/list-states";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -218,6 +219,7 @@ export function ComponentsTab({
 }: ComponentsTabProps) {
   const [components, setComponents] = useState<Component[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingComponent, setEditingComponent] = useState<
     Component | undefined
@@ -244,15 +246,18 @@ export function ComponentsTab({
 
       if (result.success) {
         setComponents(result.components as Component[]);
+        setLoadFailed(false);
         setCurrentPage(1);
       } else {
         console.error("Failed to fetch components:", result.message);
+        setLoadFailed(true);
         toast.error("Failed to load components", {
           description: result.message,
         });
       }
     } catch (error) {
       console.error("Error loading components:", error);
+      setLoadFailed(true);
       toast.error("Failed to load components", {
         description: "An unexpected error occurred",
       });
@@ -411,7 +416,7 @@ export function ComponentsTab({
           <div className="min-w-48 flex-1 space-y-1">
             <div className="flex items-center gap-2">
               <Layers className="h-5 w-5 text-muted-foreground" />
-              <CardTitle className="text-lg">Service Components</CardTitle>
+              <CardTitle className="text-lg">Service components</CardTitle>
             </div>
             <CardDescription>
               Manage the components that make up your service. Link monitors to
@@ -432,7 +437,7 @@ export function ComponentsTab({
                   <TableHead>Title</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Description</TableHead>
-                  <TableHead>Linked Monitors</TableHead>
+                  <TableHead>Linked monitors</TableHead>
                   <TableHead>Created</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -461,7 +466,7 @@ export function ComponentsTab({
           <div className="min-w-48 flex-1 space-y-1">
             <div className="flex items-center gap-2">
               <Layers className="h-5 w-5 text-muted-foreground" />
-              <CardTitle className="text-lg">Service Components</CardTitle>
+              <CardTitle className="text-lg">Service components</CardTitle>
             </div>
             <CardDescription>
               Manage the components that make up your service. Link monitors to
@@ -483,7 +488,9 @@ export function ComponentsTab({
           )}
         </CardHeader>
         <CardContent className="pt-0">
-          {components.length === 0 ? (
+          {loadFailed && components.length === 0 ? (
+            <ListErrorState title="Components could not be loaded" onRetry={() => void loadComponents()} />
+          ) : components.length === 0 ? (
             <DashboardEmptyState
               className="min-h-[420px]"
               icon={<Layers className="h-10 w-10" />}
@@ -551,7 +558,7 @@ export function ComponentsTab({
                         </button>
                       </TableHead>
                       <TableHead>Description</TableHead>
-                      <TableHead>Linked Monitors</TableHead>
+                      <TableHead>Linked monitors</TableHead>
                       <TableHead>
                         <button
                           className={cn(
@@ -688,7 +695,7 @@ export function ComponentsTab({
                           setCurrentPage(1);
                         }}
                       >
-                        <SelectTrigger className="h-8 w-[70px]">
+                        <SelectTrigger aria-label="Rows per page" className="h-8 w-[70px]">
                           <span>{itemsPerPage}</span>
                         </SelectTrigger>
                         <SelectContent side="top">
@@ -771,7 +778,7 @@ export function ComponentsTab({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Component</AlertDialogTitle>
+            <AlertDialogTitle>Delete component</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to delete &quot;{deletingComponent?.name}
               &quot;?

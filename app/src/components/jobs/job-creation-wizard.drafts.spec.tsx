@@ -3,7 +3,14 @@ import { JobCreationWizard } from "./job-creation-wizard";
 import { JobCreationWizardK6 } from "./job-creation-wizard-k6";
 
 let mockProjectId = "p1";
-jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => mockProjectId }));
+let mockUserId = "";
+jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => mockProjectId, useProjectContext: () => ({ currentProject: { userRole: "project_editor" } }) }));
+jest.mock("@/hooks/use-alerts", () => ({ useNotificationProviders: () => ({ providers: [{ id: "c1", name: "Team mail", isEnabled: true }], isLoading: false, error: null, invalidate: jest.fn() }) }));
+jest.mock("@/hooks/use-rbac-permissions", () => ({ useJobPermissions: () => ({ canCreateJob: true }) }));
+jest.mock("@/hooks/use-on-call", () => ({ useWhoIsPaged: () => ({}) }));
+jest.mock("@/hooks/use-tests", () => ({ useTest: () => ({ isLoading: false, error: null }) }));
+jest.mock("@/hooks/use-tags", () => ({ useTestTags: () => ({ testTags: [], isLoading: false }) }));
+jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: mockUserId ? { user: { id: mockUserId } } : null }) }));
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
   useSearchParams: () => new URLSearchParams(),
@@ -26,6 +33,7 @@ const wizards = [
 
 afterEach(() => {
   sessionStorage.clear();
+  mockUserId = "";
   mockProjectId = "p1";
 });
 
@@ -43,5 +51,16 @@ describe.each(wizards)("$name job wizard drafts", ({ Wizard, key, draft }) => {
     render(<Wizard />);
     expect(screen.getByTestId("restored").textContent).toBe("");
     expect(sessionStorage.getItem(`${key}:p1`)).toBe(JSON.stringify(draft));
+  });
+
+  it("restores a draft only for the person who made it", () => {
+    sessionStorage.setItem(`${key}:p1:anna`, JSON.stringify(draft));
+    mockUserId = "ben";
+    const page = render(<Wizard />);
+    expect(screen.getByTestId("restored").textContent).toBe("");
+    page.unmount();
+    mockUserId = "anna";
+    render(<Wizard />);
+    expect(screen.getByTestId("restored")).toHaveTextContent("Old");
   });
 });

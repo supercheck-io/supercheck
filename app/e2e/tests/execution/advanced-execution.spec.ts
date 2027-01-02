@@ -142,8 +142,10 @@ test.describe('Advanced execution contracts @execution', () => {
     await page.setExtraHTTPHeaders(projectHeaders);
     await page.goto(`/runs/${execution.runId}`, { waitUntil: 'load' });
     await expect(page).toHaveURL(new RegExp(`/runs/${execution.runId}$`));
-    await expect(page.getByText('Status', { exact: true })).toBeVisible();
-    await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+    // While the page streams in, React keeps a second hidden copy outside main.
+    const main = page.getByRole('main');
+    await expect(main.getByText('Status', { exact: true })).toBeVisible();
+    await expect(main.getByText('Cancelled', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /delete/i })).toBeEnabled();
   });
 

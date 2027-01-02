@@ -1,5 +1,5 @@
 /** Schedules, cover, escalation policies and the page log. Shared by the pages, the API and MCP: each call checks permission and scope itself.
- * Schedules and the default severities belong to the organization; policies, their severities and the page log to a project. */
+ * Schedules belong to the organization; policies, their severities and the page log to a project. */
 import { and, asc, count, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -11,7 +11,6 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { isValidTimeZone } from "@/lib/maintenance/occurrence";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
 import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
-import { isMobileAppEnabled } from "@/lib/mobile/enabled";
 import { usersWithPhone } from "@/lib/mobile/push-page";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { ORG_WIDE_ROLES } from "@/lib/sre/incident-lifecycle";
@@ -24,14 +23,14 @@ import { checkOnCallTestRateLimit, checkOnCallWriteRateLimit } from "@/lib/sre/s
 import type { StatusPageIncidentActor as OnCallActor } from "@/lib/status-page-incident-core";
 import { db } from "@/utils/db";
 
-import { escalateRun, passRun, type ShownPaging } from "./engine";
+import { escalateRun, passRun, resolveTarget, type ShownPaging } from "./engine";
 import { isUpdate, quietUntil } from "./flapping";
-import { loadRotation, noNextPerson, pagedThisRound, scheduleTarget } from "./load-rotation";
+import { loadRotation, onlyPerson, pagedThisRound, roundsOver } from "./load-rotation";
 import { otherIncidents, type OtherIncident } from "./page-group";
 import { monthlyCallLimit, onCallLimit, type OnCallLimit } from "./plan";
 import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson, usersWithCallNumber } from "./people";
 import { callsConfigured } from "./phone-provider";
-import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
+import { anchorFor, calendarShifts, handoversBetween, onCallAt, ONE_PERSON_ROUNDS, shiftsBetween, type Rotation, type Shift } from "./rotation";
 import { projectsUsing } from "./schedule-use";
 import { lockOrganization, watchShifts } from "./shift-changes";
 import { answerBy, isQuestion, questionOpen } from "./still-needed";
@@ -101,17 +100,17 @@ const policyFields = {
   serviceIds: z.array(uuid).max(500).refine(unique, "List each service once"),
 };
 export const policyInputSchema = z.strictObject({ ...policyFields, repeatCount: policyFields.repeatCount.default(1), askAgainMinutes: policyFields.askAgainMinutes.default(60), callUnanswered: policyFields.callUnanswered.default(false), wholeProject: policyFields.wholeProject.default(false), serviceIds: policyFields.serviceIds.default([]) });
-export const policyUpdateSchema = z.strictObject(policyFields).partial();
+/** `keepCurrent`: with `wholeProject`, refuse instead of replacing another policy that already covers the project. */
+export const policyUpdateSchema = z.strictObject({ ...policyFields, keepCurrent: z.boolean() }).partial();
 /** The short form: one schedule, and a policy that uses it for the whole project. */
 export const setUpInputSchema = z.strictObject({ ...scheduleFields, waitMinutes }).omit({ name: true });
 const severities = z.array(z.enum(["sev1", "sev2", "sev3", "sev4"])).min(1, "Pick at least one severity").max(4).refine(unique, "List each severity once");
-/** Null goes back to the organization's default. */
+/** Null goes back to the default. */
 export const settingsSchema = z.strictObject({ severities: severities.nullable() });
-export const defaultSettingsSchema = z.strictObject({ severities });
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = Pick<typeof db, "select">;
-type Person = { id: string; name: string };
+type Person = { id: string; name: string; /** Only in answers to the web pages: see `addPictures`. */ image?: string };
 type ScheduleRow = typeof onCallSchedules.$inferSelect;
 type PolicyRow = typeof escalationPolicies.$inferSelect;
 
@@ -122,7 +121,7 @@ export type ScheduleView = {
   covers: Array<{ id: string; person: Person; startsAt: Date; endsAt: Date }>;
   /** Still listed or covering, but no longer able to work on incidents in any project. Someone else is on call in their turn. */
   unavailable: Person[];
-  /** On the schedule without the app on a phone, so an email is all they get. Empty where there is no mobile app. */
+  /** On the schedule without the app on a phone, so an email is all they get: everyone on a server where the app is turned off. */
   noPhone: Person[];
   /** Those with the app on a phone that silent mode or Do Not Disturb can still mute. */
   quietPhone: Person[];
@@ -144,15 +143,17 @@ export type PolicyView = {
   id: string; name: string; repeatCount: number; askAgainMinutes: AskAgainMinutes | null; callUnanswered: boolean; wholeProject: boolean;
   steps: Array<EscalationStep & { targetName: string | null }>;
   services: Array<{ id: string; name: string }>;
+  /** Only while one person is all there is to page in turn: how many times the steps run at most, whatever `repeatCount` is. */
+  onePersonRounds?: number;
 };
 
-/** Schedules and the default severities reach every project, so only owners and admins change them. */
+/** Schedules reach every project, so only owners and admins change them. */
 export const canManageSchedules = (actor: OnCallActor) => checkPermissionWithContext("sre_incident", "configure", actor) && checkPermissionWithContext("organization", "update", actor);
 
 /** Reads need `view`; cover and moving a page on need `update`; policies and settings need `configure`. `organization`: owners and admins only. */
 async function gate(actor: OnCallActor, action: "view" | "update" | "configure", options: { paid?: boolean; organization?: boolean } = {}): Promise<Failure | null> {
   if (!checkPermissionWithContext("sre_incident", action, actor)) return fail("forbidden", "Insufficient permissions for on-call");
-  if (options.organization && !canManageSchedules(actor)) return fail("forbidden", "Only organization owners and admins can change on-call schedules and the default severities");
+  if (options.organization && !canManageSchedules(actor)) return fail("forbidden", "Only organization owners and admins can change on-call schedules");
   if (action === "view") return null;
   if (options.paid !== false) {
     const lapsed = await lapsedWriteBlock(actor.organizationId);
@@ -220,7 +221,7 @@ async function toScheduleView(row: ScheduleRow, { days, after }: ShiftOptions, c
   const rotation = (await loadRotation(scheduleScope(actor), row.id, now)) ?? { timezone: row.timezone, rotation: row.rotation, handoffTime: row.handoffTime.slice(0, 5), anchorDate: row.anchorDate, memberIds: [], overrides: [] };
   const covers = await db.select().from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, row.id), gt(onCallOverrides.endsAt, now))).orderBy(asc(onCallOverrides.startsAt));
   const everyone = [...new Set([...rotation.memberIds, ...covers.map((cover) => cover.userId)])];
-  const [phones, awake] = isMobileAppEnabled() ? await Promise.all([usersWithPhone(everyone), usersWithPhone(everyone, { wakes: true })]) : [new Set(everyone), new Set(everyone)];
+  const [phones, awake] = await Promise.all([usersWithPhone(everyone), usersWithPhone(everyone, { wakes: true })]);
   const people = await names([...rotation.memberIds, ...covers.map((cover) => cover.userId)]);
   const person = (id: string): Person => ({ id, name: people.get(id) ?? "Unknown" });
   const view = (shift: Shift): ShiftView => ({ person: person(shift.userId), startsAt: shift.startsAt, endsAt: shift.endsAt, cover: shift.override, coverId: shift.coverId ?? null });
@@ -471,22 +472,31 @@ export async function removeCover(actor: OnCallActor, scheduleId: string, coverI
 async function toPolicyViews(actor: OnCallActor, rows: PolicyRow[]): Promise<PolicyView[]> {
   if (!rows.length) return [];
   const ids = (type: EscalationStep["targetType"]) => [...new Set(rows.flatMap((row) => row.steps.filter((s) => s.targetType === type).map((s) => s.targetId)))];
-  const [people, schedules, channels, services, project] = await Promise.all([
+  const now = new Date();
+  // Policies of one project often use the same schedule: it is read once.
+  const rotations = new Map<string, ReturnType<typeof loadRotation>>();
+  const rotationOf = (id: string) => {
+    if (!rotations.has(id)) rotations.set(id, loadRotation({ organizationId: actor.organizationId, projectId: actor.project.id }, id, now));
+    return rotations.get(id)!;
+  };
+  const [people, schedules, channels, services, project, alone] = await Promise.all([
     names(ids("user")),
     ids("schedule").length ? db.select({ id: onCallSchedules.id, name: onCallSchedules.name }).from(onCallSchedules).where(and(inArray(onCallSchedules.id, ids("schedule")), eq(onCallSchedules.organizationId, actor.organizationId))) : [],
     ids("channel").length ? db.select({ id: notificationProviders.id, name: notificationProviders.name }).from(notificationProviders).where(and(inArray(notificationProviders.id, ids("channel")), eq(notificationProviders.projectId, actor.project.id))) : [],
     db.select({ id: sreServices.id, name: sreServices.name, policyId: sreServices.escalationPolicyId }).from(sreServices).where(and(eq(sreServices.projectId, actor.project.id), inArray(sreServices.escalationPolicyId, rows.map((row) => row.id)))).orderBy(asc(sreServices.name)),
     db.select({ policyId: notificationPolicies.escalationPolicyId }).from(notificationPolicies).where(eq(notificationPolicies.projectId, actor.project.id)).limit(1),
+    Promise.all(rows.map((row) => onlyPerson(row, now, db, rotationOf))),
   ]);
   const targets = new Map([...people, ...schedules.map((s) => [s.id, s.name] as const), ...channels.map((c) => [c.id, c.name] as const)]);
-  return rows.map((row) => ({
+  return rows.map((row, index) => ({
     id: row.id, name: row.name, repeatCount: row.repeatCount, askAgainMinutes: row.askAgainMinutes, callUnanswered: row.callUnanswered, wholeProject: project[0]?.policyId === row.id,
     steps: row.steps.map((s) => ({ ...s, targetName: targets.get(s.targetId) ?? null })),
     services: services.filter((service) => service.policyId === row.id).map(({ id, name }) => ({ id, name })),
+    ...(alone[index] && { onePersonRounds: ONE_PERSON_ROUNDS }),
   }));
 }
 
-/** `severities` page people in this project: its own, or the organization's `defaultSeverities` while `usesDefault`. */
+/** `severities` page people in this project: its own, or `defaultSeverities` while `usesDefault`. */
 export type OnCallSettings = { severities: string[]; defaultSeverities: string[]; usesDefault: boolean };
 
 async function readSettings(actor: OnCallActor): Promise<OnCallSettings> {
@@ -529,6 +539,8 @@ async function stepsError(actor: OnCallActor, tx: Tx, steps: EscalationStep[], k
   const unknown = await unknownPerson(actor, actor.project.id, of("user"), tx);
   if (unknown) return unknown;
   const channelIds = of("channel");
+  // Held until the policy is saved, so a channel deleted meanwhile cannot end up in a step.
+  if (channelIds.length) await tx.select({ id: notificationProviders.id }).from(notificationProviders).where(inArray(notificationProviders.id, channelIds)).for("share");
   const channels = await listPolicyProviders(actor.organizationId, actor.project.id, channelIds, tx);
   if (channels.length !== channelIds.length) return fail("invalid", "A notification channel was not found in this project, or is switched off");
   if (channels.some((c) => isPagingWebhook(c.type, decryptNotificationProviderConfig(c.config, c.projectId ?? undefined) as Record<string, unknown>))) {
@@ -605,7 +617,7 @@ export async function createPolicy(actor: OnCallActor, input: unknown): Promise<
   });
 }
 
-/** A project's first on-call: a schedule and a policy for the whole project, saved together or not at all. Whoever is on call is paged first, then the next person in turn, then the project admins. */
+/** A project's first on-call: a schedule and a policy for the whole project, saved together or not at all. Whoever is on call is paged first, then the next person in turn, then the project admins. One person is paged again until someone acknowledges or the limit. */
 export async function setUpOnCall(actor: OnCallActor, input: unknown): Promise<OnCallResult<{ schedule: ScheduleView; policy: PolicyView }>> {
   const parsed = setUpInputSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
@@ -638,12 +650,16 @@ export async function updatePolicy(actor: OnCallActor, id: string, input: unknow
   if (!parsed.success) return invalid(parsed.error);
   const refused = await gate(actor, "configure");
   if (refused) return refused;
-  const { wholeProject, serviceIds, ...fields } = parsed.data;
+  const { wholeProject, serviceIds, keepCurrent, ...fields } = parsed.data;
   return refusable(async (): Promise<OnCallResult<{ policy: PolicyView }>> => {
     const row = await db.transaction(async (tx) => {
       await lockOnCall(tx, actor);
       const [before] = await tx.select().from(escalationPolicies).where(scopedPolicy(actor, id)).for("update");
       if (!before) throw new Refused(fail("not_found", "Escalation policy not found"));
+      if (wholeProject && keepCurrent) {
+        const [current] = await tx.select({ id: notificationPolicies.escalationPolicyId }).from(notificationPolicies).where(eq(notificationPolicies.projectId, actor.project.id));
+        if (current?.id && current.id !== id) throw new Refused(fail("conflict", "Another escalation policy already covers this project. Edit this policy to replace it."));
+      }
       if (fields.steps) orRefuse(await stepsError(actor, tx, fields.steps, before.steps));
       const [updated] = await tx.update(escalationPolicies).set({ ...fields, updatedAt: new Date() }).where(eq(escalationPolicies.id, id)).returning();
       if (fields.steps) await checkSchedules(tx, fields.steps);
@@ -664,7 +680,7 @@ export async function deletePolicy(actor: OnCallActor, id: string): Promise<OnCa
   return { ok: true };
 }
 
-/** Which severities page in this project, whichever policy an incident uses. Null: the organization's default. */
+/** Which severities page in this project, whichever policy an incident uses. Null: the default. */
 export async function saveSettings(actor: OnCallActor, input: unknown): Promise<OnCallResult<OnCallSettings>> {
   const parsed = settingsSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
@@ -672,19 +688,7 @@ export async function saveSettings(actor: OnCallActor, input: unknown): Promise<
   if (refused) return refused;
   const pageSeverities = parsed.data.severities && [...parsed.data.severities].sort();
   await db.insert(notificationPolicies).values({ ...scopeOf(actor), pageSeverities }).onConflictDoUpdate({ target: notificationPolicies.projectId, set: { pageSeverities } });
-  await audit(actor, "on_call_settings_updated", "project", actor.project.id, { severities: pageSeverities ?? "organization default" });
-  return { ok: true, ...(await readSettings(actor)) };
-}
-
-/** Which severities page in every project that has not chosen its own. */
-export async function saveDefaultSettings(actor: OnCallActor, input: unknown): Promise<OnCallResult<OnCallSettings>> {
-  const parsed = defaultSettingsSchema.safeParse(input);
-  if (!parsed.success) return invalid(parsed.error);
-  const refused = await gate(actor, "configure", { organization: true });
-  if (refused) return refused;
-  const onCallPageSeverities = [...parsed.data.severities].sort();
-  await db.update(organization).set({ onCallPageSeverities }).where(eq(organization.id, actor.organizationId));
-  await audit(actor, "on_call_default_settings_updated", "organization", actor.organizationId, { severities: onCallPageSeverities });
+  await audit(actor, "on_call_settings_updated", "project", actor.project.id, { severities: pageSeverities ?? "default" });
   return { ok: true, ...(await readSettings(actor)) };
 }
 
@@ -703,7 +707,7 @@ export async function sendTestPage(actor: OnCallActor, policyId: string): Promis
     const person = userId && (await pageablePerson(actor.organizationId, actor.project.id, userId));
     if (person) people.set(person.id, { id: person.id, name: person.name });
   }
-  if (!people.size) return fail("conflict", "Nobody would be paged right now");
+  if (!people.size) return fail("conflict", policy.steps.some((step) => step.targetType === "channel") ? "No person would be paged right now. Test the channels under Notifications" : "Nobody would be paged right now");
   const tooMany = limited(await checkOnCallTestRateLimit(actor.project.id), "Too many test pages. Try again in a few minutes.");
   if (tooMany) return tooMany;
   const ids = [...people.keys()];
@@ -713,7 +717,7 @@ export async function sendTestPage(actor: OnCallActor, policyId: string): Promis
   return { ok: true, people: [...people.values()] };
 }
 
-const whoIsPagedSchema = z.strictObject({ severity: z.enum(["sev1", "sev2", "sev3", "sev4"]), monitorId: uuid.optional(), jobId: uuid.optional(), serviceId: uuid.optional() })
+const whoIsPagedSchema = z.strictObject({ severity: z.enum(["sev1", "sev2", "sev3", "sev4"]), monitorId: uuid.optional(), jobId: uuid.optional(), serviceId: uuid.optional(), next: z.literal("true").optional() })
   .refine(({ monitorId, jobId, serviceId }) => [monitorId, jobId, serviceId].filter(Boolean).length <= 1, "Send only one of a monitor, a job or a service");
 
 /** Who a new incident of this severity would page. The own policy of the service counts too: the one given, or that of a saved monitor or job. */
@@ -722,14 +726,14 @@ export async function whoIsPagedFor(actor: OnCallActor, query: unknown): Promise
   if (!parsed.success) return invalid(parsed.error);
   const refused = await gate(actor, "view");
   if (refused) return refused;
-  const { severity, monitorId, jobId, serviceId } = parsed.data;
+  const { severity, monitorId, jobId, serviceId, next } = parsed.data;
   if (serviceId) {
     if (!(await resolveIncidentResources(db, scopeOf(actor), { serviceIds: [serviceId], monitorIds: [] }))) return fail("not_found", "Service not found in this project");
-    return { ok: true, who: await whoIsPaged(scopeOf(actor), severity, serviceId) };
+    return { ok: true, who: await whoIsPaged(scopeOf(actor), severity, serviceId, Boolean(next)) };
   }
   const sourceId = monitorId ?? jobId;
   const service = sourceId ? await findServiceForSource(db, { ...scopeOf(actor), sourceType: monitorId ? "monitor" : "job", sourceId }) : undefined;
-  return { ok: true, who: await whoIsPaged(scopeOf(actor), severity, service?.id) };
+  return { ok: true, who: await whoIsPaged(scopeOf(actor), severity, service?.id, Boolean(next)) };
 }
 
 /** People who can be paged. Owners and admins, who build the schedules, also see people of other projects (`inProject` false). */
@@ -755,7 +759,7 @@ export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult
   const phones = await usersWithPhone(people.map((person) => person.id));
   return {
     ok: true,
-    people: people.map((person) => ({ ...person, emailOnly: isMobileAppEnabled() && !phones.has(person.id) })),
+    people: people.map((person) => ({ ...person, emailOnly: !phones.has(person.id) })),
     viewersNotOnCall: all ? viewerRows.filter(({ userId }) => !responderIds.has(userId)).length : 0,
     pendingInvitations: all ? pending!.n : 0,
   };
@@ -902,8 +906,18 @@ export type IncidentPaging = {
   pages: PageView[];
 };
 
+type IncidentPagingResult = { paging: IncidentPaging | null; notPaged: NotPaged | null };
+
 /** The incident's newest page run; `paging` is null when there is none. `notPaged` says why nobody was paged, when that is known. */
-export async function incidentPaging(actor: OnCallActor, incidentId: string): Promise<OnCallResult<{ paging: IncidentPaging | null; notPaged: NotPaged | null }>> {
+export async function incidentPaging(actor: OnCallActor, incidentId: string): Promise<OnCallResult<IncidentPagingResult>> {
+  const result = await incidentPagingWithNext(actor, incidentId);
+  if (!result.ok) return result;
+  const { nextUserId: _nextUserId, ...answer } = result;
+  return answer;
+}
+
+/** The same with the id of the person paged next, which the command line, MCP and the phone are not sent. */
+export async function incidentPagingWithNext(actor: OnCallActor, incidentId: string): Promise<OnCallResult<IncidentPagingResult & { nextUserId: string | null }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
   const [run] = await db.select().from(onCallRuns)
@@ -912,9 +926,10 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
     .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, actor.organizationId), eq(sreIncidents.projectId, actor.project.id))).limit(1);
   if (!incident) return fail("not_found", "Incident not found");
   const notPaged = await whyNotPaged(incidentId, run);
-  if (!run) return { ok: true, paging: null, notPaged };
+  if (!run) return { ok: true, paging: null, notPaged, nextUserId: null };
   const list = await pages(eq(onCallDeliveries.runId, run.id), 100, run.openedAt.getTime() === incident.openedAt.getTime());
   let next: IncidentPaging["next"] = null;
+  let nextUserId: string | null = null;
   const [asked] = run.askedAt
     ? await db.select({ id: user.id, name: user.name, until: sql<Date>`(SELECT ${answerBy} FROM on_call_runs r WHERE r.id = ${run.id}::uuid)`.mapWith(onCallRuns.askedAt) }).from(sreIncidents).innerJoin(user, eq(user.id, sreIncidents.acknowledgedByUserId)).where(and(eq(sreIncidents.id, incidentId), questionOpen(sql`${run.id}::uuid`))).limit(1)
     : [];
@@ -922,27 +937,31 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   const steps = asked ? 0 : run.position - run.firstPosition;
   const at = asked ? asked.until : run.nextStepAt;
   if (run.status === "paging" || asked) {
-    let upcoming = steps < run.steps.length * (run.repeatCount + 1) && (asked || !(await noNextPerson(run, run.position))) ? run.steps[steps % run.steps.length]! : null;
-    let target: string | null = null;
-    if (upcoming?.targetType === "schedule") {
-      const { userId } = await scheduleTarget(run, upcoming, new Date(Math.max(at.getTime(), Date.now())), upcoming.next ? await pagedThisRound(run, run.position) : []);
-      target = userId ? ((await names([userId])).get(userId) ?? null) : null;
-      // No next person and no step after it: the admins are paged then.
-      if (upcoming.next && !userId && (steps + 1) % run.steps.length === 0) upcoming = null;
-    } else if (upcoming?.targetType === "user") {
-      target = (await names([upcoming.targetId])).get(upcoming.targetId) ?? null;
-    } else if (upcoming) {
-      const [channel] = await db.select({ name: notificationProviders.name }).from(notificationProviders).where(and(eq(notificationProviders.id, upcoming.targetId), eq(notificationProviders.projectId, actor.project.id))).limit(1);
-      target = channel?.name ?? null;
+    const due = new Date(Math.max(at.getTime(), Date.now()));
+    // As the engine takes them: the first step from here that reaches someone, until no other round follows.
+    let upcoming: EscalationStep | null = null;
+    let target: { userId: string | null; name: string | null } | null = null;
+    for (let tried = 0; tried < run.steps.length && !upcoming; tried += 1) {
+      const position = asked ? tried : run.position + tried;
+      if (!asked && (await roundsOver(run, position, due))) break;
+      const step = run.steps[position % run.steps.length]!;
+      if (step.targetType === "channel") {
+        const [channel] = await db.select({ name: notificationProviders.name }).from(notificationProviders).where(and(eq(notificationProviders.id, step.targetId), eq(notificationProviders.projectId, actor.project.id))).limit(1);
+        if (channel) [upcoming, target] = [step, { userId: null, name: channel.name }];
+        continue;
+      }
+      const { reachable, userId } = await resolveTarget(db, run, step, due, step.next && !asked ? await pagedThisRound(run, position) : []);
+      if (reachable && userId) [upcoming, target] = [step, { userId, name: (await names([userId])).get(userId) ?? null }];
     }
+    nextUserId = target?.userId ?? null;
     const told = !asked && run.position === 0 ? list.find((page) => page.quiet)?.person : undefined;
-    next = { at: (told && (await quietUntil(run.id, told.id))) || at, type: upcoming?.targetType ?? "admins", name: target };
+    next = { at: (told && (await quietUntil(run.id, told.id))) || at, type: upcoming?.targetType ?? "admins", name: target?.name ?? null };
   }
-  const pagedNow = run.status === "paging" ? (list.find((page) => page.kind !== "question" && page.method !== "call" && (page.status === "sent" || page.status === "pending") && (!run.restartedAt || page.at >= run.restartedAt)) ?? null) : null;
+  const pagedNow = run.status === "paging" ? (list.find((page) => page.kind !== "question" && page.kind !== "fallback" && page.method !== "call" && (page.status === "sent" || page.status === "pending") && (!run.restartedAt || page.at >= run.restartedAt)) ?? null) : null;
   // Reopened since: what became of the earlier pages says nothing about now.
   const status = run.status === "exhausted" && run.openedAt < incident.openedAt ? "stopped" : run.status;
   const others = await otherIncidents({ ...scopeOf(actor), userId: actor.userId }, run.id);
-  return { ok: true, paging: { status, runId: run.id, position: steps && run.position, pagedNow, ...(asked ? { question: { person: { id: asked.id, name: asked.name } } } : {}), next, pages: list, ...(others.length ? { others } : {}) }, notPaged };
+  return { ok: true, paging: { status, runId: run.id, position: steps && run.position, pagedNow, ...(asked ? { question: { person: { id: asked.id, name: asked.name } } } : {}), next, pages: list, ...(others.length ? { others } : {}) }, notPaged, nextUserId };
 }
 
 const NOT_PAGING = "Nobody is being paged for this incident any more, or the page has already moved on. Refresh to see the latest.";

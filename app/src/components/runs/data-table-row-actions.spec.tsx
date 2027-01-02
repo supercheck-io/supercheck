@@ -42,7 +42,7 @@ function mockCancelResponse(response: {
 
 async function openAndConfirmCancel() {
   fireEvent.click(screen.getByRole("menuitem", { name: /cancel run/i }));
-  fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel execution" }));
 }
 
 describe("runs DataTableRowActions delete", () => {

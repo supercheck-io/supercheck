@@ -41,5 +41,5 @@ export type Tag = z.infer<typeof tagSchema>;
 export const coverageStatusConfig = {
   covered: { label: "Covered", color: "text-green-500", bgColor: "bg-green-500/10", icon: "✓" },
   failing: { label: "Failing", color: "text-red-500", bgColor: "bg-red-500/10", icon: "✕" },
-  missing: { label: "Missing", color: "text-gray-400", bgColor: "bg-gray-500/10", icon: "○" },
+  missing: { label: "No test yet", color: "text-gray-400", bgColor: "bg-gray-500/10", icon: "○" },
 } as const;

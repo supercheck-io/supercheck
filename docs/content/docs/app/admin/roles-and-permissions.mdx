@@ -101,10 +101,12 @@ Super Admin, Org Owner and Org Admin match Project Admin here.
 | **Post an incident update to a status page** (also needs status page update permission) | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | **Edit a project's incident notifications** (needs project update permission, see [Organization](/docs/app/admin/organization#projects)) | ✓ | ✓ | ✓ | ✓ | — | — |
 | **Investigate stored evidence** | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| **Configure and investigate live connectors** | ✓ | ✓ | ✓ | ✓ | — | — |
+| **Configure and investigate live integrations** | ✓ | ✓ | ✓ | ✓ | — | — |
 | **Approve topology suggestions** | ✓ | ✓ | ✓ | ✓ | — | — |
 
 ### On-call
+
+Schedules, cover and escalation policies are described under [On-call](/docs/app/investigate/on-call). A schedule can serve several projects, while each project keeps its own escalation policies.
 
 | Action | Super Admin | Org Owner | Org Admin | Project Admin | Project Editor | Project Viewer |
 |--------|:-----------:|:---------:|:---------:|:-------------:|:--------------:|:--------------:|
@@ -144,6 +146,8 @@ Super Admin is a platform operator role that customer accounts never have. Only 
 | **View all organizations** | Access any organization's data |
 | **Queue monitoring** | View and manage job queues |
 | **System statistics** | View platform-wide metrics |
+
+A super admin can't [delete their own account](/docs/app/admin/organization#delete-account), with or without two-factor authentication. The role has to be removed first.
 
 </Accordion>
 </Accordions>

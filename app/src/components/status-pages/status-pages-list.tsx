@@ -84,6 +84,7 @@ type StatusPage = {
   id: string;
   name: string;
   subdomain: string;
+  address: string | null;
   status: string;
   customDomain: string | null;
   customDomainVerified: boolean | null;
@@ -170,6 +171,7 @@ export default function StatusPagesList() {
     id: string;
     name: string;
     subdomain: string;
+    address: string | null;
     status: string;
     headline: string | null;
     pageDescription: string | null;
@@ -222,6 +224,7 @@ export default function StatusPagesList() {
       queryKey,
       refetchType: 'active',
     });
+    router.push(`/status-pages/${newStatusPageResult.id}?tab=components`);
   };
 
   const handleDeleteClick = (page: StatusPage) => {
@@ -285,6 +288,7 @@ export default function StatusPagesList() {
   const getStatusPagePublicUrl = (page: StatusPage): string => {
     return getPublicStatusPageUrl({
       subdomain: page.subdomain,
+      address: page.address,
       customDomain: page.customDomain,
       customDomainVerified: page.customDomainVerified,
       appUrl,
@@ -387,7 +391,7 @@ export default function StatusPagesList() {
           }}
         >
           <DialogHeader>
-            <DialogTitle>Create Status Page</DialogTitle>
+            <DialogTitle>Create status page</DialogTitle>
             <DialogDescription>
               Set up a new public status page for your services
             </DialogDescription>
@@ -405,7 +409,7 @@ export default function StatusPagesList() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Status Page</AlertDialogTitle>
+            <AlertDialogTitle>Delete status page</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to delete &quot;{deletingPage?.name}
               &quot;?
@@ -452,7 +456,7 @@ export default function StatusPagesList() {
             action={canCreateRole ? createButton : undefined}
           />
         ) : (
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 pb-4">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 xl:grid-cols-3 pb-4">
             {statusPages.map((page) => {
               const statusConfig = getStatusConfig(page.status);
               const StatusIcon = statusConfig.icon;
@@ -527,7 +531,7 @@ export default function StatusPagesList() {
                                 className="cursor-pointer"
                               >
                                 <ExternalLink className={`h-4 w-4 mr-2 ${ACTION_ICON.open}`} />
-                                View Page
+                                View page
                               </a>
                             </DropdownMenuItem>
                             <DropdownMenuItem

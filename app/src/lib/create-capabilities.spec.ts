@@ -12,4 +12,9 @@ describe("shellCapabilities", () => {
     expect([projectAdmin.canConfigureSreConnectors, projectAdmin.canCreateCliTokens, projectAdmin.canInviteMembers, projectAdmin.canCreateProjects]).toEqual([false, false, false, false]);
     expect(projectAdmin.canCreateMonitors).toBe(true);
   });
+
+  it("offers a new on-call schedule to organization owners and admins only", () => {
+    expect(["org_owner", "org_admin", "project_admin", "project_editor", "project_viewer"].map((role) => shellCapabilities(ctx(role)).canCreateOnCallSchedules))
+      .toEqual([true, true, false, false, false]);
+  });
 });

@@ -37,7 +37,7 @@ import type {
 import { inValues, COMPONENT_STATUS_VALUES, INCIDENT_STATUS_VALUES, INCIDENT_IMPACT_VALUES } from "./types";
 
 /**
- * Stores status page configurations with UUID-based subdomains
+ * Stores status page configurations with UUID-based subdomains and an optional chosen address
  */
 export const statusPages = pgTable(
   "status_pages",
@@ -56,6 +56,8 @@ export const statusPages = pgTable(
     }),
     name: varchar("name", { length: 255 }).notNull(),
     subdomain: varchar("subdomain", { length: 36 }).unique().notNull(),
+    // The address people chose; `subdomain` keeps working next to it. Rules: lib/status-pages/address.ts.
+    address: varchar("address", { length: 40 }),
     status: varchar("status", { length: 50 })
       .$type<StatusPageStatus>()
       .notNull()
@@ -110,6 +112,11 @@ export const statusPages = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
   },
   (table) => ({
+    uniqueAddress: uniqueIndex("status_pages_address_idx").on(table.address).where(sql`address IS NOT NULL`),
+    statusPagesAddressCheck: check(
+      "status_pages_address_check",
+      sql`address ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$' AND address !~ '^([a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$'`
+    ),
     // Prevent duplicate custom domains while allowing NULL values
     uniqueCustomDomain: uniqueIndex("status_pages_custom_domain_idx")
       .on(table.customDomain)
@@ -122,6 +129,18 @@ export const statusPages = pgTable(
     statusPagesStatusCheck: check("status_pages_status_check", sql`${table.status} IN ('draft', 'published', 'archived')`),
   })
 );
+
+/**
+ * Addresses a page gave up by a change or its deletion, written by a trigger. No foreign keys: the row must outlive the
+ * page and its organization, so nobody else can take over a name that customers still know.
+ */
+export const statusPageReleasedAddresses = pgTable("status_page_released_addresses", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  address: varchar("address", { length: 40 }).notNull().unique(),
+  statusPageId: uuid("status_page_id").notNull(),
+  organizationId: uuid("organization_id").notNull(),
+  releasedAt: timestamp("released_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [index("status_page_released_addresses_released_at_idx").on(table.releasedAt)]);
 
 /**
  * Status page components linked to monitors
@@ -694,7 +713,8 @@ export const statusPageNotificationEvents = pgTable("status_page_notification_ev
   updateId: uuid("update_id").notNull().references(() => incidentUpdates.id, { onDelete: "cascade" }),
   isCreation: boolean("is_creation").default(false).notNull(),
   expandedAt: timestamp("expanded_at", { withTimezone: true }),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  // Subscribers get notices in this order. now() is when the transaction began, before it waited for the incident's lock.
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().$defaultFn(() => sql`clock_timestamp()`).notNull(),
 }, (table) => ({ updateUnique: uniqueIndex("status_page_notification_event_update_idx").on(table.updateId), incidentIdx: index("status_page_notification_events_incident_idx").on(table.incidentId), pendingIdx: index("status_page_notification_events_pending_idx").on(table.createdAt).where(sql`${table.expandedAt} is null`), expandedCreatedAtIdx: index("status_page_notification_events_expanded_created_at_idx").on(table.createdAt).where(sql`${table.expandedAt} is not null`) }));
 
 export const statusPageNotificationDeliveries = pgTable("status_page_notification_deliveries", {

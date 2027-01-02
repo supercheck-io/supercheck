@@ -111,6 +111,23 @@ it("starts the job for its own key that has not expired yet", async () => {
   expect(addJobToQueue).toHaveBeenCalledTimes(1);
 });
 
+it("shows the job as running while its run waits for a free slot", async () => {
+  const job = await seedJob();
+  await mockDatabase.update(schema.jobs).set({ status: "passed" }).where(eq(schema.jobs.id, job.jobId));
+  expect((await trigger(job.jobId, await seedKey(job))).status).toBe(200);
+  const [row] = await mockDatabase.select({ status: schema.jobs.status }).from(schema.jobs).where(eq(schema.jobs.id, job.jobId));
+  expect(row.status).toBe("running");
+});
+
+it("shows the job as failed, not as its earlier result, when its run could not be queued", async () => {
+  const job = await seedJob();
+  await mockDatabase.update(schema.jobs).set({ status: "passed" }).where(eq(schema.jobs.id, job.jobId));
+  jest.mocked(addJobToQueue).mockRejectedValueOnce(new Error("queue down"));
+  expect((await trigger(job.jobId, await seedKey(job))).status).toBe(500);
+  const [row] = await mockDatabase.select({ status: schema.jobs.status }).from(schema.jobs).where(eq(schema.jobs.id, job.jobId));
+  expect(row.status).toBe("failed");
+});
+
 type Job = Awaited<ReturnType<typeof seedJob>>;
 it.each([
   ["an expired key", (job: Job) => seedKey(job, { expiresAt: fromNow(-60) })],

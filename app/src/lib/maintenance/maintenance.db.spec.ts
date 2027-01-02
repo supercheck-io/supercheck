@@ -316,7 +316,7 @@ describe("window lifecycle (M10, AC12)", () => {
     // Clearing the description falls back to the system message built from the current title.
     expect(await updateMaintenanceWindow(admin, created.window.id, { description: "" }, "api")).toMatchObject({ ok: true });
     const [cleared] = await client`SELECT u.body FROM incident_updates u JOIN incidents i ON i.id = u.incident_id WHERE i.maintenance_window_id = ${created.window.id} ORDER BY u.created_at, u.id LIMIT 1`;
-    expect(cleared!.body).toBe("Incident created: Renamed");
+    expect(cleared!.body).toBe("Scheduled Maintenance: Renamed");
   });
 
   it("keeps the post's reminder-relevant timestamp, a custom first update and its original language on a text edit", async () => {
@@ -332,7 +332,7 @@ describe("window lifecycle (M10, AC12)", () => {
     expect(after!.name).toBe("Renamed");
     expect(new Date(after!.updated_at).getTime()).toBe(new Date(before!.updated_at).getTime());
     const first = () => client`SELECT u.id, u.body FROM incident_updates u JOIN incidents i ON i.id = u.incident_id WHERE i.maintenance_window_id = ${created.window.id} ORDER BY u.created_at, u.id LIMIT 1`;
-    expect((await first())[0]!.body).toBe("Incident created: Renamed");
+    expect((await first())[0]!.body).toBe("Scheduled Maintenance: Renamed");
     // An owner-edited first update is not ours to overwrite.
     await client`UPDATE incident_updates SET body = 'Owner wrote this' WHERE id = ${(await first())[0]!.id}`;
     expect(await updateMaintenanceWindow(admin, created.window.id, { title: "Again" }, "api")).toMatchObject({ ok: true });
@@ -700,14 +700,25 @@ describe("updates", () => {
 
   it.each([
     ["daily", {}],
-    ["monthly", { monthDay: Math.min(28, new Date().getUTCDate()) }],
+    ["monthly", { monthDay: 15 }],
   ] as const)("starts a %s series at once when its start is moved to now", async (recurrence, extra) => {
-    const series = await createMaintenanceWindow(actor, { ...oneOff(300), recurrence, ...extra }, "api");
-    if (!series.ok) throw new Error(series.error);
-    const { startsOn, localStartTime } = oneOff(-1);
-    const moved = await updateMaintenanceWindow(actor, series.window.id, { startsOn, localStartTime, ...(recurrence === "monthly" ? { monthDay: Number(startsOn.slice(8)) } : {}) });
-    expect(moved).toMatchObject({ ok: true, window: { state: "active" } });
-    expect(await isMonitorInMaintenance(monA, new Date())).toBe(true);
+    // A monthly series cannot start on the 29th to 31st, so the test always runs on the 15th of next month.
+    const real = new Date();
+    jest.useFakeTimers({
+      now: Date.UTC(real.getUTCFullYear(), real.getUTCMonth() + 1, 15, 12),
+      doNotFake: ["hrtime", "nextTick", "performance", "queueMicrotask", "setImmediate", "clearImmediate", "setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+    });
+    testStart = Date.now();
+    try {
+      const series = await createMaintenanceWindow(actor, { ...oneOff(300), recurrence, ...extra }, "api");
+      if (!series.ok) throw new Error(series.error);
+      const { startsOn, localStartTime } = oneOff(-1);
+      const moved = await updateMaintenanceWindow(actor, series.window.id, { startsOn, localStartTime, ...extra });
+      expect(moved).toMatchObject({ ok: true, window: { state: "active" } });
+      expect(await isMonitorInMaintenance(monA, new Date())).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("does not bring back an occurrence ended moments ago when the series stops repeating", async () => {

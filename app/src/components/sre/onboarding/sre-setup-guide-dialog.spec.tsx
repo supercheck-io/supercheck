@@ -22,7 +22,7 @@ describe("SreSetupGuideDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: /setup guide/i }));
 
     expect(
-      screen.getByRole("dialog", { name: "AI SRE setup" }),
+      screen.getByRole("dialog", { name: "Copilot setup" }),
     ).toBeInTheDocument();
     expect(screen.getByText("1/2 complete")).toBeInTheDocument();
     expect(screen.getByText("Add an integration")).toBeInTheDocument();
@@ -30,7 +30,7 @@ describe("SreSetupGuideDialog", () => {
       screen.getByRole("link", { name: "Open Integrations" }),
     ).toHaveAttribute("href", "/org-admin?tab=integrations");
     expect(
-      screen.queryByRole("dialog", { name: "Add connector" }),
+      screen.queryByRole("dialog", { name: "Add integration" }),
     ).not.toBeInTheDocument();
   });
 

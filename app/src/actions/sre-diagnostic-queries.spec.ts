@@ -64,7 +64,7 @@ describe("SRE diagnostic query actions", () => {
 
     expect(result).toEqual({
       success: false,
-      error: "Enable or replace this connector before adding a saved query",
+      error: "Enable or replace this integration before adding a saved query",
     });
     expect(db.insert).not.toHaveBeenCalled();
   });
@@ -89,7 +89,7 @@ describe("SRE diagnostic query actions", () => {
       maxSeconds: 10,
     });
 
-    expect(result).toEqual({ success: false, error: "allowParens is only supported for Azure Monitor connectors" });
+    expect(result).toEqual({ success: false, error: "allowParens is only supported for Azure Monitor integrations" });
     expect(db.insert).not.toHaveBeenCalled();
   });
 

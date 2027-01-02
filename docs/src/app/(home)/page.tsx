@@ -68,7 +68,7 @@ const products = [
     icon: Globe,
     summary: "Know when something breaks before your users tell you.",
     href: "/docs/app/monitor",
-    shot: { src: "/screenshots/site/monitors-list.webp", alt: "Monitors list with HTTP, website, port, heartbeat, MCP, AI endpoint and synthetic monitors" },
+    shot: { src: "/screenshots/site/monitors-list.webp", alt: "Monitors list with HTTP, website, port, ping, heartbeat, MCP and synthetic monitors" },
     items: [
       "HTTP, website, ping and port checks",
       "MCP server, AI endpoint and heartbeat monitors",
@@ -236,6 +236,7 @@ export default async function HomePage() {
                   "Asks again when an acknowledged incident stays open",
                 ]}
               />
+              <p className="mt-4 text-sm text-fd-muted-foreground">iPhone and Android app coming soon.</p>
               <Link href="/product/on-call" className={`${textLink} mt-6`}>
                 See how on-call works
                 <ArrowRight className="size-3.5" aria-hidden="true" />
@@ -262,7 +263,7 @@ export default async function HomePage() {
                 items={[
                   "One incident per failing source, resolved on recovery unless acknowledged",
                   "Rates its confidence and says when the evidence is not enough",
-                  "Read-only connectors: GitHub, Kubernetes, Prometheus, Grafana, Sentry, Datadog and more",
+                  "Read-only integrations: GitHub, Kubernetes, Prometheus, Grafana, Sentry, Datadog and more",
                   "Private Agent for systems inside your network",
                   "Copilot chat for follow-up questions on paid plans",
                 ]}

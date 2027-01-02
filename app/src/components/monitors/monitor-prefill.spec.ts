@@ -39,6 +39,15 @@ describe("draftForHandoff", () => {
     expect(draftForHandoff(draft, null)).toBe(draft);
     expect(draftForHandoff(draft, "https://old.example/")).toBe(draft);
     expect(draftForHandoff(undefined, "https://new.example/")).toBeUndefined();
+    const edited = { target: "https://edited.example/", handoffUrl: "https://new.example/" };
+    expect(draftForHandoff(edited, "https://new.example/")).toBe(edited);
+  });
+
+  it("keeps a draft only for the test that was handed over", () => {
+    const synthetic = { fromTest: "t1", syntheticConfig_testId: "picked-later" };
+    expect(draftForHandoff(synthetic, null, "t2")).toBeUndefined();
+    expect(draftForHandoff(synthetic, null, "t1")).toBe(synthetic);
+    expect(draftForHandoff(synthetic, null, null)).toBe(synthetic);
   });
 });
 
