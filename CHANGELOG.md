@@ -109,6 +109,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Saved investigation reports.** **Save report snapshot** now includes the evidence that the conclusion cites when an earlier triage, brief or investigation had collected it. That evidence was missing.
 - **Execution minutes.** Time a run spends waiting for our infrastructure is no longer counted.
 - **Spending alerts.** After you change a spending cap, its alerts are sent again for the new amount in the same period.
+- **Usage alerts after a plan change.** When you move between Plus and Pro, usage alerts are sent again for the new allowance in the same period. Alerts already sent on the old plan used to block them.
+- **Usage and spending emails.** People whose account is suspended no longer get them. An alert for a million k6 VU-minutes or more is now sent once, not every few minutes.
 - **Two incidents for one job.** A job that is already part of an open incident no longer opens a second one when it fails for another reason.
 - **Incidents that stayed open.** An incident you opened from an alert now ends when its last check recovers or is deleted. Reminders pause while every check behind the incident is paused.
 - **Ended maintenance.** Moving the start of a repeating window you ended no longer starts it again, and renaming a window no longer skips a repeat that has just begun.

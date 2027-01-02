@@ -33,6 +33,8 @@ jest.mock("drizzle-orm", () => ({
   eq: jest.fn((left, right) => ({ op: "eq", left, right })),
   and: jest.fn((...conditions) => ({ op: "and", conditions })),
   inArray: jest.fn((field, values) => ({ op: "inArray", field, values })),
+  or: jest.fn((...conditions) => ({ op: "or", conditions })),
+  sql: jest.fn((strings, ...values) => ({ op: "sql", strings, values })),
 }));
 
 const mockSendEmail = jest.fn().mockResolvedValue({ success: true });
