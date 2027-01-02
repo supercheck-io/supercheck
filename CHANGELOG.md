@@ -42,7 +42,7 @@ This release adds on-call, gives you a new Command Center and a one-form setup, 
 - **Job updates keep what you leave out.** `PUT /api/jobs/{id}` no longer clears a schedule, description or alerts that the request does not mention. To clear them, send an empty schedule or description, or alerts with `enabled: false`.
 - **Empty and expected failures.** A job fails when one of its scripts has no test in it. A test marked `test.fail()` passes when it fails as expected.
 - **New limits.** A status page can notify its subscribers 20 times in 10 minutes; automatic notices do not count. New saved queries run for at most 10 seconds. Supercheck Cloud refuses new monitors on ports 2379, 2380, 6443, 9100, 9345, 10250 and 10255, which it cannot reach.
-- **Plans.** Runs that we interrupt are not billed. Evidence briefs need a paid plan, as documented. Job runs past your plan's retention are now removed every hour.
+- **Plans.** Pro now includes 10 members instead of 25; each further member is $8 per month. Runs that we interrupt are not billed. Evidence briefs need a paid plan, as documented. Job runs past your plan's retention are now removed every hour.
 
 ### Fixed
 
