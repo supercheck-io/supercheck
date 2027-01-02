@@ -174,6 +174,21 @@ describe('deploy requirements and status pages', () => {
     })
   })
 
+  it('leaves a policy alone, and deletes nothing, when the schedule it pages could not be updated', async () => {
+    local = [
+      { id: S1, type: 'onCallSchedule', name: 'Primary', definition: { id: S1, ...schedule } },
+      { type: 'escalationPolicy', name: 'Production', definition: { ...policy, steps: [{ targetType: 'schedule', targetId: S1, waitMinutes: 5 }] } },
+    ]
+    remote = [
+      { id: S1, type: 'onCallSchedule', name: 'Primary', raw: { id: S1, ...schedule, handoffTime: '10:00' } },
+      { id: T1, type: 'escalationPolicy', name: 'Old', raw: { ...policy, name: 'Old' } },
+    ]
+    patch.mockRejectedValueOnce(new ApiRequestError('Forbidden', 403))
+    await expect(deployCommand.parseAsync(['node', 'deploy', '--force', '--delete'])).rejects.toThrow('2 failed')
+    expect(post).not.toHaveBeenCalled()
+    expect(del).not.toHaveBeenCalled()
+  })
+
   it('keeps every remote organization schedule, with one warning, and prunes project policies', async () => {
     local = [{ id: S1, type: 'onCallSchedule', name: 'Primary', definition: { id: S1, ...schedule } }]
     remote = [

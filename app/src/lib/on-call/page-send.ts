@@ -331,11 +331,17 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
     : [{ name: usedBy[0]!.name, rotation }];
   const offEverywhere = (shift: Shift) => {
     const from = shift.startsAt > now ? shift.startsAt : now;
-    const ends = [rotation, ...paged.map((one) => one.rotation)].flatMap((one) => {
-      const own = one && onCallAt(one, from);
-      return own && own.userId === shift.userId ? [offAt(one, own)] : [];
-    });
-    return ends.includes(null) ? null : new Date(Math.max(...ends.map(Number)));
+    // Off for one project, they can be back on for another: go on until none of them pages this person.
+    for (let end = from; end.getTime() < from.getTime() + 30 * 86_400_000; ) {
+      const ends = [rotation, ...paged.map((one) => one.rotation)].flatMap((one) => {
+        const own = one && onCallAt(one, end);
+        return own && own.userId === shift.userId ? [offAt(one, own)] : [];
+      });
+      if (!ends.length) return end;
+      if (ends.includes(null)) return null;
+      end = new Date(Math.max(...ends.map(Number)));
+    }
+    return null;
   };
   const until = (shift: Shift) => { const end = offEverywhere(shift); return end ? ` until ${at(end)}` : ""; };
   const current = onCallAt(rotation, now);

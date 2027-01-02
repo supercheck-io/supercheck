@@ -131,6 +131,13 @@ describe("new relic time series", () => {
       expect((await spans(`SELECT * FROM Span WHERE ${quoted}`, [{ name: "GET /cart", "duration.ms": 20 }]))[0].evidenceType).toBe("trace");
   });
 
+  it("keeps the rows when they hold text, such as the version, instead of splitting the series", async () => {
+    const result = await search(buckets((i) => ({ count: i >= 50 ? 900 : 10, "latest.appVersion": i >= 50 ? "1.5" : "1.4" })).slice(48, 52));
+    expect(result.records.map((r) => r.summary)).toEqual([expect.stringContaining("1.4"), expect.stringContaining("1.4"), expect.stringContaining("1.5"), expect.stringContaining("1.5")]);
+    const faceted = await search(buckets(() => ({ facet: "web", host: "web", count: 1 })));
+    expect(faceted.records).toHaveLength(1);
+  });
+
   it("summarizes all buckets, so a spike at the end is not cut off", async () => {
     const result = await search(buckets((i) => ({ count: i >= 50 ? 900 : 0 })));
     expect(result.truncated).toBe(false);

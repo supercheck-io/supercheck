@@ -90,6 +90,8 @@ export async function deleteUserAccount(input: {
 
   try {
     await db.transaction(async (tx) => {
+      // One deletion of a person at a time: two share the lock on their row below, and would then wait for each other.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`user-deletion:${userId}`}))`);
       // Serialize departures from shared organizations before counting the remaining owners.
       await tx.select({ id: organization.id }).from(organization)
         .innerJoin(member, eq(member.organizationId, organization.id))

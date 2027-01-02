@@ -211,6 +211,15 @@ function timeBucket({
   return { at: Number(beginTimeSeconds) * 1000, labels, values };
 }
 
+/** A text result such as latest(appVersion): neither a number to summarize nor the facet that names the series. */
+function hasTextResult(row: Record<string, unknown>) {
+  const facets = [row.facet].flat();
+  return Object.entries(row).some(
+    ([name, value]) =>
+      name !== 'facet' && typeof value === 'string' && !facets.includes(value),
+  );
+}
+
 export async function searchNewRelic(
   ctx: ProviderContext,
   params: ProviderSearchParams,
@@ -254,6 +263,7 @@ export async function searchNewRelic(
     type === 'metric' &&
     !bucketStarts.has(undefined) &&
     bucketStarts.size > 1 &&
+    !rows.some(hasTextResult) &&
     buckets.some(({ values }) => values.length > 0)
   )
     return timeSeriesResult('New Relic', buckets, limit, {

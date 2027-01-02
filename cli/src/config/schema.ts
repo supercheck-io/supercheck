@@ -268,7 +268,7 @@ export const onCallScheduleDefinitionSchema = z.object({
   handoffTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Expected HH:MM'),
   /** Weekly only: 0 is Sunday. */
   handoffWeekday: z.number().int().min(0).max(6).optional(),
-  /** User ids in the order they take over (`supercheck on-call people`). Can be empty in a pulled config: everyone in it has left. The server refuses a change to nobody. */
+  /** User ids in the order they take over (`supercheck on-call people`). Can be empty in a pulled config: everyone in it has left. A deploy that would change such a schedule is refused. */
   memberIds: z.array(idSchema).max(50).refine(allDifferent, 'List each person once'),
 }).strict().refine((schedule) => (schedule.rotation === 'weekly') === (schedule.handoffWeekday !== undefined), {
   path: ['handoffWeekday'], error: 'A weekly rotation needs handoffWeekday, and a daily one cannot have it',

@@ -670,6 +670,7 @@ export const deployCommand = new Command('deploy')
       })
       const firstDelete = ordered.find((change) => change.action === 'delete')
       const results: Record<string, unknown>[] = []
+      const deniedSchedules = new Map<unknown, string>()
       for (const change of ordered) {
         const actionLabel = change.action === 'create' ? '+' : change.action === 'update' ? '~' : '-'
         const color = change.action === 'create' ? pc.green : change.action === 'update' ? pc.yellow : pc.red
@@ -678,9 +679,14 @@ export const deployCommand = new Command('deploy')
         const stop = await finishWrite(async () => {
           // Checked again before anything is deleted, and before each test: files can come back while the prompt waits or the other changes are applied.
           const kept = change === firstDelete ? keptTestProblems(ordered, state, config, cwd) : keptTestProblems([change], state, config, cwd)
+          // Saved anyway, the policy would page the people that the config has just replaced.
+          const pagesDenied = change.type === 'escalationPolicy' && change.action !== 'delete' && (change.local!.definition.steps as { targetId?: unknown }[]).map((step) => deniedSchedules.get(step.targetId)).find(Boolean)
           const { schedulePermissionDenied, ...result }: Awaited<ReturnType<typeof applyChange>> = kept.length > 0
             ? { success: false, error: `${change === firstDelete ? 'Nothing was deleted. ' : ''}${kept.join(' ')}` }
-            : await applyChange(client, change, { state, deleteMissing: options.delete === true })
+            : pagesDenied
+              ? { success: false, error: `Not changed: it pages schedule "${pagesDenied}", which could not be updated.` }
+              : await applyChange(client, change, { state, deleteMissing: options.delete === true })
+          if (schedulePermissionDenied && change.action === 'update') deniedSchedules.set(change.id ?? change.remote!.id, change.name)
           // The one-time ping URL never goes into machine output (CI logs); table mode prints it once below.
           const recorded: Record<string, unknown> = { action: change.action, type: change.type, name: change.name, id: result.id ?? change.id, ...result }
           delete recorded.pingUrl

@@ -52,6 +52,7 @@ describe("splunk provider", () => {
     'index=main "starttime=1700000000"',
     'index=main "job hoursago=5 done" error',
     'index=main "a | b earliest=5" error',
+    'index=main "[billing]" "job hoursago=5 done"',
     "index=main | eval hoursago=5 | stats count",
     "index=main | where daysago=3",
     'index=main | eval note="x | y", latest=5 | stats count',
@@ -175,6 +176,12 @@ describe("splunk timechart", () => {
     const text = await searchSplunk(makeContext(mockHttp([{ text: rows(3, (i) => ({ version: i < 2 ? "1.4.0" : "1.5.0" })) }]).http, { secret: "tok" }, endpoint), params("index=main | timechart latest(version) as version"));
     expect(text.records).toHaveLength(3);
     expect(text.records[2].summary).toContain("version=1.5.0");
+  });
+
+  it("keeps the series of Splunk's own indexes", async () => {
+    const { http } = mockHttp([{ text: rows(3, () => ({ _internal: "4", _spandays: "0" })) }]);
+    const result = await searchSplunk(makeContext(http, { secret: "tok" }, endpoint), params("index=_internal | timechart count by index"));
+    expect(result.records.map((r) => r.title)).toEqual(["Splunk series: _internal"]);
   });
 
   it("still summarizes a chart with empty cells", async () => {

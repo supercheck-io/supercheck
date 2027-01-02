@@ -378,6 +378,24 @@ suite('Job alerts after a worker crash (PostgreSQL)', () => {
     expect(sentTo()).toEqual(['slack', 'pd']);
   });
 
+  it('still opens the page when the pass since began before the failed run', async () => {
+    providers = [{ id: 'pd', config: { preset: 'pagerduty' } }];
+    const failed = await finish('failed');
+    const passed = await finish('passed');
+    const [{ createdAt }] = await testDb.db
+      .select({ createdAt: schema.runs.createdAt })
+      .from(schema.runs)
+      .where(eq(schema.runs.id, failed.runId));
+    await testDb.db
+      .update(schema.runs)
+      .set({ createdAt: new Date(createdAt!.getTime() - 10_000) })
+      .where(eq(schema.runs.id, passed.runId));
+    await worker().handleJobNotifications(passed);
+    send.mockClear();
+    await sweep();
+    expect(sentTo()).toEqual(['pd']);
+  });
+
   it('signals the recovery of a lost pass although a later run passed too', async () => {
     await worker().handleJobNotifications(await finish('failed'));
     const lost = await finish('passed');

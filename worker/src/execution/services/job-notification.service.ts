@@ -45,19 +45,38 @@ function isCancelledRun(run: { errorDetails?: string | null }) {
   );
 }
 
-/** The longest row of passes that finished after `since`. Runs that say nothing do not end a row. */
+/** The longest row of passes that finished after `since`. Runs that say nothing do not end a row, and a pass does not count when a run that started after it had failed by then. */
 function passedInARow(
   runs: {
     status: string;
+    createdAt?: Date | null;
     completedAt?: Date | null;
     errorDetails?: string | null;
   }[],
   since: Date,
 ): number {
+  const failures = runs.filter(
+    (run) =>
+      !isCancelledRun(run) &&
+      (run.status === 'failed' || run.status === 'error'),
+  );
   let row = 0;
   let longest = 0;
   for (const run of runs) {
     if (!run.completedAt || run.completedAt <= since || isCancelledRun(run))
+      continue;
+    const passedAt = run.completedAt;
+    if (
+      run.status === 'passed' &&
+      failures.some(
+        (failure) =>
+          failure.createdAt &&
+          run.createdAt &&
+          failure.createdAt > run.createdAt &&
+          failure.completedAt &&
+          failure.completedAt <= passedAt,
+      )
+    )
       continue;
     if (run.status === 'passed') longest = Math.max(longest, ++row);
     else if (run.status === 'failed' || run.status === 'error') row = 0;

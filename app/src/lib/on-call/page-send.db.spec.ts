@@ -264,7 +264,7 @@ describe("shift notices", () => {
   });
 
   it("tells nobody their shift was removed while another project still pages them", async () => {
-    const [second, helper, policy] = [randomUUID(), randomUUID(), randomUUID()];
+    const [second, helper, other, policy] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     await client`INSERT INTO projects (id, organization_id, name) VALUES (${second}, ${org}, 'Payments')`;
     await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${helper}, 'helper', 'helper@example.test', true, now(), now())`;
     await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${helper}, 'project_editor', now())`;
@@ -280,6 +280,15 @@ describe("shift notices", () => {
       await cover(helper, "1 hour", "5 hours");
       expect(await send({ kind: "shift", userId: owner, scheduleId: schedule })).toBe("sent");
       expect(mockSend.mock.calls.at(-1)![0].text).not.toContain("until");
+      // Off for Payments for an hour, then for the other project: never off for both, so again no end.
+      await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${other}, 'other', 'other@example.test', true, now(), now())`;
+      await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${other}, 'project_editor', now())`;
+      await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${project}, ${other}, 'project_editor', now())`;
+      await cover(helper, "1 hour", "2 hours");
+      await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${schedule}, ${other}, now() + interval '2 hours', now() + interval '3 hours')`;
+      expect(await send({ kind: "shift", userId: owner, scheduleId: schedule })).toBe("sent");
+      expect(mockSend.mock.calls.at(-1)![0].text).not.toContain("until");
+      await client`DELETE FROM on_call_overrides`;
       await cover(helper, "-1 hour", "5 hours");
       await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${project}, ${helper}, 'project_editor', now())`;
       expect(await send(removed)).toBe("sent");
@@ -287,7 +296,7 @@ describe("shift notices", () => {
       await client`DELETE FROM on_call_overrides`;
       await client`DELETE FROM on_call_schedule_members`;
       await client`DELETE FROM projects WHERE id = ${second}`;
-      await client`DELETE FROM "user" WHERE id = ${helper}`;
+      await client`DELETE FROM "user" WHERE id IN (${helper}, ${other})`;
     }
   });
 

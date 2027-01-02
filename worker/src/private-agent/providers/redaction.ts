@@ -44,6 +44,15 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
     /((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}(?:token|(?:api|access|private|secret|signing|encryption|master|account|license)[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*\2")[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)/gi,
     '$1[REDACTED]$2"',
   ],
+  // A number as the value, such as a PIN.
+  [
+    /("[A-Za-z0-9_-]{0,40}(?:token|(?:api|access|private|secret|signing|encryption|master|account|license)[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)"\s*:\s*)-?\d[\d.eE+-]*/gi,
+    '$1"[REDACTED]"',
+  ],
+  [
+    /((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}(?:token|(?:api|access|private|secret|signing|encryption|master|account|license)[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*)-?\d[\d.eE+-]*/gi,
+    '$1$2"[REDACTED]$2"',
+  ],
   // Lists of such values, mostly cookies, as header dumps write them, also inside a quoted JSON string or cut off at the end.
   [
     /("[A-Za-z0-9_-]{0,40}(?:token|(?:api|access|private|secret|signing|encryption|master|account|license)[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)"\s*:\s*)\[\s*(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)[\s,]*)+\]?/gi,

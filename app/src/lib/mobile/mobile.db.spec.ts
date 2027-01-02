@@ -1320,6 +1320,22 @@ describe("deleting an account", () => {
     expect(await mockDatabase.select().from(schema.user).where(eq(schema.user.id, viewer))).toHaveLength(1);
   });
 
+  it("lets two requests to delete the same account finish", async () => {
+    const [entry] = await mockDatabase.insert(schema.auditLogs).values({ userId: outsider, action: "sign_in" }).returning();
+    await mockDatabase.delete(schema.member).where(eq(schema.member.userId, outsider));
+    let removals!: Promise<unknown>;
+    await mockDatabase.transaction(async (tx) => {
+      // Holds both where they would already share the lock on the person.
+      await tx.select({ id: schema.auditLogs.id }).from(schema.auditLogs).where(eq(schema.auditLogs.id, entry.id)).for("update");
+      removals = Promise.all([remove(outsider), remove(outsider)]);
+      for (let waiting = 0; waiting < 2; await new Promise((resolve) => setTimeout(resolve, 10))) {
+        [{ waiting }] = await mockDatabase.execute<{ waiting: number }>(sql`select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+      }
+    });
+    expect(await removals).toEqual([{ ok: true }, { ok: true }]);
+    expect(await mockDatabase.select().from(schema.user).where(eq(schema.user.id, outsider))).toHaveLength(0);
+  });
+
   it("asks before an organization goes too, then schedules it", async () => {
     expect(await remove(outsider)).toMatchObject({ ok: false, reason: "confirm_organizations", organizations: [{ id: other.id }] });
     expect(await remove(outsider, [other.id])).toEqual({ ok: true });
