@@ -181,7 +181,7 @@ const faqs = [
     ...SHARED_PRICING_FAQS,
     {
         question: 'Is there a mobile app?',
-        answer: 'An iPhone and Android app is coming soon. Until then, Supercheck works in your phone\'s browser, and alerts and on-call pages reach you by email and in your chat channels.',
+        answer: 'An iPhone and Android app is coming soon. Until then, Supercheck works in your phone\'s browser, and on-call pages reach you by email, and in the chat channels you add to a policy.',
     },
     {
         question: 'Can I change plans?',
