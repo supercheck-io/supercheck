@@ -151,6 +151,9 @@ export type MonitorResultDetails = {
     totalTokens?: number;
     cost?: number;
   };
+  /** No location was left to run this check in: the row only says why. `statusBefore` is the monitor's status before such rows. */
+  notChecked?: boolean;
+  statusBefore?: MonitorStatus;
   [key: string]: unknown;
 };
 

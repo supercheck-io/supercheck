@@ -2,6 +2,7 @@ import { db } from "@/utils/db";
 import { statusPageComponents } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { notFoundIfDeleting } from "@/lib/deletion/visibility";
+import { checkedStatuses } from "@/lib/unchecked-monitors";
 
 export type ComponentStatus =
   | "operational"
@@ -45,9 +46,10 @@ export class StatusAggregationService {
       return "operational";
     }
 
+    const checked = await checkedStatuses(linked.filter(({ monitor }) => monitor.status === "down").map(({ monitorId }) => monitorId));
     return this.calculateFromMonitors(
       linked.map((association) => ({
-        status: association.monitor.status,
+        status: checked.get(association.monitorId) ?? association.monitor.status,
         weight: association.weight,
       })),
       component.aggregationMethod as AggregationMethod,

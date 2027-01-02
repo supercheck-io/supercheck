@@ -103,20 +103,18 @@ describe("monitor", () => {
     expect((await put(id, { name: "Anna", expectedUpdatedAt: loaded })).status).toBe(200);
   });
 
-  it.each([["was up", true], ["was never checked", false]])("counts failures in a row from the first when a monitor that %s finds no location to run in", async (_name, checked) => {
+  it.each([["was up", "up"], ["was never checked", "pending"]] as const)("counts no failure for a monitor that %s and finds no location to run in, and keeps its status before that", async (_name, before) => {
     const { id } = await seed();
-    await mockDatabase.update(schema.monitors).set({ config: { locationConfig: { enabled: true, locations: ["eu-central"], threshold: 50, strategy: "majority" } } }).where(eq(schema.monitors.id, id));
-    if (checked) await mockDatabase.insert(schema.monitorResults).values({ monitorId: id, checkedAt: new Date(Date.now() - 60_000), status: "up", isUp: true });
+    await mockDatabase.update(schema.monitors).set({ status: before, config: { locationConfig: { enabled: true, locations: ["eu-central"], threshold: 50, strategy: "majority" } } }).where(eq(schema.monitors.id, id));
+    if (before === "up") await mockDatabase.insert(schema.monitorResults).values({ monitorId: id, checkedAt: new Date(Date.now() - 60_000), status: "up", isUp: true });
     await recordSchedulingFailure(id, PROJECT_RESTRICTED_LOCATIONS_DISABLED_ERROR);
-    const down = and(eq(schema.monitorResults.monitorId, id), eq(schema.monitorResults.isUp, false));
-    await mockDatabase.update(schema.monitorResults).set({ alertsSentForFailure: 2 }).where(down);
     await recordSchedulingFailure(id, PROJECT_RESTRICTED_LOCATIONS_DISABLED_ERROR);
-    const failures = await mockDatabase
-      .select({ count: schema.monitorResults.consecutiveFailureCount, statusChanged: schema.monitorResults.isStatusChange, alerts: schema.monitorResults.alertsSentForFailure })
-      .from(schema.monitorResults)
-      .where(down)
-      .orderBy(schema.monitorResults.consecutiveFailureCount);
-    expect(failures).toEqual([{ count: 1, statusChanged: true, alerts: 2 }, { count: 2, statusChanged: false, alerts: 2 }]);
+    const rows = await mockDatabase.select().from(schema.monitorResults)
+      .where(and(eq(schema.monitorResults.monitorId, id), eq(schema.monitorResults.isUp, false))).orderBy(schema.monitorResults.checkedAt);
+    const unchecked = { consecutiveFailureCount: 0, alertsSentForFailure: 0, details: expect.objectContaining({ notChecked: true, superseded: true, statusBefore: before }) };
+    expect(rows).toEqual([expect.objectContaining({ ...unchecked, isStatusChange: true }), expect.objectContaining({ ...unchecked, isStatusChange: false })]);
+    // The same time in both says that this row set the status.
+    expect(await read(id)).toMatchObject({ status: "down", lastCheckAt: rows[1].checkedAt });
   });
 
   it("lets the same save be retried after its schedule could not be updated", async () => {

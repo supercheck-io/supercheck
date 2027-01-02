@@ -12,6 +12,7 @@ import {
   recoveryStillDue,
   type RecoveringMonitor,
 } from '../monitor-control/sequence-counters';
+import { statusToGoOnFrom } from './status-before-unchecked';
 import { markSuperseded, notSuperseded } from './superseded-result';
 import { DbService } from '../db/db.service';
 import * as schema from '../db/schema';
@@ -1396,7 +1397,7 @@ export class MonitorEvaluator {
         );
         if (superseded) return null;
       }
-      const previousStatus = monitor.status;
+      const previousStatus = await statusToGoOnFrom(tx, monitor);
       const evaluation: GroupAlertEvaluation = {
         previousStatus,
         currentStatus,
@@ -1420,10 +1421,10 @@ export class MonitorEvaluator {
         .update(schema.monitors)
         .set({
           // A monitor paused mid-cycle stays paused.
-          status: previousStatus === 'paused' ? 'paused' : currentStatus,
+          status: monitor.status === 'paused' ? 'paused' : currentStatus,
           lastCheckAt: checkedAt,
           lastStatusChangeAt:
-            previousStatus !== 'paused' && previousStatus !== currentStatus
+            monitor.status !== 'paused' && monitor.status !== currentStatus
               ? checkedAt
               : undefined,
           ...(evaluation.alertState

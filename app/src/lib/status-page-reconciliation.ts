@@ -1,4 +1,5 @@
 import { notFoundIfDeleting } from "@/lib/deletion/visibility";
+import { checkedStatuses } from "@/lib/unchecked-monitors";
 import { and, desc, eq, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { isMonitorInMaintenance } from "@/lib/maintenance/predicate";
@@ -487,10 +488,16 @@ async function reconcileBatch(): Promise<number | null> {
         ),
       ) : [], (entry) => entry.link.componentId);
     // Read after the lock: an edit that removed monitors and cleared suppression has committed by now.
-    const monitorsByComponent = Map.groupBy(read ? await tx.query.statusPageComponentMonitors.findMany({
+    const associations = read ? await tx.query.statusPageComponentMonitors.findMany({
       where: inArray(statusPageComponentMonitors.componentId, batchIds),
       with: { monitor: true },
-    }) : [], (association) => association.componentId);
+    }) : [];
+    // A monitor whose checks cannot run counts with the status it had before that: nobody saw an outage.
+    const checked = await checkedStatuses([...new Set(associations.filter(({ monitor }) => monitor.status === "down").map(({ monitorId }) => monitorId))], tx);
+    const monitorsByComponent = Map.groupBy(
+      associations.map((association) => ({ ...association, monitor: { ...association.monitor, status: checked.get(association.monitorId) ?? association.monitor.status } })),
+      (association) => association.componentId,
+    );
     for (const listed of components) {
       // Components without linked checks retain their manual status.
       const lockedComponent = lockedComponents.get(listed.id);
