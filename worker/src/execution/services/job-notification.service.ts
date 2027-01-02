@@ -45,6 +45,26 @@ function isCancelledRun(run: { errorDetails?: string | null }) {
   );
 }
 
+/** The longest row of passes that finished after `since`. Runs that say nothing do not end a row. */
+function passedInARow(
+  runs: {
+    status: string;
+    completedAt?: Date | null;
+    errorDetails?: string | null;
+  }[],
+  since: Date,
+): number {
+  let row = 0;
+  let longest = 0;
+  for (const run of runs) {
+    if (!run.completedAt || run.completedAt <= since || isCancelledRun(run))
+      continue;
+    if (run.status === 'passed') longest = Math.max(longest, ++row);
+    else if (run.status === 'failed' || run.status === 'error') row = 0;
+  }
+  return longest;
+}
+
 /** A run that started after this one has failed: that failure is the job's state now, so this pass recovers nothing. */
 function hasNewerFailure(
   runs: {
@@ -620,12 +640,8 @@ export class JobNotificationService {
             await this.dbService.getSuccessAlertedProviders(runId);
           sendTo = sendTo.filter((provider) => !alerted.has(provider.id));
         } else if (
-          latestRuns.filter(
-            (run) =>
-              run.status === 'passed' &&
-              !!run.completedAt &&
-              run.completedAt > redeliveredFor,
-          ).length >= (alertConfig.recoveryThreshold || 1)
+          passedInARow(latestRuns, redeliveredFor) >=
+          (alertConfig.recoveryThreshold || 1)
         ) {
           // The job has recovered since: that pass sent no resolve, so a page opened now would stay open.
           sendTo = sendTo.filter(

@@ -22,6 +22,10 @@ class SoleOwnerDuringUserDeletionError extends Error {
   constructor(readonly organization: { id: string; name: string }) { super("The user became the only owner of an organization with other members; nothing was deleted"); }
 }
 
+class LeftAloneDuringUserDeletionError extends Error {
+  constructor() { super("The user became the only member of an organization; nothing was deleted"); }
+}
+
 /** An organization with other members that this user is the only owner of: deleting the user would leave nobody to manage it. */
 export async function soleOwnedOrganization(userId: string, executor: Pick<typeof db, "select"> = db): Promise<{ id: string; name: string } | null> {
   const [row] = await executor
@@ -102,6 +106,8 @@ export async function deleteUserAccount(input: {
       await tx.select({ id: member.id }).from(member).where(eq(member.userId, userId)).orderBy(asc(member.id)).for("update");
       const soleOwned = await soleOwnedOrganization(userId, tx);
       if (soleOwned) throw new SoleOwnerDuringUserDeletionError(soleOwned);
+      // Or the last other member left meanwhile: that organization needs their yes too, and a deletion window of its own.
+      if ((await soleMemberOrganizations(userId, tx)).some((org) => !org.alreadyPending)) throw new LeftAloneDuringUserDeletionError();
 
       // 1. Delete API keys (onDelete: "no action" would block user deletion)
       await tx.delete(apikey).where(eq(apikey.referenceId, userId));
@@ -143,6 +149,7 @@ export async function deleteUserAccount(input: {
     });
   } catch (error) {
     if (error instanceof OrganizationCancelledDuringUserDeletionError) return { ok: false, reason: "organization_cancelled", message: error.message };
+    if (error instanceof LeftAloneDuringUserDeletionError) return { ok: false, reason: "confirm_organizations", organizations: await soleMemberOrganizations(userId) };
     if (error instanceof SoleOwnerDuringUserDeletionError) return { ok: false, reason: "sole_owner", organization: error.organization };
     throw error;
   }

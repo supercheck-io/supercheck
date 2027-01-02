@@ -454,8 +454,8 @@ export async function getOrganizationDeletionState(organizationId: string): Prom
 }
 
 /** Organizations whose only member is this user (deleted together with the user). */
-export async function soleMemberOrganizations(userId: string) {
-  const rows = await db.select({ id: organization.id, name: organization.name, subscriptionId: organization.subscriptionId, pending: organization.deletionRequestedAt })
+export async function soleMemberOrganizations(userId: string, executor: Pick<typeof db, "select"> = db) {
+  const rows = await executor.select({ id: organization.id, name: organization.name, subscriptionId: organization.subscriptionId, pending: organization.deletionRequestedAt })
     .from(member).innerJoin(organization, eq(member.organizationId, organization.id))
     .where(and(eq(member.userId, userId), sql`not exists (select 1 from member other where other.organization_id = ${member.organizationId} and other.user_id <> ${userId})`));
   return rows.map(({ subscriptionId, pending, ...org }) => ({ ...org, hasActiveSubscription: hasCancellableSubscription({ subscriptionId }), alreadyPending: !!pending }));

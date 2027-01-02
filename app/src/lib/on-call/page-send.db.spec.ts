@@ -276,6 +276,11 @@ describe("shift notices", () => {
       // The helper covers everything, but can be paged only for Payments.
       await cover(helper, "-1 hour", "5 hours");
       expect(await send(removed)).toBe("cancelled");
+      // The helper follows the owner here, and only for Payments: the owner's time has no end, as they go on for the other project.
+      await cover(helper, "1 hour", "5 hours");
+      expect(await send({ kind: "shift", userId: owner, scheduleId: schedule })).toBe("sent");
+      expect(mockSend.mock.calls.at(-1)![0].text).not.toContain("until");
+      await cover(helper, "-1 hour", "5 hours");
       await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${project}, ${helper}, 'project_editor', now())`;
       expect(await send(removed)).toBe("sent");
     } finally {

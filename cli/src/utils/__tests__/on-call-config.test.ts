@@ -82,6 +82,11 @@ describe('on-call as config', () => {
     expect(() => parse({ onCallSchedules: [daily] })).not.toThrow()
   })
 
+  it('accepts a pulled schedule that everyone has left', async () => {
+    const empty = onCallScheduleToDefinition({ ...schedule, members: [] })
+    expect(parse({ onCallSchedules: [empty] }).onCallSchedules![0]!.memberIds).toEqual([])
+  })
+
   it('sees a changed order of people, and not a changed order of services', async () => {
     const config = parse({
       onCallSchedules: [{ ...pulled.onCallSchedules[0], memberIds: [SAM, PRIYA] }],

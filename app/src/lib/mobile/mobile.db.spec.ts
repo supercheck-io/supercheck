@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import path from "node:path";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { eq, gt } from "drizzle-orm";
+import { and, eq, gt, ne, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
@@ -1285,6 +1285,21 @@ describe("deleting an account", () => {
     await mockDatabase.update(schema.member).set({ role: "org_admin" }).where(eq(schema.member.userId, owner));
     await mockDatabase.update(schema.member).set({ role: "org_owner" }).where(eq(schema.member.userId, viewer));
     expect(await remove(viewer)).toMatchObject({ ok: false, reason: "sole_owner", organization: { id: org.id } });
+    expect(await mockDatabase.select().from(schema.user).where(eq(schema.user.id, viewer))).toHaveLength(1);
+  });
+
+  it("asks again when the last other member hands over and leaves while the account is being deleted", async () => {
+    let removal!: ReturnType<typeof remove>;
+    await mockDatabase.transaction(async (tx) => {
+      await tx.select({ id: schema.organization.id }).from(schema.organization).where(eq(schema.organization.id, org.id)).for("update");
+      removal = remove(viewer);
+      for (let waiting = 0; !waiting; await new Promise((resolve) => setTimeout(resolve, 10))) {
+        [{ waiting }] = await mockDatabase.execute<{ waiting: number }>(sql`select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+      }
+      await tx.update(schema.member).set({ role: "org_owner" }).where(eq(schema.member.userId, viewer));
+      await tx.delete(schema.member).where(and(eq(schema.member.organizationId, org.id), ne(schema.member.userId, viewer)));
+    });
+    expect(await removal).toMatchObject({ ok: false, reason: "confirm_organizations", organizations: [{ id: org.id }] });
     expect(await mockDatabase.select().from(schema.user).where(eq(schema.user.id, viewer))).toHaveLength(1);
   });
 

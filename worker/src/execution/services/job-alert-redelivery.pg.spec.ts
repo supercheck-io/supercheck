@@ -370,6 +370,10 @@ suite('Job alerts after a worker crash (PostgreSQL)', () => {
     await newJob({ recoveryThreshold: 2 });
     await finish('failed');
     await worker().handleJobNotifications(await finish('passed'));
+    // Another failure in between: two passes, but never two in a row.
+    await worker().handleJobNotifications(await finish('failed'));
+    await worker().handleJobNotifications(await finish('passed'));
+    send.mockClear();
     await sweep();
     expect(sentTo()).toEqual(['slack', 'pd']);
   });
