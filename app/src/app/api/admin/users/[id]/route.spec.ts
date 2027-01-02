@@ -28,7 +28,7 @@ import { revokeUserApiCredentials } from "@/lib/security/password-reset-cleanup"
 import { leaveSchedules } from "@/lib/on-call/shift-changes";
 import { DELETE, POST, PUT } from "./route";
 // The deletion transaction locks the user's memberships, then checks for sole ownership again.
-const noMemberships = () => ({ from: () => ({ where: () => ({ orderBy: () => ({ for: async () => [] }) }), innerJoin: () => ({ where: () => ({ limit: async () => [], orderBy: () => ({ for: async () => [] }) }) }) }) });
+const noMemberships = () => ({ from: () => ({ where: () => ({ for: async () => [], orderBy: () => ({ for: async () => [] }) }), innerJoin: () => ({ where: () => ({ limit: async () => [], orderBy: () => ({ for: async () => [] }) }) }) }) });
 beforeEach(() => {
   jest.clearAllMocks();
   (readOrgPendingOn as jest.Mock).mockResolvedValue(true); // organizations this request scheduled are still pending
@@ -176,6 +176,8 @@ describe("organizations where the user is the only member", () => {
   });
 
   it("schedules the confirmed organizations for deletion (pending window), then deletes the user", async () => {
+    // Asked first before anything is scheduled, then again inside the deletion, when it is pending.
+    jest.mocked(soleMemberOrganizations).mockResolvedValueOnce([org]).mockResolvedValue([{ ...org, alreadyPending: true }]);
     jest.mocked(requestOrganizationDeletion).mockResolvedValue({ status: "requested", purgeAfter: new Date("2026-12-01T00:00:00Z"), deletionId: "d", billing: "none" });
     const response = await del({ confirmDeleteOrganizationIds: ["org-solo"] });
     expect(response.status).toBe(200);
