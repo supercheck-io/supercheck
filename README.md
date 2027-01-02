@@ -18,7 +18,7 @@ Supercheck brings Playwright test automation, k6 performance testing, uptime and
 
 - **Test automation:** browser, API, database, custom, agent (test your own AI agent), and k6 performance tests, with AI-assisted creation and failure analysis.
 - **Monitoring:** HTTP, website and SSL, ping, port, MCP and heartbeat monitors, AI endpoint checks, scheduled synthetic browser checks, and maintenance windows.
-- **On-call** (self-hosted: Supercheck 1.9.0 or later): rotating schedules shared by every project, cover for time off, and escalation policies that page the next person when nobody acknowledges an incident. Works from the web app, the CLI and MCP.
+- **On-call** (self-hosted: Supercheck 1.9.0 or later): rotating schedules shared by every project, cover for time off, and escalation policies that page the next person when nobody acknowledges an incident. Works from the web app, the CLI and MCP. The iPhone and Android app is coming soon.
 - **Investigation:** run logs, screenshots, traces, linked artifacts, and a read-only AI SRE Copilot and investigations over Supercheck evidence and the integrations you connect.
 - **Communication:** alerts through email, Slack, Discord, Telegram, Microsoft Teams, webhooks and paging service presets, plus public status pages and subscriber notifications.
 - **AI tools (MCP):** a remote MCP server with OAuth that lets Claude, Cursor, VS Code and other clients read a project, work incidents and maintenance windows, and start AI SRE analysis, with permissions you grant per project.
