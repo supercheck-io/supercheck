@@ -22,6 +22,10 @@ class SoleOwnerDuringUserDeletionError extends Error {
   constructor(readonly organization: { id: string; name: string }) { super("The user became the only owner of an organization with other members; nothing was deleted"); }
 }
 
+class LeftAloneDuringUserDeletionError extends Error {
+  constructor() { super("The user became the only member of an organization; nothing was deleted"); }
+}
+
 /** An organization with other members that this user is the only owner of: deleting the user would leave nobody to manage it. */
 export async function soleOwnedOrganization(userId: string, executor: Pick<typeof db, "select"> = db): Promise<{ id: string; name: string } | null> {
   const [row] = await executor
@@ -86,6 +90,8 @@ export async function deleteUserAccount(input: {
 
   try {
     await db.transaction(async (tx) => {
+      // One deletion of a person at a time: two share the lock on their row below, and would then wait for each other.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`user-deletion:${userId}`}))`);
       // Serialize departures from shared organizations before counting the remaining owners.
       await tx.select({ id: organization.id }).from(organization)
         .innerJoin(member, eq(member.organizationId, organization.id))
@@ -100,8 +106,12 @@ export async function deleteUserAccount(input: {
       // 0b. An ownership transfer can have made this user an owner since the caller's check. It locks the same member rows,
       // so once they are locked here the answer can't change before the user is gone.
       await tx.select({ id: member.id }).from(member).where(eq(member.userId, userId)).orderBy(asc(member.id)).for("update");
+      // The first sign-in creates an organization under this row's lock: wait for it, so the checks below see it.
+      await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("key share");
       const soleOwned = await soleOwnedOrganization(userId, tx);
       if (soleOwned) throw new SoleOwnerDuringUserDeletionError(soleOwned);
+      // Or the last other member left meanwhile: that organization needs their yes too, and a deletion window of its own.
+      if ((await soleMemberOrganizations(userId, tx)).some((org) => !org.alreadyPending)) throw new LeftAloneDuringUserDeletionError();
 
       // 1. Delete API keys (onDelete: "no action" would block user deletion)
       await tx.delete(apikey).where(eq(apikey.referenceId, userId));
@@ -143,6 +153,7 @@ export async function deleteUserAccount(input: {
     });
   } catch (error) {
     if (error instanceof OrganizationCancelledDuringUserDeletionError) return { ok: false, reason: "organization_cancelled", message: error.message };
+    if (error instanceof LeftAloneDuringUserDeletionError) return { ok: false, reason: "confirm_organizations", organizations: await soleMemberOrganizations(userId) };
     if (error instanceof SoleOwnerDuringUserDeletionError) return { ok: false, reason: "sole_owner", organization: error.organization };
     throw error;
   }

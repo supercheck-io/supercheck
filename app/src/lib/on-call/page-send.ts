@@ -325,10 +325,27 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
   const at = (date: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: rotation.timezone, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(date);
   const name = safeText(schedule.name, 100);
   const forSchedule = name ? ` for ${name}` : "";
-  const until = (shift: Shift) => { const end = offAt(rotation, shift); return end ? ` until ${at(end)}` : ""; };
+  // Per project, as pages are: who follows can be someone one of the projects cannot page, and then this person goes on there.
+  const paged = usedBy.length > 1
+    ? await Promise.all(usedBy.map(async (project) => ({ name: project.name, rotation: await loadRotation({ organizationId: delivery.organizationId, projectId: project.id }, delivery.scheduleId!, now) })))
+    : [{ name: usedBy[0]!.name, rotation }];
+  const offEverywhere = (shift: Shift) => {
+    const from = shift.startsAt > now ? shift.startsAt : now;
+    // Off for one project, they can be back on for another: go on until none of them pages this person.
+    for (let end = from; ; ) {
+      const ends = [rotation, ...paged.map((one) => one.rotation)].flatMap((one) => {
+        const own = one && onCallAt(one, end);
+        return own && own.userId === shift.userId ? [offAt(one, own)] : [];
+      });
+      if (!ends.length) return end;
+      if (ends.includes(null) || end.getTime() > from.getTime() + 30 * 86_400_000) return null;
+      end = new Date(Math.max(...ends.map(Number)));
+    }
+  };
+  const until = (shift: Shift) => { const end = offEverywhere(shift); return end ? ` until ${at(end)}` : ""; };
   const current = onCallAt(rotation, now);
   const fields = (shift: Shift) => {
-    const end = offAt(rotation, shift);
+    const end = offEverywhere(shift);
     return [
       ...(name ? [{ title: "Schedule", value: name }] : []),
       { title: "Starts", value: at(shift.startsAt) },
@@ -346,8 +363,9 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
     if (!from || !shiftEndsAt || shiftEndsAt <= now) return null;
     // Their own turn or other cover may follow within that time: it ends there. Given back meanwhile: nothing to tell.
     const start = from > now ? from : now;
-    const back = shiftsBetween(rotation, start, shiftEndsAt).find((s) => s.userId === userId);
-    const to = back?.startsAt ?? shiftEndsAt;
+    // Someone who covers only some of the projects leaves them on call for the others.
+    const back = [rotation, ...paged.map((one) => one.rotation)].flatMap((one) => (one && shiftsBetween(one, start, shiftEndsAt).find((s) => s.userId === userId)?.startsAt) ?? []);
+    const to = new Date(Math.min(shiftEndsAt.getTime(), ...back.map(Number)));
     if (to <= start) return null;
     return {
       title: "Your on-call shift changed", message: `You are no longer on call${forSchedule} ${from > now ? `from ${at(from)} ` : ""}until ${at(to)}. Supercheck does not page you for it in that time.`, url,
@@ -368,18 +386,17 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
   if (delivery.kind === "shift" && delivery.shiftStartsAt) {
     // Their time can end at another moment in each project.
     const ends = new Map<string, string[]>();
-    for (const project of usedBy) {
-      const paged = await loadRotation({ organizationId: delivery.organizationId, projectId: project.id }, delivery.scheduleId!, now);
-      const shift = paged && onCallAt(paged, now);
-      if (!paged || shift?.userId !== userId) continue;
-      const end = offAt(paged, shift);
+    for (const project of paged) {
+      const shift = project.rotation && onCallAt(project.rotation, now);
+      if (!project.rotation || shift?.userId !== userId) continue;
+      const end = offAt(project.rotation, shift);
       const until = end ? ` until ${at(end)}` : "";
       ends.set(until, [...(ends.get(until) ?? []), safeText(project.name, 100) ?? ""]);
     }
     if (!ends.size) return null;
     const places = [...ends].map(([until, names]) => names.join(", ") + until).join("; ");
     return {
-      title: "You are on call now", message: `You are on call${forSchedule} in ${places}, because someone else can no longer be paged there. Supercheck pages you when an incident needs someone.`, url,
+      title: "You are on call now", message: `You are on call${forSchedule} in ${places}, because the person whose turn it is cannot be paged there. Supercheck pages you when an incident needs someone.`, url,
       fields: [...(name ? [{ title: "Schedule", value: name }] : []), { title: "Projects", value: places }], sound: "normal",
     };
   }

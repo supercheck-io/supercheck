@@ -414,9 +414,17 @@ describe("status page service", () => {
       expect(await setStatusPagePublished(ctx, pageId, "published")).toMatchObject({ ok: false, code: "validation" });
     });
 
+    /** What the page's row says once it is locked, whatever was read before. */
+    const lockedAs = (status: string) => {
+      const row = makeChain();
+      (row.for as jest.Mock).mockResolvedValueOnce([{ status }]);
+      txSelect.mockReturnValueOnce(row);
+    };
+
     it("archives via the unpublish path and audits as archived", async () => {
       pageFindFirst.mockResolvedValue({ id: pageId });
       chainResult.value = [{ id: pageId, name: "n", subdomain: "s", status: "archived" }];
+      lockedAs("draft");
       const chain = makeChain();
       update.mockReturnValueOnce(chain);
       const result = await setStatusPagePublished(ctx, pageId, "archived");
@@ -430,17 +438,23 @@ describe("status page service", () => {
     it("sends the closing notice when a published page is unpublished", async () => {
       pageFindFirst.mockResolvedValue({ id: pageId, status: "published" });
       chainResult.value = [{ id: pageId, name: "n", subdomain: "s", status: "draft" }];
-      update.mockReturnValueOnce(makeChain());
+      lockedAs("published");
       expect((await setStatusPagePublished(ctx, pageId, "draft")).ok).toBe(true);
+      expect(notifyStatusPageClosed).toHaveBeenCalledWith(pageId);
+    });
+
+    it("sends the closing notice for a page that was published after it was read", async () => {
+      pageFindFirst.mockResolvedValue({ id: pageId, status: "draft" });
+      chainResult.value = [{ id: pageId, name: "n", subdomain: "s", status: "archived" }];
+      lockedAs("published");
+      expect((await setStatusPagePublished(ctx, pageId, "archived")).ok).toBe(true);
       expect(notifyStatusPageClosed).toHaveBeenCalledWith(pageId);
     });
 
     it("sends no closing notice when a concurrent unpublish already took the page offline", async () => {
       pageFindFirst.mockResolvedValue({ id: pageId, status: "published" });
       chainResult.value = [{ id: pageId, name: "n", subdomain: "s", status: "draft" }];
-      const lost = makeChain();
-      (lost.returning as jest.Mock).mockResolvedValueOnce([]); // the guarded update matches no published row
-      update.mockReturnValueOnce(lost).mockReturnValueOnce(makeChain());
+      lockedAs("draft");
       expect((await setStatusPagePublished(ctx, pageId, "draft")).ok).toBe(true);
       expect(notifyStatusPageClosed).not.toHaveBeenCalled();
     });

@@ -170,6 +170,12 @@ describe("shift notices", () => {
     expect(mockSend.mock.calls[0]![0].text.replace(/,/g, "")).toContain(`until ${inBerlin(78).replace(/,/g, "")}`);
   });
 
+  it("says when cover of more than a month ends", async () => {
+    await cover(owner, "-1 hour", "35 days");
+    expect(await send({ kind: "shift", userId: owner, scheduleId: schedule })).toBe("sent");
+    expect(mockSend.mock.calls[0]![0].text).toContain("until");
+  });
+
   it("marks a test as a test", async () => {
     await send({ kind: "test", userId: owner });
     expect(mockSend.mock.calls[0]![0]).toMatchObject({ subject: "[Supercheck] Test page: on-call works", text: expect.stringMatching(/Nothing is broken, and there is nothing to\s+acknowledge/) });
@@ -260,6 +266,43 @@ describe("shift notices", () => {
       await client`DELETE FROM on_call_overrides`;
       await client`DELETE FROM projects WHERE id = ${second}`;
       await client`DELETE FROM "user" WHERE id IN (${helper}, ${later})`;
+    }
+  });
+
+  it("tells nobody their shift was removed while another project still pages them", async () => {
+    const [second, helper, other, policy] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    await client`INSERT INTO projects (id, organization_id, name) VALUES (${second}, ${org}, 'Payments')`;
+    await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${helper}, 'helper', 'helper@example.test', true, now(), now())`;
+    await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${helper}, 'project_editor', now())`;
+    await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${second}, ${helper}, 'project_editor', now())`;
+    await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps) VALUES (${policy}, ${org}, ${second}, 'Payments', ${JSON.stringify([{ targetType: "schedule", targetId: schedule, waitMinutes: 5 }])}::text::jsonb)`;
+    await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${schedule}, ${owner}, 0)`;
+    const removed = { kind: "removed" as const, userId: owner, scheduleId: schedule, shiftStartsAt: new Date(), shiftEndsAt: new Date(Date.now() + 3_600_000) };
+    try {
+      // The helper covers everything, but can be paged only for Payments.
+      await cover(helper, "-1 hour", "5 hours");
+      expect(await send(removed)).toBe("cancelled");
+      // The helper follows the owner here, and only for Payments: the owner's time has no end, as they go on for the other project.
+      await cover(helper, "1 hour", "5 hours");
+      expect(await send({ kind: "shift", userId: owner, scheduleId: schedule })).toBe("sent");
+      expect(mockSend.mock.calls.at(-1)![0].text).not.toContain("until");
+      // Off for Payments for an hour, then for the other project: never off for both, so again no end.
+      await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${other}, 'other', 'other@example.test', true, now(), now())`;
+      await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${other}, 'project_editor', now())`;
+      await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${project}, ${other}, 'project_editor', now())`;
+      await cover(helper, "1 hour", "2 hours");
+      await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${schedule}, ${other}, now() + interval '2 hours', now() + interval '3 hours')`;
+      expect(await send({ kind: "shift", userId: owner, scheduleId: schedule })).toBe("sent");
+      expect(mockSend.mock.calls.at(-1)![0].text).not.toContain("until");
+      await client`DELETE FROM on_call_overrides`;
+      await cover(helper, "-1 hour", "5 hours");
+      await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${project}, ${helper}, 'project_editor', now())`;
+      expect(await send(removed)).toBe("sent");
+    } finally {
+      await client`DELETE FROM on_call_overrides`;
+      await client`DELETE FROM on_call_schedule_members`;
+      await client`DELETE FROM projects WHERE id = ${second}`;
+      await client`DELETE FROM "user" WHERE id IN (${helper}, ${other})`;
     }
   });
 

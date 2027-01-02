@@ -35,7 +35,7 @@ Minimum versions (`supercheck --version`):
 - **0.7.0** (needs Supercheck 1.7.0): `incident note`, `incident status`, `incident postmortem-save`, `heartbeat ping --exit-code`, heartbeat `--cron` and `--timezone`.
 - **0.8.0** (needs Supercheck 1.8.0): `deployments`, `status-incident`, `incident resolve --publish`, `maintenance create --start now`, and the `monitor create`/`update` location, SSL, request and alert flags.
 - **0.9.0:** `tag update`, and `var upload` replaces an existing file variable.
-- **Newer than 0.9.0 (not released yet):** `completion`, `job get --include-script`, `job keys delete --force`, `monitor create`/`update --runbook-url`, `monitor update --port` and `--test-id`, `monitor update --protocol` for port checks, service names in `maintenance --service`, the `on-call` commands, and `incident paging`, `incident escalate` and `incident pass`. The on-call and paging commands also need Supercheck 1.9.0.
+- **0.10.0:** `completion`, `job get --include-script`, `job keys delete --force`, `monitor create`/`update --runbook-url`, `monitor update --port` and `--test-id`, `monitor update --protocol` for port checks, service names in `maintenance --service`, the `on-call` commands, and `incident paging`, `incident escalate` and `incident pass`. The on-call and paging commands also need Supercheck 1.9.0.
 
 ## Common tasks
 
@@ -424,7 +424,7 @@ Without `alertConfig`, a monitor opens incidents on failure (`sev2`, auto-resolv
 | `--slow-ms` | No | — | `mcp_server`: warn if slower than this many ms for 3 checks in a row (100-60000) |
 | `--dry-run` | No | — | Preview without creating |
 
-**Locations.** Pass `--location <code>` once per location, or a comma list (`--location eu-central,us-east`), and `--location-strategy all|majority|any` (default `majority`). On update, `--location` replaces the list; `--location-strategy` alone changes the rule of a monitor that already has locations. Find codes with `supercheck locations` (the locations enabled for your project). Codes are checked against that list before anything is sent; if the list cannot be loaded, or with `--dry-run`, the check is skipped and the server validates on save. Heartbeat monitors take no location. The same settings in `supercheck.config.ts`:
+**Locations.** Pass `--location <code>` once per location, or a comma list (`--location eu-central,us-east`), and `--location-strategy all|majority|any` (default `majority`). On update, `--location` replaces the list; `--location-strategy` alone changes the rule of a monitor that already has locations. Find codes with `supercheck locations` (every location that is switched on). Codes are checked against that list before anything is sent; if the list cannot be loaded, or with `--dry-run`, the check is skipped and the server validates on save. Heartbeat monitors take no location. The same settings in `supercheck.config.ts`:
 
 ```ts
 config: {

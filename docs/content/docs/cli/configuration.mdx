@@ -248,7 +248,7 @@ Omitting `description`, `cronSchedule` or `alertConfig` leaves the remote value 
 | `frequencyMinutes` | `number` | Check interval in minutes; for `heartbeat`, the expected ping interval (1 to 44640, 31 days) |
 | `enabled` | `boolean` | Whether the monitor is active |
 | `config` | `object` | Monitor-specific config (`method`, `timeoutSeconds` (at most 300), `expectedStatusCodes`, `locationConfig`, `auth`, `aiEndpoint`, `mcp`; `port` and `protocol` (`tcp` or `udp`) for port checks, both required; `heartbeat.graceMinutes`, `heartbeat.cron` and `heartbeat.timezone` for heartbeat monitors) |
-| `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs), `alertOnFailure`, `alertOnRecovery`, `alertOnTimeout`, `alertOnSslExpiration`, `failureThreshold` (1 to 100; default 1, or 2 for `mcp_server`; new monitors in the app start at 2, except `heartbeat`), `recoveryThreshold` (1 to 100; default 1), `customMessage` (replaces the text of failure and SSL expiry alerts), `warnings`. Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident`, `runbookUrl` (see below) |
+| `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs), `alertOnFailure`, `alertOnRecovery`, `alertOnTimeout`, `alertOnSslExpiration`, `failureThreshold` (1 to 100; default 1, or 2 for `mcp_server`; new monitors in the app start at 2, or 3 for agent tests, except `heartbeat`), `recoveryThreshold` (1 to 100; default 1), `customMessage` (replaces the text of failure and SSL expiry alerts), `warnings`. Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident`, `runbookUrl` (see below) |
 | `tags` | `string[]` | Tag names assigned to the monitor (max 10). Omit to leave remote tags unchanged; names compare case-insensitively and must exist in the project or under `tags[]` |
 
 Jobs have no `tags` field; a config containing one fails validation.
@@ -344,7 +344,7 @@ Remote requirements are compared, and pruned by `deploy --delete`, only when the
 </Accordion>
 <Accordion title="onCallSchedules[] and escalationPolicies[]" id="oncall">
 
-Needs a CLI newer than 0.9.0 and Supercheck 1.9.0 or later. CLI 0.9.0 rejects a config with these keys.
+Needs CLI 0.10.0 or later and Supercheck 1.9.0 or later. CLI 0.9.0 rejects a config with these keys.
 
 ```ts
 onCallSchedules: [
@@ -412,7 +412,7 @@ Remote schedules and policies are compared only when the config has an `onCallSc
 | `id` | `string` | Database UUID (present for existing resources, omit for new) |
 | `name` | `string` | Status page display name (max 255 characters) |
 | `subdomain` | `string` | Read-only. Written by `pull`, never compared or sent (the server generates it) |
-| `address` | `string` | Name before the status page domain, such as `acme-status`: 3 to 40 lowercase letters, numbers or hyphens. Unique across Supercheck, and [some names are reserved](/docs/app/communicate/status-pages#address). Needs a CLI newer than 0.9.0 |
+| `address` | `string` | Name before the status page domain, such as `acme-status`: 3 to 40 lowercase letters, numbers or hyphens. Unique across Supercheck, and [some names are reserved](/docs/app/communicate/status-pages#address). Needs CLI 0.10.0 or later |
 | `status` | `string` | `draft`, `published`, `archived` |
 | `headline` | `string` | Public page headline (max 255 characters) |
 | `description` | `string` | Public description text (max 2000 characters) |
@@ -492,7 +492,7 @@ Deploys record server-assigned IDs and names of managed resources in `supercheck
 Names never establish ownership. If a same-name remote resource has no ID in the config or state file, `diff` and `deploy` stop and show its ID. To adopt it, set it as `id`, or for a test put it in the file name: `login.<id>.pw.ts`.
 
 - Renaming an ID-less non-test resource creates a separate one, and the old one remains unless you use `--delete`.
-- A renamed or moved test file keeps its test when the title is unchanged, the old file is gone and the state file knows the old path. If you change the title too, it is a new test. Update jobs that list the old path.
+- A renamed or moved test file keeps its test when its title and test type are unchanged, the old file is gone and the state file knows the old path. If you change the title too, it is a new test. Update jobs that list the old path.
 - Deploy does not rename local test files.
 
 </Accordion>

@@ -28,7 +28,7 @@ import { revokeUserApiCredentials } from "@/lib/security/password-reset-cleanup"
 import { leaveSchedules } from "@/lib/on-call/shift-changes";
 import { DELETE, POST, PUT } from "./route";
 // The deletion transaction locks the user's memberships, then checks for sole ownership again.
-const noMemberships = () => ({ from: () => ({ where: () => ({ orderBy: () => ({ for: async () => [] }) }), innerJoin: () => ({ where: () => ({ limit: async () => [], orderBy: () => ({ for: async () => [] }) }) }) }) });
+const noMemberships = () => ({ from: () => ({ where: () => ({ for: async () => [], orderBy: () => ({ for: async () => [] }) }), innerJoin: () => ({ where: () => ({ limit: async () => [], orderBy: () => ({ for: async () => [] }) }) }) }) });
 beforeEach(() => {
   jest.clearAllMocks();
   (readOrgPendingOn as jest.Mock).mockResolvedValue(true); // organizations this request scheduled are still pending
@@ -37,6 +37,7 @@ beforeEach(() => {
     .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ id: "0c11ab1e-7460-5139-b3b8-920f69f95082", email: "target@example.test" }] }) }) })
     .mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [] }) }) }) }); // no sole-owned organizations
   const tx = {
+    execute: jest.fn(), // the lock on this person's deletion
     select: noMemberships,
     delete: () => ({ where: async () => undefined }),
     update: () => ({ set: () => ({ where: async () => undefined }) }),
@@ -53,6 +54,7 @@ it("records the administrator and deleted account inside the deletion transactio
 it("removes the user's verification rows (trusted devices, second-factor challenges) in the same transaction", async () => {
   const deleted: unknown[] = [];
   (db.transaction as jest.Mock).mockImplementation(async (fn) => fn({
+    execute: jest.fn(), // the lock on this person's deletion
     select: noMemberships,
     delete: (table: unknown) => { deleted.push(table); return { where: async () => undefined }; },
     update: () => ({ set: () => ({ where: async () => undefined }) }),
@@ -68,6 +70,7 @@ it("removes the user from on-call schedules inside the transaction before deleti
   let txSeen: unknown;
   (db.transaction as jest.Mock).mockImplementation(async (fn) => {
     const tx = {
+      execute: jest.fn(), // the lock on this person's deletion
       select: noMemberships,
       delete: (table: unknown) => { events.push(table === user ? "delete-user" : "delete-other"); return { where: async () => undefined }; },
       update: () => ({ set: () => ({ where: async () => undefined }) }),
@@ -176,6 +179,8 @@ describe("organizations where the user is the only member", () => {
   });
 
   it("schedules the confirmed organizations for deletion (pending window), then deletes the user", async () => {
+    // Asked first before anything is scheduled, then again inside the deletion, when it is pending.
+    jest.mocked(soleMemberOrganizations).mockResolvedValueOnce([org]).mockResolvedValue([{ ...org, alreadyPending: true }]);
     jest.mocked(requestOrganizationDeletion).mockResolvedValue({ status: "requested", purgeAfter: new Date("2026-12-01T00:00:00Z"), deletionId: "d", billing: "none" });
     const response = await del({ confirmDeleteOrganizationIds: ["org-solo"] });
     expect(response.status).toBe(200);

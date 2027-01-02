@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import path from "node:path";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { eq, gt } from "drizzle-orm";
+import { and, eq, gt, ne, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
@@ -1286,6 +1286,54 @@ describe("deleting an account", () => {
     await mockDatabase.update(schema.member).set({ role: "org_owner" }).where(eq(schema.member.userId, viewer));
     expect(await remove(viewer)).toMatchObject({ ok: false, reason: "sole_owner", organization: { id: org.id } });
     expect(await mockDatabase.select().from(schema.user).where(eq(schema.user.id, viewer))).toHaveLength(1);
+  });
+
+  it("asks again when the last other member hands over and leaves while the account is being deleted", async () => {
+    let removal!: ReturnType<typeof remove>;
+    await mockDatabase.transaction(async (tx) => {
+      await tx.select({ id: schema.organization.id }).from(schema.organization).where(eq(schema.organization.id, org.id)).for("update");
+      removal = remove(viewer);
+      for (let waiting = 0; !waiting; await new Promise((resolve) => setTimeout(resolve, 10))) {
+        [{ waiting }] = await mockDatabase.execute<{ waiting: number }>(sql`select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+      }
+      await tx.update(schema.member).set({ role: "org_owner" }).where(eq(schema.member.userId, viewer));
+      await tx.delete(schema.member).where(and(eq(schema.member.organizationId, org.id), ne(schema.member.userId, viewer)));
+    });
+    expect(await removal).toMatchObject({ ok: false, reason: "confirm_organizations", organizations: [{ id: org.id }] });
+    expect(await mockDatabase.select().from(schema.user).where(eq(schema.user.id, viewer))).toHaveLength(1);
+  });
+
+  it("asks again when the first sign-in creates an organization while the account is being deleted", async () => {
+    await mockDatabase.delete(schema.member).where(eq(schema.member.userId, viewer));
+    let removal!: ReturnType<typeof remove>;
+    const created = await mockDatabase.transaction(async (tx) => {
+      await tx.select({ id: schema.user.id }).from(schema.user).where(eq(schema.user.id, viewer)).for("update");
+      const [own] = await tx.insert(schema.organization).values({ name: "Own", createdAt: new Date() }).returning();
+      await tx.insert(schema.member).values({ organizationId: own.id, userId: viewer, role: "org_owner", createdAt: new Date() });
+      removal = remove(viewer);
+      for (let waiting = 0; !waiting; await new Promise((resolve) => setTimeout(resolve, 10))) {
+        [{ waiting }] = await mockDatabase.execute<{ waiting: number }>(sql`select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+      }
+      return own;
+    });
+    expect(await removal).toMatchObject({ ok: false, reason: "confirm_organizations", organizations: [{ id: created.id }] });
+    expect(await mockDatabase.select().from(schema.user).where(eq(schema.user.id, viewer))).toHaveLength(1);
+  });
+
+  it("lets two requests to delete the same account finish", async () => {
+    const [entry] = await mockDatabase.insert(schema.auditLogs).values({ userId: outsider, action: "sign_in" }).returning();
+    await mockDatabase.delete(schema.member).where(eq(schema.member.userId, outsider));
+    let removals!: Promise<unknown>;
+    await mockDatabase.transaction(async (tx) => {
+      // Holds both where they would already share the lock on the person.
+      await tx.select({ id: schema.auditLogs.id }).from(schema.auditLogs).where(eq(schema.auditLogs.id, entry.id)).for("update");
+      removals = Promise.all([remove(outsider), remove(outsider)]);
+      for (let waiting = 0; waiting < 2; await new Promise((resolve) => setTimeout(resolve, 10))) {
+        [{ waiting }] = await mockDatabase.execute<{ waiting: number }>(sql`select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+      }
+    });
+    expect(await removals).toEqual([{ ok: true }, { ok: true }]);
+    expect(await mockDatabase.select().from(schema.user).where(eq(schema.user.id, outsider))).toHaveLength(0);
   });
 
   it("asks before an organization goes too, then schedules it", async () => {

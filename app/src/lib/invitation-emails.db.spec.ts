@@ -10,6 +10,7 @@ import { eq, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/invite/[token]/route";
+import { logAuditEvent } from "./audit-logger";
 import { sendInvitationReminders, sendJoinedNotes } from "./invitation-emails";
 
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
@@ -244,6 +245,18 @@ describe("reminder", () => {
     await running;
     expect(mockSend).not.toHaveBeenCalled();
     expect(logs.join("\n")).not.toContain("failed:");
+  });
+
+  it("is left out for a day after the invitation was sent again by hand", async () => {
+    const at = await team();
+    const resent = await invite(at);
+    const other = await invite(at);
+    await logAuditEvent({ userId: at.inviterId, organizationId: at.orgId, action: "invitation_resent", resource: "invitation", resourceId: resent.id, success: true });
+    await remind();
+    expect(recipients()).toEqual([other.email]);
+    await mockDatabase.update(schema.auditLogs).set({ createdAt: inHours(-25) });
+    await remind();
+    expect(recipients()).toEqual([other.email, resent.email].sort());
   });
 
   it("is sent again only for a new expiry date", async () => {

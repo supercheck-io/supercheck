@@ -11,7 +11,7 @@ On-call pages people one step at a time, until someone acknowledges the incident
 When something breaks, one named person is paged. If they don't answer, the next person is. It goes on until someone says "I have it".
 
 <Callout>
-On a self-hosted install, on-call needs Supercheck 1.9.0 or later. The `supercheck on-call` commands need a CLI newer than 0.9.0.
+On a self-hosted install, on-call needs Supercheck 1.9.0 or later. The `supercheck on-call` commands need CLI 0.10.0 or later.
 </Callout>
 
 <Explainer {...onCallExplainer} />
@@ -125,7 +125,7 @@ Adding a severity also pages open unacknowledged incidents of that severity from
 <Step>
 ### Send a test page
 
-Select **Send test page** on the policy. Everyone it would page now gets a test email, and an alarm on their phone if they use the mobile app. If the policy [calls people](#phone-calls), they also get a test call. Channels and the next person in turn are skipped. A project can send 5 test pages in 10 minutes.
+Select **Send test page** on the policy. Everyone it would page now gets a test email. Phones signed in to the [mobile app](#pages-on-your-phone), which is coming soon, ring too. If the policy [calls people](#phone-calls), they also get a test call. Channels and the next person in turn are skipped. A project can send 5 test pages in 10 minutes.
 </Step>
 </Steps>
 
@@ -151,7 +151,7 @@ To add it, select **Add cover** or a day in the calendar. Where covers overlap, 
 | **Not used** | No policy uses it yet, so it pages nobody. |
 | **Needs a change** | Someone in the rotation cannot work on incidents in a project that uses it. That project's pages go to the next person. Edit the schedule to replace them. |
 
-Once a policy uses the schedule, people get an email, and an alert in the mobile app:
+Once a policy uses the schedule, people get an email, and an alert in the [mobile app](#pages-on-your-phone) once it is available:
 
 - up to a day before their shift, and when it starts
 - when someone else gives them cover that starts more than a day from now
@@ -210,7 +210,7 @@ The incident's **Paging** card shows who was paged, who is next and when. If you
 
 ## Pages on your phone
 
-The mobile app works with Supercheck Cloud and with [your own server](/docs/app/deployment/self-hosted#mobile-app). It is not in the app stores yet. Until you are signed in to it, pages reach you by email only, and **On-call** says so on your schedule. Set your phone to play a loud sound for emails from Supercheck. A self-hosted server can also [call people](#phone-calls) who do not answer. When you are signed in to the app, a page also goes to your phone:
+The iPhone and Android app is coming soon. It works with Supercheck Cloud and with [your own server](/docs/app/deployment/self-hosted#mobile-app). Until you are signed in to it, pages reach you by email only, and **On-call** says so on your schedule. Set your phone to play a loud sound for emails from Supercheck. A self-hosted server can also [call people](#phone-calls) who do not answer. When you are signed in to the app, a page also goes to your phone:
 
 - It rings like an alarm, also in quiet hours and for projects you turned off.
 - It rings again every minute until someone acknowledges or the next step starts. The rest of the team gets a normal alert.

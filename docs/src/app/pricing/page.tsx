@@ -180,6 +180,10 @@ const faqs = [
     ...trialFaqs(),
     ...SHARED_PRICING_FAQS,
     {
+        question: 'Is there a mobile app?',
+        answer: 'An iPhone and Android app is coming soon. Until then, Supercheck works in your phone\'s browser, and on-call pages reach you by email, and in the chat channels you add to a policy.',
+    },
+    {
         question: 'Can I change plans?',
         answer: 'You can change plans in the billing portal. Review the effective date and any prorated charge before confirming. If the new plan has lower limits, the newest monitors and published status pages above them are paused or archived; nothing is deleted, and you can choose which ones run by pausing others first.',
     },

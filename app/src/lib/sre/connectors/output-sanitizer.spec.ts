@@ -271,6 +271,13 @@ describe("redactConnectorText secret shapes", () => {
     expect(redactConnectorText(input)).toBe(expected);
   });
 
+  it("redacts a number, also in a quoted JSON string, and keeps counts", () => {
+    expect(redactConnectorText('{"password":482917,"pin":1,"token_count":5}')).toBe('{"password":"[REDACTED]","pin":1,"token_count":5}');
+    expect(redactConnectorText('[{"name":"DB_PASSWORD","value":482917},{"value":482917,"name":"DB_PASSWORD"},{"name":"RETRIES","value":3}]')).toBe('[{"name":"DB_PASSWORD","value":"[REDACTED]"},{"value":"[REDACTED]","name":"DB_PASSWORD"},{"name":"RETRIES","value":3}]');
+    const quoted = String.raw`{\"password\": 482917, \"retries\": 3}`;
+    expect(redactConnectorText(quoted)).toBe(String.raw`{\"password\": \"[REDACTED]\", \"retries\": 3}`);
+  });
+
   it("keeps JSON fields whose names only contain a secret word", () => {
     const json = '{"tokenizer":"gpt","token_count":"5","secret_name":"db"}';
     expect(redactConnectorText(json)).toBe(json);

@@ -103,6 +103,9 @@ export function deployedResources(configPath?: string | null): (item: Pick<Local
   return (item) => item.id !== undefined || known.has(key(item.type, item.name))
 }
 
+/** A file without `@type` says only whether it is a k6 script, and its deploy leaves the type of the test alone. */
+const sameTestType = (remote: unknown, local: unknown) => (local === undefined ? remote !== 'k6' : (remote ?? 'playwright') === local)
+
 export function managedState(client: ApiClient, context: ProjectContext, configPath?: string | null) {
   const path = statePath(configPath)
   let state: z.infer<typeof stateSchema>
@@ -154,7 +157,7 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
       for (const item of resolved) {
         const title = item.definition.title
         if (item.type !== 'test' || item.id || resolved.filter((other) => other.type === 'test' && !other.id && other.definition.title === title).length !== 1) continue
-        const matches = orphans.filter(({ id }) => remote.some((test) => test.type === 'test' && test.id === id && test.name === title && (test.raw.testType === 'k6') === (item.definition.testType === 'k6')))
+        const matches = orphans.filter(({ id }) => remote.some((test) => test.type === 'test' && test.id === id && test.name === title && sameTestType(test.raw.testType, item.definition.testType)))
         if (matches.length !== 1) continue
         item.id = matches[0].id
         retiredAliases.add(matches[0].alias)

@@ -42,7 +42,11 @@ export async function notifyStatusPageClosed(statusPageId: string): Promise<void
     for (const subscriber of subscribers) {
       let ok = false;
       try {
-        // A long list takes minutes to send: someone who unsubscribed meanwhile gets nothing more.
+        // A long list takes minutes to send: the page can be live again, and someone who unsubscribed meanwhile gets nothing more.
+        if (await db.query.statusPages.findFirst({ where: and(eq(statusPages.id, statusPageId), eq(statusPages.status, "published")), columns: { id: true } })) {
+          console.log("[Status page closed] Stopped: the page is published again");
+          return;
+        }
         if (!(await db.query.statusPageSubscribers.findFirst({ where: and(active, eq(statusPageSubscribers.id, subscriber.id)), columns: { id: true } }))) {
           left++;
           continue;

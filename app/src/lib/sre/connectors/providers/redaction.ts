@@ -44,6 +44,15 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
     /((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}(?:token|(?:api|access|private|secret|signing|encryption|master|account|license)[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*\2")[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)/gi,
     '$1[REDACTED]$2"',
   ],
+  // A number as the value, such as a PIN.
+  [
+    /("[A-Za-z0-9_-]{0,40}(?:token|(?:api|access|private|secret|signing|encryption|master|account|license)[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)"\s*:\s*)-?\d[\d.eE+-]*/gi,
+    '$1"[REDACTED]"',
+  ],
+  [
+    /((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}(?:token|(?:api|access|private|secret|signing|encryption|master|account|license)[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*)-?\d[\d.eE+-]*/gi,
+    '$1$2"[REDACTED]$2"',
+  ],
   // Lists of such values, mostly cookies, as header dumps write them, also inside a quoted JSON string or cut off at the end.
   [
     /("[A-Za-z0-9_-]{0,40}(?:token|(?:api|access|private|secret|signing|encryption|master|account|license)[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)"\s*:\s*)\[\s*(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)[\s,]*)+\]?/gi,
@@ -55,7 +64,7 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   ],
   // {"name":"DB_PASSWORD","value":"..."} pairs, as Kubernetes and CI tools list variables and browsers list headers; also inside a quoted JSON string or cut off at the end.
   [
-    /("(?:name|key)"\s*:\s*"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)"\s*,\s*"value"\s*:\s*)"(?:\\.|[^"\\])*(?:"|\\?$)/gi,
+    /("(?:name|key)"\s*:\s*"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)"\s*,\s*"value"\s*:\s*)(?:"(?:\\.|[^"\\])*(?:"|\\?$)|-?\d[\d.eE+-]*)/gi,
     '$1"[REDACTED]"',
   ],
   [
@@ -64,7 +73,7 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   ],
   // The same pair with its value first.
   [
-    /("value"\s*:\s*)"(?:\\.|[^"\\])*"(?=\s*,\s*"(?:name|key)"\s*:\s*"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)")/gi,
+    /("value"\s*:\s*)(?:"(?:\\.|[^"\\])*"|-?\d[\d.eE+-]*)(?=\s*,\s*"(?:name|key)"\s*:\s*"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)")/gi,
     '$1"[REDACTED]"',
   ],
   // The same pair in YAML.

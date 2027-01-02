@@ -52,6 +52,8 @@ describe("splunk provider", () => {
     'index=main "starttime=1700000000"',
     'index=main "job hoursago=5 done" error',
     'index=main "a | b earliest=5" error',
+    'index=main "[billing]" "job hoursago=5 done"',
+    `index=main "O'Brien" "job hoursago=5 done"`,
     "index=main | eval hoursago=5 | stats count",
     "index=main | where daysago=3",
     'index=main | eval note="x | y", latest=5 | stats count',
@@ -69,6 +71,9 @@ describe("splunk provider", () => {
     // A subsearch hands its fields, and the text of a "search" field, to the outer search.
     ["index=main [search index=a | eval earliest=0, daysago=90 | return earliest daysago]", "search index=main [search index=a | eval | return earliest daysago]"],
     ['index=main [| makeresults | eval search="earliest=-30d now" | return $search]', 'search index=main [| makeresults | eval search=" now" | return $search]'],
+    // Removing a value that holds a quote moves the later quotes, so this bracket is outside them afterwards.
+    ['index=a earliest=1" [ search index=a | eval earliest=0 | return earliest ] earliest=1"', "search index=a [ search index=a | eval | return earliest ]"],
+    ['index=a daysago=1" [ search index=a | eval earliest=0 | return earliest ] daysago=1"', "search index=a [ search index=a | eval | return earliest ]"],
     // Escapes and single quotes: this quote or pipe is not one for Splunk.
     ['index=main foo\\" earliest=-30d "x"', 'search index=main foo\\" "x"'],
     ["index=main error\\| where earliest=-30d", "search index=main error\\| where"],
@@ -175,6 +180,12 @@ describe("splunk timechart", () => {
     const text = await searchSplunk(makeContext(mockHttp([{ text: rows(3, (i) => ({ version: i < 2 ? "1.4.0" : "1.5.0" })) }]).http, { secret: "tok" }, endpoint), params("index=main | timechart latest(version) as version"));
     expect(text.records).toHaveLength(3);
     expect(text.records[2].summary).toContain("version=1.5.0");
+  });
+
+  it("keeps the series of Splunk's own indexes", async () => {
+    const { http } = mockHttp([{ text: rows(3, () => ({ _internal: "4", _spandays: "0" })) }]);
+    const result = await searchSplunk(makeContext(http, { secret: "tok" }, endpoint), params("index=_internal | timechart count by index"));
+    expect(result.records.map((r) => r.title)).toEqual(["Splunk series: _internal"]);
   });
 
   it("still summarizes a chart with empty cells", async () => {

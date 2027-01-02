@@ -416,9 +416,9 @@ async function reconcileBatch(): Promise<number | null> {
         incident.scheduledUntil <= now;
       if (!starting && !ending) continue;
       const affected = links.filter((link) => link.incidentId === incident.id);
-      // Re-check the post under its lock: a cancel or window delete may have resolved it since the list above.
+      // Re-check the post under its lock: since the list above it may have been resolved, or moved to another time.
       const [locked] = await tx.select({ id: incidents.id }).from(incidents)
-        .where(and(eq(incidents.id, incident.id), eq(incidents.status, incident.status))).for("update");
+        .where(and(eq(incidents.id, incident.id), eq(incidents.status, incident.status), lte(ending ? incidents.scheduledUntil : incidents.scheduledFor, now))).for("update");
       if (!locked) continue;
       for (const link of affected) {
         if (starting && !ending && incident.autoTransitionToMaintenanceState) {

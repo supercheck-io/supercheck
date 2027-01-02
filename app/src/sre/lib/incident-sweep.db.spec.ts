@@ -392,6 +392,19 @@ describe("recovery reconcile", () => {
     expect(await statusOf(okId, badId, oldId)).toEqual({ [okId]: "resolved", [badId]: "triggered", [oldId]: "triggered" });
   });
 
+  it("job source: a run that started before the failure and passed after it is no recovery", async () => {
+    const t = await tenant();
+    const add = (status: "passed" | "failed", created: number, completed: number) =>
+      mockDatabase.insert(schema.runs).values({ jobId: t.jobId, projectId: t.projectId, status, createdAt: minutesAgo(created), completedAt: minutesAgo(completed) });
+    await add("passed", 30, 10);
+    await add("failed", 20, 15);
+    const id = await incident(t, { source: "job", alertMinutesAgo: 15 });
+    expect(await reconcileRecoveries()).toBe(0);
+    await add("passed", 8, 5);
+    expect(await reconcileRecoveries()).toBe(1);
+    expect(await statusOf(id)).toEqual({ [id]: "resolved" });
+  });
+
   it("job source: resolves although the runs after the pass were blocked", async () => {
     const t = await tenant();
     await jobRun(t, "passed", 20);

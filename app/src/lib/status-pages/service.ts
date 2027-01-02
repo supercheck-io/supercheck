@@ -906,7 +906,6 @@ export async function setStatusPagePublished(
   const { userId, organizationId, projectId } = ctx;
   const publishing = target === "published";
   const verb = publishing ? "publish" : "unpublish";
-  let wasPublished = false;
   let wentOffline = false;
 
   try {
@@ -920,7 +919,6 @@ export async function setStatusPagePublished(
     } else {
       // SECURITY: Verify ownership
       const statusPage = await findOwnedStatusPage(ctx, statusPageId);
-      wasPublished = statusPage?.status === "published";
       if (!statusPage) {
         console.warn(
           `[SECURITY] User ${userId} attempted to ${verb} status page ${statusPageId} without ownership`
@@ -945,16 +943,13 @@ export async function setStatusPagePublished(
       if (!published.ok) return fail("forbidden", published.denied.error);
       updatedStatusPage = published.value;
     } else {
-      // Only the request that moves the row out of "published" notifies, so two simultaneous unpublishes send one notice.
-      const [moved] = wasPublished
-        ? await db
-            .update(statusPages)
-            .set({ status: target, updatedAt: new Date() })
-            .where(and(eq(statusPages.id, statusPageId), eq(statusPages.organizationId, organizationId), eq(statusPages.status, "published")))
-            .returning()
-        : [];
-      wentOffline = Boolean(moved);
-      updatedStatusPage = moved ?? (await write(db));
+      // Only the request that moves the page out of "published" notifies, so two simultaneous unpublishes send one notice.
+      // Read under the lock: it can have been published, or taken offline, since it was read above.
+      updatedStatusPage = await db.transaction(async (tx) => {
+        const [before] = await tx.select({ status: statusPages.status }).from(statusPages).where(eq(statusPages.id, statusPageId)).for("update");
+        wentOffline = before?.status === "published";
+        return write(tx);
+      });
     }
 
     if (!updatedStatusPage) {

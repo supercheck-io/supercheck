@@ -108,13 +108,17 @@ const KEEP = '"[^"]*"|\\|\\s*(?:eval|where)\\b(?:"[^"]*"|[^"|])*';
 function stripTimeModifiers(query: string) {
   // An escape or a single quote changes where a quote ends, and a subsearch can hand its text and fields to the outer
   // search as modifiers: with any of these, strip everywhere.
-  const keep = /[\\'[]/.test(query) ? '' : `${KEEP}|`;
   let stripped = query;
   let previous: string;
   // Again until nothing changes: removing one modifier can join the parts of another.
   do {
     previous = stripped;
     for (const modifier of [STRIP_TIME_MODIFIER, STRIP_LEGACY_TIME_MODIFIER]) {
+      // Each time: a removed value can hold a quote, which moves the others.
+      const keep =
+        stripped.includes('\\') || /['[]/.test(stripped.replace(/"[^"]*"/g, ''))
+          ? ''
+          : `${KEEP}|`;
       stripped = stripped.replace(
         new RegExp(keep + modifier.source, 'gi'),
         (part) => (/^["|]/.test(part) ? part : ' '),
@@ -155,6 +159,9 @@ export async function validateSplunk(ctx: ProviderContext) {
     target: 'endpoint',
   });
 }
+
+/** What Splunk adds to each row of a timechart. Other names with "_" are series, for example of count by index. */
+const CHART_FIELDS = new Set(['_time', '_span', '_spandays']);
 
 export async function searchSplunk(
   ctx: ProviderContext,
@@ -229,7 +236,7 @@ export async function searchSplunk(
     at: Date.parse(stringOf(row._time) ?? ''),
     labels: {},
     values: Object.entries(row)
-      .filter(([name, value]) => !name.startsWith('_') && value !== '')
+      .filter(([name, value]) => !CHART_FIELDS.has(name) && value !== '')
       .map(([name, value]): [string, number] => [name, Number(value)]),
   }));
   // One row per time and numbers only; a long table or text values would be merged or lost as series.

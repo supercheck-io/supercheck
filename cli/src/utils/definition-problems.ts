@@ -171,6 +171,7 @@ export function changeProblems(changes: ResourceChange[], remote: RemoteResource
       if (stored && definition.jobType && definition.jobType !== jobTypeOf(stored)) problems.push(`jobType cannot change from ${jobTypeOf(stored)} to ${String(definition.jobType)}. Create a new job instead`)
       else problems.push(...jobProblems(definition, jobTypeOf(stored ?? definition), testTypeOf))
     }
+    if (change.type === 'onCallSchedule' && Array.isArray(definition.memberIds) && definition.memberIds.length === 0) problems.push('memberIds needs at least one person')
     if (change.type === 'notificationProvider') problems.push(...providerProblems(definition))
     if (change.type === 'requirement' && Array.isArray(definition.tags)) {
       const kept = new Set((Array.isArray(stored?.tags) ? stored.tags : []).map((tag) => String(tag).toLowerCase()))

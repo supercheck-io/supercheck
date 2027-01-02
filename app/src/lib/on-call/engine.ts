@@ -24,6 +24,7 @@ import { pagingHeld } from "./held";
 import { onCallAt, shiftsBetween } from "./rotation";
 import { hasOnCall } from "./plan";
 import { projectsUsing } from "./schedule-use";
+import { toldOften } from "./shift-changes";
 import { incidentsToPage, isQuestion, MAX_AGE_DAYS, messageNeeded, openedAt, runFresh, runStillNeeded, stepHeld, stepStillRuns, stillNeeded } from "./still-needed";
 import { askNext, note, startAgain } from "./still-working";
 
@@ -313,6 +314,19 @@ async function announceShift(): Promise<boolean> {
       if (project) await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: schedule.organizationId, projectId: project.id, kind, scheduleId: schedule.id, shiftEndsAt }, tx));
     };
     if (shift && shift.userId !== schedule.announced) await tell("shift", shift.userId, shift.endsAt, 1, handedOver?.at);
+    // Pages go by project. Where the person above has no access someone else is paged, and hears it when their time begins.
+    const told = new Set([shift?.userId]);
+    for (const project of usedBy.length > 1 ? usedBy : []) {
+      const paged = await loadRotation({ organizationId: schedule.organizationId, projectId: project.id }, schedule.id, now, tx);
+      const own = paged && onCallAt(paged, now);
+      if (!own || told.has(own.userId)) continue;
+      told.add(own.userId);
+      // Theirs already before this handover, for example as the only one with access: one notice is enough.
+      const since = onCallAt(paged, new Date(own.startsAt.getTime() - 1))?.userId === own.userId ? new Date(0) : own.startsAt;
+      const [heard] = await tx.select({ id: onCallDeliveries.id }).from(onCallDeliveries)
+        .where(and(eq(onCallDeliveries.scheduleId, schedule.id), eq(onCallDeliveries.userId, own.userId), eq(onCallDeliveries.kind, "shift"), gte(onCallDeliveries.createdAt, since), sql`${onCallDeliveries.status} IN ('pending', 'sent')`)).limit(1);
+      if (!heard && !(await toldOften(tx, schedule.id, own.userId, "shift"))) await tx.insert(onCallDeliveries).values(await messagesTo([own.userId], { organizationId: schedule.organizationId, projectId: project.id, kind: "shift", scheduleId: schedule.id, shiftStartsAt: now, shiftEndsAt: own.endsAt }, tx));
+    }
     const next = rotation && shiftsBetween(rotation, shift?.endsAt ?? now, new Date(now.getTime() + DAY_MS)).find((s) => s.userId !== shift?.userId);
     if (next) await tell("upcoming", next.userId, next.endsAt, 24);
     // At least hourly, so a member who was deleted meanwhile does not leave the wrong person announced.
