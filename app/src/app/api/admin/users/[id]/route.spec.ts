@@ -37,6 +37,7 @@ beforeEach(() => {
     .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ id: "0c11ab1e-7460-5139-b3b8-920f69f95082", email: "target@example.test" }] }) }) })
     .mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [] }) }) }) }); // no sole-owned organizations
   const tx = {
+    execute: jest.fn(), // the lock on this person's deletion
     select: noMemberships,
     delete: () => ({ where: async () => undefined }),
     update: () => ({ set: () => ({ where: async () => undefined }) }),
@@ -53,6 +54,7 @@ it("records the administrator and deleted account inside the deletion transactio
 it("removes the user's verification rows (trusted devices, second-factor challenges) in the same transaction", async () => {
   const deleted: unknown[] = [];
   (db.transaction as jest.Mock).mockImplementation(async (fn) => fn({
+    execute: jest.fn(), // the lock on this person's deletion
     select: noMemberships,
     delete: (table: unknown) => { deleted.push(table); return { where: async () => undefined }; },
     update: () => ({ set: () => ({ where: async () => undefined }) }),
@@ -68,6 +70,7 @@ it("removes the user from on-call schedules inside the transaction before deleti
   let txSeen: unknown;
   (db.transaction as jest.Mock).mockImplementation(async (fn) => {
     const tx = {
+      execute: jest.fn(), // the lock on this person's deletion
       select: noMemberships,
       delete: (table: unknown) => { events.push(table === user ? "delete-user" : "delete-other"); return { where: async () => undefined }; },
       update: () => ({ set: () => ({ where: async () => undefined }) }),
