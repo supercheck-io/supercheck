@@ -251,7 +251,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
 
             {policy && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
-                <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">{changed ? "Save your changes to test them." : "Pages everyone this policy would page right now, marked as a test. Phones ring like a real page." + (callUnanswered && calls?.included ? " People with a verified number are called too." : "")}</p>
+                <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">{changed ? "Save your changes to test them." : "Everyone this policy would page right now gets a test email. Phones signed in to the Supercheck app ring like a real page." + (callUnanswered && calls?.included ? " People with a verified number are called too." : "")}</p>
                 <Button type="button" variant="outline" size="sm" disabled={pending || changed} onClick={() => void test()}><Send className="h-4 w-4" />Send test page</Button>
               </div>
             )}
