@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import * as Notifications from "expo-notifications";
 import * as WebBrowser from "expo-web-browser";
 
-import { getSession } from "@/lib/session";
+import { endSession, getSession } from "@/lib/session";
+import { redirectSystemPath } from "@/app/+native-intent";
+import { keepLink, takeLink } from "@/lib/links";
 import { readCode, signIn } from "@/lib/sign-in";
 
 jest.mock("expo-web-browser", () => ({ openAuthSessionAsync: jest.fn() }));
@@ -54,14 +56,36 @@ it("sends the code to the person's own server and remembers that server with the
     expect(page).toMatch(/^https:\/\/sc\.example\.com\/mobile\/authorize\?/);
     return { type: "success", url: `supercheck://auth?code=one-time&state=${new URL(page).searchParams.get("state")}&iss=https%3A%2F%2Fsc.example.com` };
   });
+  keepLink("/open/incident/of-the-last-server");
   await expect(signIn("https://sc.example.com")).resolves.toBe(true);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["https://sc.example.com/api/mobile/auth/token"]);
   expect(getSession()).toMatchObject({ deviceId: "d2", server: "https://sc.example.com" });
+  expect(takeLink()).toBeNull();
   // What Supercheck Cloud had sent would be acknowledged on this server.
   expect(Notifications.dismissAllNotificationsAsync).toHaveBeenCalledTimes(1);
   expect(Notifications.clearLastNotificationResponse).toHaveBeenCalledTimes(1);
+  keepLink("/on-call");
   await signIn("https://sc.example.com");
+  expect(takeLink()).toBe("/on-call");
   expect(Notifications.dismissAllNotificationsAsync).toHaveBeenCalledTimes(1);
+});
+
+it("opens a web link tapped while signed out after the sign-in to its own server, not to the last one", async () => {
+  const link = () => redirectSystemPath({ path: "https://app.supercheck.io/on-call", initial: false });
+  const signInTo = async (server: string) => {
+    fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify({ cookie: { name: "s", value: "v" }, deviceId: "d3" }) });
+    browser.mockImplementation(async (page: string) => ({ type: "success", url: `supercheck://auth?code=one-time&state=${new URL(page).searchParams.get("state")}&iss=${encodeURIComponent(server)}` }));
+    await expect(signIn(server)).resolves.toBe(true);
+  };
+  await signInTo("https://sc.example.com");
+  await endSession();
+  link();
+  await signInTo("https://sc.example.com");
+  expect(takeLink()).toBeNull();
+  await endSession();
+  link();
+  await signInTo("https://app.supercheck.io");
+  expect(takeLink()).toBe("/on-call");
 });
 
 it.each([

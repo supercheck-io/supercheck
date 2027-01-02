@@ -63,7 +63,7 @@ Private Agent mode supports every provider except GitLab, PagerDuty and Notion (
 
 | Mode | Endpoint rules |
 |---|---|
-| **Direct** | HTTPS only. Cannot reach localhost, private, or reserved addresses, including cloud metadata |
+| **Direct** | On Supercheck Cloud: HTTPS only. Cannot reach localhost, private, or reserved addresses, including cloud metadata |
 | **Private Agent** | Reaches internal HTTP or HTTPS endpoints, except localhost and cloud metadata endpoints |
 | **All modes** | No credentials in URLs, fragments (`#`) or query strings (`?`). Exception: MCP integrations may carry a query string. Supercheck treats that URL as secret and shows only `?…` in the console. Put keys in the credential fields |
 

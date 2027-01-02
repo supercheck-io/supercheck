@@ -177,17 +177,17 @@ export async function validateNewRelic(ctx: ProviderContext) {
   }
 }
 
-function recordType(nrql: string): ProviderEvidenceType {
-  // An aggregation over Log (count(*), timeseries) returns buckets, not log lines.
-  if (
-    /\bfrom\s+log\b/i.test(nrql) &&
-    !AGGREGATION_PATTERN.test(nrql) &&
-    !/\b(?:facet|timeseries)\b/i.test(nrql)
-  )
-    return 'log';
-  if (/\bfrom\s+(?:span|distributedtracing)\b/i.test(nrql)) return 'trace';
+function recordType(query: string): ProviderEvidenceType {
+  // A quoted value or name can hold these words too.
+  const nrql = query.replace(
+    /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`[^`]*`/g,
+    "''",
+  );
+  // First: an aggregation over Log or Span returns numbers, not log lines or traces.
   if (AGGREGATION_PATTERN.test(nrql) || /\b(?:facet|timeseries)\b/i.test(nrql))
     return 'metric';
+  if (/\bfrom\s+log\b/i.test(nrql)) return 'log';
+  if (/\bfrom\s+(?:span|distributedtracing)\b/i.test(nrql)) return 'trace';
   return 'event';
 }
 

@@ -130,12 +130,15 @@ describe('StalledJobHandlerService', () => {
   });
 
   it.each([
-    ['orphaned', false, false, true],
-    ['still in BullMQ', true, false, false],
-    ['waiting in the capacity queue', false, true, false],
+    ['orphaned', false, false, null, true],
+    ['still in BullMQ', true, false, null, false],
+    ['waiting in the capacity queue', false, true, null, false],
+    ['a live worker holds it', true, false, 10_000, false],
+    // The queue hands it out again and again, and every worker finds it held by the dead one.
+    ['held by a dead worker', true, false, 180_000, true],
   ])(
     'sweeps a plain queued run past the threshold: %s',
-    async (_name, queueActive, capacityQueued, recover) => {
+    async (_name, queueActive, capacityQueued, heartbeatAgeMs, recover) => {
       const transaction = jest.fn().mockResolvedValue(undefined);
       const database = {
         select: () => ({
@@ -154,7 +157,10 @@ describe('StalledJobHandlerService', () => {
                     startedAt: null,
                     createdAt: new Date(Date.now() - 31 * 60_000),
                     location: null,
-                    callbackHeartbeatAt: null,
+                    callbackHeartbeatAt:
+                      heartbeatAgeMs === null
+                        ? null
+                        : new Date(Date.now() - heartbeatAgeMs),
                     callbackFinishedAt: null,
                     callbackRevokedAt: null,
                   },

@@ -439,6 +439,33 @@ export function datadogEventFilter(query: string): Record<string, string> {
   };
 }
 
+/** A log's own time. Elasticsearch also stores dates as epoch milliseconds or seconds. */
+export function logTime(value: string | null, fallback: Date): Date {
+  if (!value) return fallback;
+  // Ten digits are epoch seconds, thirteen are milliseconds; any other number is a date format of its own.
+  const parsed = new Date(
+    /^\d{10}(?:\.\d+)?$/.test(value)
+      ? Number(value) * 1000
+      : /^\d{13}(?:\.\d+)?$/.test(value)
+        ? Number(value)
+        : value,
+  );
+  return Number.isNaN(parsed.getTime()) ? fallback : parsed;
+}
+
+/** A span that failed, or a service that counted failed spans. A name with "error" in it says nothing. */
+export function tempoTraceHasError(trace: unknown, spanAttributes: string[]) {
+  const stats = field(trace, 'serviceStats');
+  return (
+    spanAttributes.some((attribute) =>
+      /^(?:(?:otel\.)?status(?:_code)?=error|error=true)$/i.test(attribute),
+    ) ||
+    Object.values(isRecord(stats) ? stats : {}).some(
+      (service) => Number(field(service, 'errorCount')) > 0,
+    )
+  );
+}
+
 /** Elasticsearch parameters for newest first. A body in `source` is the only way to skip indexes without the field. */
 export function elasticsearchNewestFirst(timestampField: string) {
   return {
@@ -532,6 +559,12 @@ const ANSWER_SHAPES = {
     Array.isArray(field(field(body, 'data'), 'result')) ||
     (field(body, 'status') === 'success' && isRecord(field(body, 'data'))),
   list: (body: unknown) => Array.isArray(body),
+  githubRateLimit: (body: unknown) => isRecord(field(body, 'resources')),
+  gitlabUser: (body: unknown) => typeof field(body, 'username') === 'string',
+  // Cloud answers with an account ID, Data Center with a name.
+  jiraUser: (body: unknown) =>
+    typeof (field(body, 'accountId') ?? field(body, 'name')) === 'string',
+  notionUser: (body: unknown) => field(body, 'object') === 'user',
   kubernetesVersion: (body: unknown) =>
     typeof field(body, 'gitVersion') === 'string' ||
     typeof field(body, 'major') === 'string',
@@ -553,4 +586,11 @@ const ANSWER_SHAPES = {
 export function expectAnswer(shape: keyof typeof ANSWER_SHAPES, body: unknown) {
   if (!ANSWER_SHAPES[shape](body)) throw new Error(UNEXPECTED_ANSWER);
   return body;
+}
+
+/** The list in an answer. An answer without one is an error, or a denial would read as "nothing found". */
+export function answerList(body: unknown, key?: string): unknown[] {
+  const list = key ? field(body, key) : body;
+  if (!Array.isArray(list)) throw new Error(UNEXPECTED_ANSWER);
+  return list;
 }

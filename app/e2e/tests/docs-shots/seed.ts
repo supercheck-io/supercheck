@@ -97,7 +97,7 @@ async function ensurePublicIncident(page: Page, statusPageId: string | undefined
   const dialog = page.getByRole('dialog', { name: 'New status update' });
   await dialog.getByLabel('Title *').fill('Delayed order confirmation emails');
   await dialog
-    .getByLabel('Initial Message *')
+    .getByLabel('Initial message *')
     .fill('Order confirmation emails are arriving up to 20 minutes late. Orders and payments are not affected. We are working with our email provider.');
   // The form needs one affected component; a page without components gets no seeded update.
   const component = dialog.locator('button[id^="component-"]').first();

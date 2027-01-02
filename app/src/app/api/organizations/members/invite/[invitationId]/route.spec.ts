@@ -61,6 +61,18 @@ it("does not resend a declined invitation", async () => {
   expect(evalMock).not.toHaveBeenCalled();
 });
 
+it("does not send an invitation that was cancelled while it was being sent again", async () => {
+  const sendEmail = jest.fn(async () => ({ success: true }));
+  (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail });
+  (db.select as jest.Mock).mockReset()
+    .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [invite] }) }) }) })
+    .mockReturnValueOnce({ from: () => ({ where: async () => [{ name: "Alpha" }] }) })
+    .mockReturnValue({ from: () => ({ where: async () => [] }) }); // no longer pending
+  expect((await POST(req("POST"), ctx)).status).toBe(409);
+  expect(sendEmail).not.toHaveBeenCalled();
+  expect(zremMock).toHaveBeenCalled(); // and it does not count against the limit
+});
+
 it("keeps the project assignment text in a resent invitation email", async () => {
   (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail: async () => ({ success: true }) });
   await POST(req("POST"), ctx);
@@ -85,7 +97,7 @@ it("lets only an owner renew an expired Org Admin invitation; an org admin may s
   const { getUserOrgRole } = jest.requireMock("@/lib/rbac/middleware");
   const adminInvite = { ...invite, role: "org_admin", selectedProjects: null };
   const rows = (row: object) => (db.select as jest.Mock).mockReset()
-    .mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [row] }) }) }) });
+    .mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [row] }) }), where: async () => [row] }) });
   (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail: async () => ({ success: true }) });
   (insertWithinPlanLimit as jest.Mock).mockResolvedValue({ ok: true });
   const expired = { ...adminInvite, expiresAt: new Date(Date.now() - 1000) };

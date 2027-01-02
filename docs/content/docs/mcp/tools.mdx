@@ -10,7 +10,7 @@ Every connection lists every tool. Read tools always work. Incident, maintenance
 |---|---|
 | `readOnlyHint: true` | All read tools |
 | `destructiveHint: true` | Every optional tool, because it changes data, mutes alerts or sends notifications. AI apps can ask you to confirm first |
-| `openWorldHint: true` | Tools that can email people or post to channels: creating, assigning, acknowledging, updating, noting and resolving incidents, paging, AI triage and investigations. An investigation with `useLiveConnectors: true` also queries live integrations |
+| `openWorldHint: true` | Tools that can email people or post to channels: creating, assigning, acknowledging, updating, noting and resolving incidents, paging, on-call cover, AI triage and investigations. An investigation with `useLiveConnectors: true` also queries live integrations |
 
 An argument a tool does not know is refused with an error that names it.
 
@@ -74,7 +74,7 @@ Listed on every connection. Without the scope, a call returns `scope_required` (
 | `update_maintenance_window` | `mcp:incidents:write` | update monitors | `id` plus any `create_maintenance_window` field | Pass at least one field. Edits future occurrences; `serviceIds` or `monitorIds` replace the targets. An active one-off window cannot be rescheduled |
 | `delete_maintenance_window` | `mcp:incidents:write` | delete monitors | `id` | Deletes a window that is not active |
 | `assign_incident` | `mcp:incidents:write` | update incidents | `id`, `assigneeUserId` (`null` to unassign), `role` (`assignee` or `commander`) | Assigns the incident or sets its commander |
-| `acknowledge_incident` | `mcp:incidents:write` | update incidents | `id`, `opening` | Acknowledges it, claiming it for you if unassigned. On an incident you already acknowledged, or one that asks "Still working on this?", it means "still on it", so nobody is paged again for now, and `stillOnIt` is `true`. When someone else has it, nothing changes and you get their name. Pass `openingAt` as `opening` to be refused if it opened again since |
+| `acknowledge_incident` | `mcp:incidents:write` | update incidents | `id`, `opening` | Acknowledges it, claiming it for you if unassigned. On an incident you already acknowledged, or one that asks "Still working on this?", it means "still on it" if its escalation policy asks that question: nobody is paged again for now, and `stillOnIt` is `true`. Without such a policy, or within a minute of the last answer, nothing changes. When someone else has it, nothing changes and you get their name. Pass `openingAt` as `opening` to be refused if it opened again since |
 | `resolve_incident` | `mcp:incidents:write` | update incidents | `id`, `resolutionSummary` (up to 2000 characters) | Resolves it with a summary |
 | `add_incident_note` | `mcp:incidents:write` | update incidents | `id`, `text` (up to 2000 characters) | Adds a timeline note. Never posts to a status page |
 | `update_incident` | `mcp:incidents:write` | update incidents | `id` plus any of `status`, `title`, `severity`, `primaryServiceId` | Edits like the Supercheck editor. To resolve, use `resolve_incident` |
@@ -87,7 +87,7 @@ Listed on every connection. Without the scope, a call returns `scope_required` (
 | `investigate_incident` | `mcp:sre` | investigate incidents | `incidentId`, `useLiveConnectors`, `guidance` | Starts a full investigation. Live integrations also need integration investigate permission |
 | `generate_incident_brief` | `mcp:sre` | investigate incidents | `incidentId` | Generates an evidence brief; returns `investigationRunId`. Read the text from `get_investigation` (`briefSummary`) when the run completes |
 
-- Maintenance windows shown on a status page: `end_`, `extend_`, `cancel_` and `update_maintenance_window` are refused, and `delete_maintenance_window` is refused while the window has an open status page post. Change it in Supercheck.
+- Maintenance windows shown on a status page: `end_`, `extend_`, `cancel_` and `update_maintenance_window` are refused, and `delete_maintenance_window` is refused while the window has an open status page post or is a repeating window still shown there. Change it in Supercheck.
 - On-call schedules are shared by the organization's projects; escalation policies belong to the project. Changing cover on a schedule this project does not use needs an organization owner or admin.
 - Write tools behave like the dashboard, with the same notifications, timelines and checks (AI SRE enabled, plan, daily AI limit, rate limits). Completed `mcp:sre` investigations count toward the investigation allowance.
 - AI starts return `accepted: true` and the `investigationRunId` at once, or `conflict` if a run of that kind is already in progress (including a second call at the same moment). Poll `get_investigation` with that id.
@@ -143,8 +143,8 @@ List tools take `limit` (1 to 50, default 20) and `cursor`, except `list_deploym
 | `scope_required` | The connection lacks the permission for this tool. `requiredScope` names it and `howToEnable` says how to grant it |
 | `not_found` | No such item in the connected project |
 | `internal_error` | The request failed; try again |
-| `rate_limited`, `daily_limit`, `unavailable`, `feature_disabled` | An `mcp:sre` start was refused by the same limits as the dashboard. `conflict` means a run of that kind (triage, investigation or brief) is already in progress for the incident (poll it with `list_investigations`), or the organization is at its limit of active AI runs (retry when one finishes) |
-| `subscription_required` | Needs a paid plan or an active trial (Supercheck Cloud): `triage_incident`, `investigate_incident`, `create_incident`, `create_maintenance_window`, `update_maintenance_window` and `extend_maintenance_window`. `generate_incident_brief` needs a paid plan; a trial is not enough. Ending and cancelling windows, acknowledging and resolving incidents still work |
+| `rate_limited`, `daily_limit`, `unavailable`, `feature_disabled` | An `mcp:sre` start was refused by the same limits as in the app. Incident, maintenance and on-call writes can also return `rate_limited`. `conflict` means a run of that kind (triage, investigation or brief) is already in progress for the incident (poll it with `list_investigations`), or the organization is at its limit of active AI runs (retry when one finishes) |
+| `subscription_required` | Needs a paid plan or an active trial (Supercheck Cloud): `triage_incident`, `investigate_incident`, `create_incident`, `create_maintenance_window`, `update_maintenance_window`, `extend_maintenance_window` and `add_on_call_cover`. `generate_incident_brief` needs a paid plan; a trial is not enough. Ending and cancelling windows, acknowledging and resolving incidents still work |
 | `invalid`, `conflict` | An incident or maintenance write was refused (for example an assignee who cannot act on incidents, or a window on a status page) |
 | `org_pending_deletion` | The organization is scheduled for deletion and is read-only. Read tools keep working; the owner can cancel the deletion in the app. `get_context` reports it as `organization.pendingDeletion` |
 

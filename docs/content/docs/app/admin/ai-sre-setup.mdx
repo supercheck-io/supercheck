@@ -124,7 +124,7 @@ Saved queries are named templates for read-only questions your team repeats, suc
 |---|---|
 | **Integration** | Each query is tied to one enabled integration. Names are unique per integration among active queries |
 | **Validation** | Parameters and allowlist are validated |
-| **Limits** | **Max rows** (default 10, up to 10), **Max bytes** (default 256,000, up to 256,000) and **Max seconds** (default 10, up to 15) cap each run. Saved queries above these limits still run, cut to the limits. For logs, **Max rows** counts evidence items after [repeated lines are grouped](/docs/app/investigate/connectors#log-grouping), not raw lines |
+| **Limits** | **Max rows** (default 10, up to 10), **Max bytes** (default 256,000, up to 256,000) and **Max seconds** (default 10, up to 10) cap each run. Saved queries above these limits still run, cut to the limits. For logs, **Max rows** counts evidence items after [repeated lines are grouped](/docs/app/investigate/connectors#log-grouping), not raw lines |
 | **Query types** | Depend on the integration, such as PromQL, LogQL, TraceQL and HTTP GET. Kubernetes integrations don't support saved queries, because every search needs a namespace |
 | **Disabling** | Stops future executions. Evidence already collected stays |
 
@@ -137,7 +137,7 @@ Saved queries are named templates for read-only questions your team repeats, suc
 - Outside quotes, constrain it with an **enum**, an **allowlist** or a **pattern** that admits only plain tokens (letters, digits and similar, no spaces or query syntax). Over-broad patterns such as `.*` are rejected on save, and so is a pattern too slow to evaluate, such as one with nested quantifiers or overlapping alternatives. A stored pattern that is too slow rejects the value when the query runs.
 - `allowParens` works only on Azure Monitor integrations, in `metrics:` templates.
 - **Grafana** integrations need the service account token saved under `apiKey`, `api_key` or `secret`. Other key names are rejected on save.
-- An integration's **default time window** is 60 minutes unless you change it. A longer search is refused with a message naming the limit. Raise the window or shorten the search.
+- A search covers at most 60 minutes. A longer one is cut to that.
 </Accordion>
 </Accordions>
 

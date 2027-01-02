@@ -12,6 +12,8 @@ export function SavedTestOffer({ test, loading, onClose }: { test?: Test; loadin
   const { canCreateJob } = useJobPermissions();
   const { canCreateMonitor } = useMonitorPermissions();
   if (!test && !loading) return null;
+  // Going back here after making the job or monitor: one already uses the test.
+  if (test?.lastResult?.used) return null;
   const performance = test?.type === "performance";
 
   return (

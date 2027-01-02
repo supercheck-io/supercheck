@@ -594,6 +594,8 @@ interface MonitorFormProps {
   onCreate?: (data: Record<string, unknown>) => void;
   /** Wizard: opens the alert step. Gets no `apiData` while the form still has errors. */
   onChangeAlerts?: (data: Record<string, unknown>) => void;
+  /** Wizard: what is typed so far, when the page is left or reloaded. */
+  onKeep?: (formData: FormValues) => void;
   /** Wizard: the "When it fails" line, with the button that opens the alert step. */
   whenItFails?: (change: React.ReactNode, agentTest: boolean) => React.ReactNode;
   /** Wizard: the locations as they will be saved, for the paid calls estimate. */
@@ -642,6 +644,7 @@ export function MonitorForm({
   onSave,
   onCreate,
   onChangeAlerts,
+  onKeep,
   whenItFails,
   wizardLocations,
   creating = false,
@@ -1062,6 +1065,14 @@ export function MonitorForm({
       }));
     }
   }, [agentTest, editMode, initialAlertConfigValue.failureThreshold]);
+
+  const { isDirty } = form.formState;
+  useEffect(() => {
+    if (!onKeep || !isDirty) return;
+    const keep = () => onKeep({ ...form.getValues(), agentTest } as FormValues);
+    window.addEventListener("pagehide", keep);
+    return () => window.removeEventListener("pagehide", keep);
+  }, [onKeep, isDirty, form, agentTest]);
 
   const targetPlaceholders: Record<FormValues["type"], string> = {
     http_request: "e.g., https://example.com or https://api.example.com/health",

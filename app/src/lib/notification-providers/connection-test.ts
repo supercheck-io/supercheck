@@ -142,10 +142,11 @@ async function testSMTPConnection(
     }
 
     // Some succeeded, some failed — SMTP works but individual addresses may be bad
-    if (result.failedAddresses.length > 0) {
+    const missed = [...result.failedAddresses, ...(result.skippedAddresses ?? [])];
+    if (missed.length > 0) {
       return {
         success: true,
-        message: `SMTP connection verified. Sent to ${result.sentCount}/${testEmails.length} recipient(s). Failed for: ${result.failedAddresses.join(", ")}`,
+        message: `SMTP connection verified. Sent to ${result.sentCount}/${testEmails.length} recipient(s). Failed for: ${missed.join(", ")}`,
         error: "",
       };
     }
@@ -372,8 +373,8 @@ export async function testTelegramConnection(config: NotificationProviderConfig)
     });
 
     if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.description || `HTTP ${response.status}`);
+      const errorData = await response.json().catch(() => null);
+      throw new Error(errorData?.description || `HTTP ${response.status}`);
     }
 
     return NextResponse.json({

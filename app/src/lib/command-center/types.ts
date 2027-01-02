@@ -3,12 +3,12 @@ import type { OpenIncident, Part, TopLine } from "./top-line";
 export type HealthState = "failing" | "degraded" | "watching" | "unchecked" | "planned" | "healthy";
 /** Worst first. */
 export const HEALTH_ORDER: HealthState[] = ["failing", "degraded", "watching", "unchecked", "planned", "healthy"];
-/** On the Services list, which also says when a service has nothing to check. */
+/** Of a service. `unlinked`: it has no monitor and no job, so there is nothing to check. */
 export type ServiceHealthState = HealthState | "unlinked";
 export type MonitorState = "down" | "unchecked" | "planned" | "pending" | "paused" | "up";
 
 export type WatchedMonitor = { id: string; name: string; type: string; state: MonitorState; lastCheckAt: string | null };
-export type WatchedService = { id: string; name: string; monitors: number; state: HealthState };
+export type WatchedService = { id: string; name: string; monitors: number; state: ServiceHealthState };
 
 export type OnCallTurn = { scheduleId: string; schedule: string; now: { id: string; name: string } | null; until: string | null; next: { id: string; name: string } | null };
 /** none: nothing is set up. off: this organization cannot set it up, so the channels that get the alerts are named. direct: a policy pages people without a schedule, which can also be so next to schedules. */

@@ -53,7 +53,7 @@ jest.mock("@/components/sre/services/service-form-dialog", () => ({ ServiceFormD
 jest.mock("@/components/sre/services/service-map", () => ({ ServiceMap: () => null }));
 jest.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 jest.mock("@/components/jobs/job-context", () => ({ useJobContext: () => ({}) }));
-jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: null }) }));
+jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1", useProjectContext: () => ({ currentProject: null }) }));
 jest.mock("@/hooks/use-rbac-permissions", () => ({
   useTestPermissions: () => ({}), useJobPermissions: () => ({}), useRequirementPermissions: () => ({}),
 }));
@@ -172,4 +172,14 @@ it("keeps its key when it is done, so the open list is not reset", () => {
   const { key } = result.current;
   act(() => result.current.done());
   expect(result.current).toMatchObject({ text: "", key });
+});
+
+it("leaves the filters of the list in the history entry when the link's search leaves the address", () => {
+  window.history.replaceState({ listFilters: { search: "x" } }, "", "/monitors?q=checkout");
+  mockSearch = "q=checkout";
+  const { result } = renderHook(() => useLinkedSearch());
+  expect(window.location.search).toBe("");
+  expect(window.history.state.listFilters).toEqual({ search: "x" });
+  act(() => result.current.done());
+  expect(window.history.state.listFilters).toBeUndefined();
 });

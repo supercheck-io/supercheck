@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { DIAGNOSTIC_QUERY_LIMITS } from "@/lib/sre/connectors/diagnostic-query-limits";
+import { DIAGNOSTIC_RECIPE_LIMITS } from "@/lib/sre/connectors/diagnostic-query-limits";
 import { Loader2, Plus, SquareLibrary } from "lucide-react";
 import { toast } from "sonner";
 
@@ -127,9 +127,9 @@ export function DiagnosticQueriesAdminView({
     template: "",
     parameterSchema: "{}",
     allowlist: '{\n  "metrics": []\n}',
-    maxRows: String(DIAGNOSTIC_QUERY_LIMITS.maxRows),
-    maxBytes: String(DIAGNOSTIC_QUERY_LIMITS.maxBytes),
-    maxSeconds: "10",
+    maxRows: String(DIAGNOSTIC_RECIPE_LIMITS.maxRows),
+    maxBytes: String(DIAGNOSTIC_RECIPE_LIMITS.maxBytes),
+    maxSeconds: String(DIAGNOSTIC_RECIPE_LIMITS.maxSeconds),
   });
 
   const selectedConnector = availableConnectors.find(
@@ -427,7 +427,7 @@ export function DiagnosticQueriesAdminView({
                 <Input aria-label="Rows"
                   type="number"
                   min={1}
-                  max={DIAGNOSTIC_QUERY_LIMITS.maxRows}
+                  max={DIAGNOSTIC_RECIPE_LIMITS.maxRows}
                   value={form.maxRows}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -442,7 +442,7 @@ export function DiagnosticQueriesAdminView({
                 <Input aria-label="Bytes"
                   type="number"
                   min={1024}
-                  max={DIAGNOSTIC_QUERY_LIMITS.maxBytes}
+                  max={DIAGNOSTIC_RECIPE_LIMITS.maxBytes}
                   value={form.maxBytes}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -457,7 +457,7 @@ export function DiagnosticQueriesAdminView({
                 <Input aria-label="Seconds"
                   type="number"
                   min={1}
-                  max={DIAGNOSTIC_QUERY_LIMITS.maxSeconds}
+                  max={DIAGNOSTIC_RECIPE_LIMITS.maxSeconds}
                   value={form.maxSeconds}
                   onChange={(event) =>
                     setForm((current) => ({

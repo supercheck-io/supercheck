@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import { member, mobileAlerts, mobileDeliveries, mobileDevices, onCallDeliveries, projects, session, sreIncidents, user } from "@/db/schema";
 import { isIncidentPagingSuppressed } from "@/lib/maintenance/predicate";
@@ -278,7 +278,9 @@ export async function deliverIncidentPush(push: IncidentPush, now = new Date(), 
   // A reminder: it would replace the alarm on a phone that has just been paged, and cut it off.
   const dedupeKey = push.event === "created" ? `incident:${push.incidentId}:created`
     : `incident:${push.incidentId}:${push.event}:${push.event === "reopened" ? period : push.eventId}`;
-  const alreadyTold = push.event === "severity_changed" ? and(isNotNull(mobileAlerts.pushedAt), inArray(mobileAlerts.severity, ["sev1", "sev2"]))
+  const alreadyTold = push.event === "severity_changed"
+      // Since the last reopening only: what was said about an earlier outage is not news about this one.
+      ? and(isNotNull(mobileAlerts.pushedAt), inArray(mobileAlerts.severity, ["sev1", "sev2"]), incident.reopenedAt ? gte(mobileAlerts.createdAt, incident.reopenedAt) : undefined)
     : push.event === "unacknowledged" ? and(eq(mobileAlerts.event, "escalated"), gt(mobileAlerts.createdAt, new Date(now.getTime() - 60_000)))
     : undefined;
   if (alreadyTold && recipients.length) {

@@ -81,3 +81,18 @@ describe('unknown alertConfig keys', () => {
     }
   })
 })
+
+describe('the defaults section', () => {
+  it('still loads, with a warning that it has no effect', async () => {
+    writeFileSync(join(dir, 'supercheck.config.mjs'), `export default {
+  schemaVersion: '1.0',
+  project: { organization: 'o', project: 'p' },
+  defaults: { runLocation: 'eu-central', timeout: 30 },
+}\n`)
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => {})
+    const { config, warnings } = await loadConfig({ cwd: dir })
+    warn.mockRestore()
+    expect(config.defaults).toEqual({ runLocation: 'eu-central', timeout: 30 })
+    expect(warnings).toEqual([expect.stringContaining('defaults (runLocation, timeout) has no effect')])
+  })
+})

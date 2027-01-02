@@ -184,7 +184,13 @@ const worstFirst = <T extends { state: string }>(rows: T[], order: string[]) => 
 async function loadServices(context: AuthContext, monitorPart: Promise<Part<Monitors>>): Promise<WatchedService[]> {
   const services = await listServices(context);
   if (!services.length) return [];
-  const states = await getServiceStates({ organizationId: context.organizationId, projectId: context.project.id });
+  const [states, jobLinks] = await Promise.all([
+    getServiceStates({ organizationId: context.organizationId, projectId: context.project.id }),
+    db.selectDistinct({ id: sreServiceResources.serviceId }).from(sreServiceResources)
+      .innerJoin(jobs, eq(jobs.id, sreServiceResources.resourceId))
+      .where(and(eq(sreServiceResources.resourceType, "job"), eq(jobs.projectId, context.project.id), eq(jobs.organizationId, context.organizationId), liveJob())),
+  ]);
+  const withJob = new Set(jobLinks.map((row) => row.id));
   const watched = read(await monitorPart);
   const byId = new Map(watched?.rows.map((row) => [row.id, row]));
   return services.map((service) => {
@@ -196,31 +202,21 @@ async function loadServices(context: AuthContext, monitorPart: Promise<Part<Moni
       : found?.watching ? "watching"
       : !found || found.health === "unknown" ? (running.length > 0 && running.every((row) => row.state === "planned") ? "planned" : "unchecked")
       : found.health;
-    return { ...service, monitors: found?.monitorIds.length ?? 0, state };
+    const linked = found?.monitorIds.length ?? 0;
+    return { ...service, monitors: linked, state: state === "unchecked" && !linked && !withJob.has(service.id) ? "unlinked" : state };
   });
 }
 
 /**
- * The state of each service for the Services list, as the Command Center shows it, by service id. `unlinked`: it has no
- * monitor and no job, so there is nothing to check. Null when it could not be read, also when only the monitors could
- * not: their last results may be old.
+ * The state of each service for the Services list, as the Command Center shows it, by service id. Null when it could
+ * not be read, also when only the monitors could not: their last results may be old.
  */
 export async function getServiceHealthStates(context: AuthContext, now = new Date()): Promise<Record<string, ServiceHealthState> | null> {
   if (!checkPermissionWithContext("sre_service", "view", context)) return null;
   const monitorsRead = part("monitors", checkPermissionWithContext("monitor", "view", context), () => loadMonitors(context, now));
-  const [services, withJob, watched] = await Promise.all([
-    part("services", true, () => loadServices(context, monitorsRead)),
-    part("service jobs", true, () =>
-      db.selectDistinct({ id: sreServiceResources.serviceId }).from(sreServiceResources)
-        .innerJoin(jobs, eq(jobs.id, sreServiceResources.resourceId))
-        .where(and(eq(sreServiceResources.resourceType, "job"), eq(jobs.projectId, context.project.id), eq(jobs.organizationId, context.organizationId), liveJob()))),
-    monitorsRead,
-  ]);
+  const [services, watched] = await Promise.all([part("services", true, () => loadServices(context, monitorsRead)), monitorsRead]);
   const list = read(services);
-  const jobLinks = read(withJob);
-  if (!list || !jobLinks || watched === "failed") return null;
-  const hasJob = new Set(jobLinks.map((row) => row.id));
-  return Object.fromEntries(list.map(({ id, monitors: linked, state }) => [id, state === "unchecked" && !linked && !hasJob.has(id) ? "unlinked" : state]));
+  return list && watched !== "failed" ? Object.fromEntries(list.map(({ id, state }) => [id, state])) : null;
 }
 
 /** Everything the home page shows for one project, in one answer. */
@@ -411,7 +407,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
       jobsFailed: jobPart === "failed", incidentsKnown: incidents !== null,
     },
     monitors: watched ? { data: { counts: watched.counts, lastCheckAt: iso(watched.lastCheckAt), stopped: watched.stoppedSince !== null, list: worstFirst(list, MONITOR_ORDER).slice(0, MAX_WATCHED) } } : monitorPart === "failed" ? "failed" : null,
-    services: servicePart === "failed" ? "failed" : servicePart && { data: { total: services.length, list: worstFirst(services, HEALTH_ORDER).slice(0, MAX_WATCHED) } },
+    services: servicePart === "failed" ? "failed" : servicePart && { data: { total: services.length, list: worstFirst(services, [...HEALTH_ORDER, "unlinked"]).slice(0, MAX_WATCHED) } },
     onCall: onCallPart === "failed" ? "failed" : onCallPart && { data: onCallPart.data.part },
     statusPages: pagePart === "failed" || untoldPart === "failed" ? "failed" : pagePart && { data: pages.flatMap(({ id, name, incident }) => {
       const problem = untold?.has(id) ? "no_update" as const : works && incident ? "still_open" as const : null;

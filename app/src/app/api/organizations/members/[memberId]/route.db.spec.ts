@@ -198,6 +198,22 @@ describe.each([
     expect(await memberships()).toEqual([{ organizationId, role }]);
     expect(await assignments()).toEqual(kept);
   });
+
+  it("refuses an admin who is suspended before the change is written", async () => {
+    await signInAs("org_admin");
+    const { userId } = await jest.mocked(requireUserAuthContext)();
+    const before = [await memberships(), await assignments()];
+    let request!: Promise<number>;
+    let waiting = 0;
+    await client.begin(async (tx) => {
+      await tx`UPDATE "user" SET banned = true WHERE id = ${userId}`;
+      let answered = false;
+      request = act().finally(() => { answered = true; });
+      while (!waiting && !answered) [{ waiting }] = await client<[{ waiting: number }]>`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    });
+    expect(await request).toBe(403);
+    expect([await memberships(), await assignments()]).toEqual(before);
+  });
 });
 
 it("answers 404 for a member of another organization only, and leaves them as they are", async () => {

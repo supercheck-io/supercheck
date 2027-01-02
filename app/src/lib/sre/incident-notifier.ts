@@ -30,6 +30,7 @@ import { emailAppUrl } from "@/emails/base-layout";
 import { renderIncidentUpdateEmail } from "@/lib/email-renderer";
 import { EmailService } from "@/lib/email-service";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
+import { cutText } from "@/lib/cut-text";
 import { safeText } from "@/lib/mcp/redact";
 import { enqueueIncidentPush } from "@/lib/mobile/push-queue";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
@@ -132,6 +133,9 @@ const triggerService = alias(sreServices, "trigger_service");
 
 const DEDUPE_TTL_SECONDS = 600;
 const SEND_TIMEOUT_MS = 8000;
+/** Waits before the second and third try, unless the channel names its own (never more than MAX_RETRY_AFTER_MS). */
+const RETRY_WAITS_MS = [1_000, 3_000];
+const MAX_RETRY_AFTER_MS = 10_000;
 const MAX_DETAIL_LENGTH = 300;
 const MAX_EMAIL_RECIPIENTS = 20;
 /** Direct (participant and watcher) mail may span several batches. */
@@ -208,6 +212,20 @@ export type Message = {
   };
 };
 
+/** The channel answered that it did not take the message now (429 or 5xx), so sending it again is right. */
+class ChannelBusyError extends Error {
+  constructor(status: number, readonly waitMs?: number) {
+    super(`HTTP ${status}`);
+  }
+}
+
+/** Retry-After in seconds or as a date. */
+function retryAfterMs(header?: string | null) {
+  if (!header?.trim()) return undefined;
+  const ms = Number.isNaN(Number(header)) ? Date.parse(header) - Date.now() : Number(header) * 1000;
+  return Number.isNaN(ms) ? undefined : Math.min(Math.max(ms, 0), MAX_RETRY_AFTER_MS);
+}
+
 async function post(
   url: string,
   body: unknown,
@@ -225,6 +243,7 @@ async function post(
       signal: controller.signal,
     });
     // Status only: the URL can carry a bot token.
+    if (response.status === 429 || response.status >= 500) throw new ChannelBusyError(response.status, retryAfterMs(response.headers?.get("retry-after")));
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     if (checkTeams) {
       const rejection = await teamsRejection(response);
@@ -255,7 +274,7 @@ function escapeDiscordDescription(value: string) {
 }
 
 function clip(value: string, max: number) {
-  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+  return value.length > max ? `${cutText(value, max - 1)}…` : value;
 }
 
 function plainText(message: Message) {
@@ -449,6 +468,22 @@ export async function sendToProvider(
       return true;
   }
   return false;
+}
+
+/**
+ * Most events are announced once and nobody asks again, so a channel that is busy for a moment gets two more tries.
+ * A timeout or dropped connection is not one: the channel may have the message. On-call pages have their own retries.
+ */
+async function sendWithRetry(...args: Parameters<typeof sendToProvider>) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await sendToProvider(...args);
+    } catch (error) {
+      if (!(error instanceof ChannelBusyError) || attempt >= RETRY_WAITS_MS.length) throw error;
+      const wait = error.waitMs ?? RETRY_WAITS_MS[attempt];
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
 }
 
 // System events can repeat every check cycle while a monitor flaps.
@@ -696,7 +731,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     // Alert text can carry URLs with credentials: redact before it reaches email or chat.
     // Leaves room for safeText's "… [truncated]" marker within MAX_DETAIL_LENGTH.
     const triggerDetail = created ? safeText(incident.triggerDescription || incident.triggerTitle, MAX_DETAIL_LENGTH - 15) : null;
-    const detail = (input.detail ?? triggerDetail ?? undefined)?.replace(/\s+/g, " ").trim().slice(0, MAX_DETAIL_LENGTH);
+    const detail = cutText((input.detail ?? triggerDetail ?? "").replace(/\s+/g, " ").trim(), MAX_DETAIL_LENGTH) || undefined;
     const emailDetail = safeText(input.emailDetail?.replace(/\s+/g, " ").trim(), MAX_DETAIL_LENGTH - 15) ?? detail;
 
     // Participants (owner, commander, and the owner being replaced) get a direct email for
@@ -922,7 +957,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
         try {
           if (provider.broken) throw new Error("config unreadable");
           validateProviderConfig(provider.type, provider.config, "send");
-          return await sendToProvider({ type: provider.type, config: provider.config }, message);
+          return await sendWithRetry({ type: provider.type, config: provider.config }, message);
         } catch (error) {
           logger.warn({ providerId: provider.id, type: provider.type, error: error instanceof Error ? error.message : "send failed" }, "Incident notification delivery failed");
           return null;

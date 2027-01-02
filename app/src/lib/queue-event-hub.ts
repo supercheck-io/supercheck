@@ -12,7 +12,7 @@ import {
 import { db } from "@/utils/db";
 import { runs } from "@/db/schema";
 import { createLogger } from "./logger/index";
-import { isCancellationError } from "./run-cancellation-marker";
+import { isCancellationError, WORKER_INTERRUPTED_ERROR } from "./run-cancellation-marker";
 import { watchConsumer } from "./consumer-watchdog";
 
 // Long enough for a caller to subscribe after ready(); short enough that an aborted request does not hold Redis connections.
@@ -379,17 +379,15 @@ class QueueEventHub extends EventEmitter {
         // OPTIMIZED: Removed debug logging to reduce log pollution
         // Only log errors from queue-event-hub
 
-        // Check if this is a cancellation (error field contains cancellation message)
-        // Note: Cancellations are now treated as "error" status, not a separate status
+        // A run that a user cancelled or a worker restart cut off is no result: it is sent as "error", not as "failed".
         const errorField = returnValue !== null && typeof returnValue === "object" && "error" in returnValue
           ? (returnValue as { error?: string }).error
           : undefined;
-        const isCancellation = isCancellationError(errorField);
+        const isStopped = isCancellationError(errorField) || errorField === WORKER_INTERRUPTED_ERROR;
 
         if (errorField?.startsWith("BILLING_BLOCKED:")) {
           status = "blocked";
-        } else if (isCancellation) {
-          // Cancellations are treated as errors (infrastructure-level failures)
+        } else if (isStopped) {
           status = "error";
         } else if (hasSuccessField) {
           // Direct success field - use it
@@ -425,7 +423,7 @@ class QueueEventHub extends EventEmitter {
         // OPTIMIZED: Removed info logging to reduce log pollution
         break;
       case "failed":
-        status = "failed";
+        status = payload?.failedReason === WORKER_INTERRUPTED_ERROR ? "error" : "failed";
         break;
       case "stalled":
         // Stalled jobs are automatically retried by BullMQ (up to maxStalledCount).

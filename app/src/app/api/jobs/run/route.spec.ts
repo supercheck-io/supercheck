@@ -56,10 +56,12 @@ jest.mock("@/lib/location-registry", () => ({
   resolveProjectK6Location: jest.fn(),
   LocationWorkloadUnavailableError: class extends Error {},
 }));
+jest.mock("@/lib/job-status-sync", () => ({ syncJobStatusFromRuns: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("@/lib/execution-rate-limiter", () => ({ checkExecutionRateLimit: jest.fn().mockResolvedValue({ allowed: true }) }));
 
 import { POST } from "./route";
 import { addJobToQueue } from "@/lib/queue";
+import { syncJobStatusFromRuns } from "@/lib/job-status-sync";
 import { getExecutionPolicy } from "@/lib/execution/execution-policy";
 import { polarUsageService } from "@/lib/services/polar-usage.service";
 import { db } from "@/utils/db";
@@ -155,6 +157,29 @@ describe("POST /api/jobs/run", () => {
     expect(mockSet).toHaveBeenCalledWith(
       expect.objectContaining({ status: "failed", errorDetails: "No valid test scripts found for the job." }),
     );
+  });
+
+  it("settles the job's own status when its run never reaches a worker, and as soon as the run exists", async () => {
+    const run = () =>
+      POST(new NextRequest("http://localhost/api/jobs/run", { method: "POST", body: JSON.stringify({ jobId: JOB_ID, trigger: "manual", tests: [{ id: "x" }] }) }));
+    const order: string[] = [];
+    mockSet.mockImplementation((v: { status?: string }) => order.push(`run ${v.status}`));
+    jest.mocked(syncJobStatusFromRuns).mockClear().mockImplementation(async () => void order.push("job settled"));
+    tables.jobs = [{ organizationId: "org-1", projectId: "p1", jobType: "playwright", name: "J" }];
+    tables.jobTests = [{ id: "saved-test" }];
+    tables.tests = [{ id: "saved-test", title: "Saved", script: "s", type: "browser" }];
+
+    jest.mocked(addJobToQueue).mockRejectedValueOnce(new Error("queue down"));
+    expect((await run()).status).toBe(500);
+    tables.tests = [];
+    expect((await run()).status).toBe(400);
+    expect(order).toEqual(["job settled", "run failed", "job settled", "job settled", "run failed", "job settled"]);
+    expect(syncJobStatusFromRuns).toHaveBeenLastCalledWith(db, JOB_ID);
+
+    tables.tests = [{ id: "saved-test", title: "Saved", script: "s", type: "browser" }];
+    expect((await run()).status).toBe(200);
+    expect(syncJobStatusFromRuns).toHaveBeenCalledTimes(5);
+    mockSet.mockReset();
   });
 
   it("answers 503 AGENT_WORKERS_PENDING with Retry-After when the queue gate refuses an agent test", async () => {

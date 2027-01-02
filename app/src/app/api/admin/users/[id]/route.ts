@@ -6,7 +6,8 @@ import { db } from '@/utils/db';
 import { user, session } from '@/db/schema';
 import { requireAdmin } from '@/lib/admin';
 import { revokeUserApiCredentials } from '@/lib/security/password-reset-cleanup';
-import { adminDeniedResponse } from '@/lib/admin-errors';
+import { AdminAccessDeniedError, adminDeniedResponse } from '@/lib/admin-errors';
+import { hasSuperAdminPower } from '@/lib/rbac/super-admin-power';
 import { getCurrentUser } from '@/lib/session';
 import { auth } from '@/utils/auth';
 import { headers } from 'next/headers';
@@ -363,6 +364,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             { status: 403 }
           );
         }
+
+        // The admin was checked before the lock. A demotion ends the impersonations it finds once, so it must find this one or stop it here.
+        const [admin] = await tx
+          .select({ role: user.role, twoFactorEnabled: user.twoFactorEnabled })
+          .from(user)
+          .where(eq(user.id, sessionData.user.id))
+          .limit(1)
+          .for('share');
+        if (!admin || !hasSuperAdminPower(admin.role, admin.twoFactorEnabled)) throw new AdminAccessDeniedError();
 
         // Note: We don't create defaults during impersonation
         // This allows admins to impersonate invited users without creating unwanted organizations

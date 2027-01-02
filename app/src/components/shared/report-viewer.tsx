@@ -39,7 +39,7 @@ function StaticErrorPage({
       <div className="flex flex-col items-center text-center max-w-md">
         <AlertCircle className="h-16 w-16 text-red-500 mb-4" />
         <h1 className="text-3xl font-bold mb-2">{title}</h1>
-        <p className="text-muted-foreground mb-6">{message}</p>
+        <p className="text-muted-foreground mb-6 [overflow-wrap:anywhere]">{message}</p>
         <div className="flex gap-4">
           {backToUrl && (
             <Link

@@ -205,6 +205,17 @@ describe('AIPromptBuilder', () => {
       expect(prompt).toContain('[MCP failure: required_tool&lt;x&gt;]');
     });
 
+    it('keeps the end of a long failure reason', () => {
+      const errorMessage = 'Website accessible (HTTP 200), but SSL certificate check failed: the certificate is for other.example.com, not www.example.com';
+      const prompt = AIPromptBuilder.buildMonitorAnalyzePrompt({
+        monitor: mockMonitor,
+        stats24h: mockStats24h,
+        stats7d: mockStats7d,
+        recentResults: [{ status: 'down' as const, checkedAt: '2023-01-01T10:00:00Z', errorMessage }],
+      });
+      expect(prompt).toContain(errorMessage);
+    });
+
     it('should include 24h and 7d statistics', () => {
       const prompt = AIPromptBuilder.buildMonitorAnalyzePrompt({
         monitor: mockMonitor,

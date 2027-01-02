@@ -11,7 +11,7 @@ jest.mock("@/lib/subscriber-tokens", () => ({
   signUnsubscribeToken: jest.fn(() => "signed-token"),
 }));
 jest.mock("@/utils/db", () => ({
-  db: { query: { statusPages: { findFirst: jest.fn() }, statusPageSubscribers: { findMany: jest.fn() } } },
+  db: { query: { statusPages: { findFirst: jest.fn() }, statusPageSubscribers: { findMany: jest.fn(), findFirst: jest.fn(async () => ({ id: "still here" })) } } },
 }));
 
 import { db } from "@/utils/db";

@@ -332,7 +332,7 @@ export function IncidentsTab({
                   <TableHead>Title</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Impact</TableHead>
-                  <TableHead>Affected Components</TableHead>
+                  <TableHead>Affected components</TableHead>
                   <TableHead>Created</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -487,7 +487,7 @@ export function IncidentsTab({
                         )}
                       </button>
                     </TableHead>
-                    <TableHead>Affected Components</TableHead>
+                    <TableHead>Affected components</TableHead>
                     <TableHead>
                       <button
                         className={cn(

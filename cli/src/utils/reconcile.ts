@@ -221,8 +221,8 @@ function diffFields(local: Record<string, unknown>, remote: Record<string, unkno
     if (resourceType === 'statusPage' && (key === 'branding' || key === 'notifications') && localVal && typeof localVal === 'object' && remoteVal && typeof remoteVal === 'object') {
       remoteVal = Object.fromEntries(Object.keys(localVal as object).filter((k) => k in (remoteVal as object)).map((k) => [k, (remoteVal as Record<string, unknown>)[k]]))
     }
-    // These resources omit empty remote strings, so a local "" already matches an unset field.
-    if ((resourceType === 'statusPage' || resourceType === 'requirement' || resourceType === 'job') && localVal === '' && (remoteVal === undefined || remoteVal === null)) continue
+    // The server stores an empty text as unset, so a local "" already matches.
+    if (localVal === '' && (remoteVal === undefined || remoteVal === null)) continue
     let [comparableLocal, comparableRemote] = key === 'tags' && Array.isArray(localVal) && Array.isArray(remoteVal)
       ? [foldTags(localVal), foldTags(remoteVal)]
       : key === 'config'

@@ -225,6 +225,22 @@ describe("queue event hub refresh", () => {
     expectOneSourcePerQueue();
   });
 
+  it.each([
+    ["completed", { returnvalue: { success: false, error: "Cancellation requested by user" } }, "error"],
+    ["completed", { returnvalue: { success: false, error: "Interrupted by worker restart" } }, "error"],
+    ["failed", { failedReason: "Interrupted by worker restart" }, "error"],
+    ["completed", { returnvalue: { success: false, error: "1 test failed" } }, "failed"],
+    ["failed", { failedReason: "boom" }, "failed"],
+  ])("tells a stopped run from a failed one: %s %j", async (event, payload, status) => {
+    const hub = getQueueEventHub();
+    await hub.ready();
+    const listener = jest.fn();
+    hub.subscribe(listener);
+    clients()[0].emit(event, { jobId: "run-1", ...payload });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(listener).toHaveBeenCalledWith(expect.objectContaining({ status }));
+  });
+
   it("does not create an unused hub during invalidation", async () => {
     await invalidateQueueEventHub();
     expect(mockGetQueues).not.toHaveBeenCalled();

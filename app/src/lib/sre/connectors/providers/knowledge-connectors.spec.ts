@@ -174,6 +174,18 @@ describe("Jira connector", () => {
     ).toContain('text ~ "say \\"hi\\" \\\\"');
   });
 
+  it.each([
+    ["jira", "https://jira.acme.io", { name: "bot", displayName: "Bot" }],
+    ["confluence", "https://wiki.acme.io", { results: [], size: 0 }],
+    ["notion", undefined, { object: "user", id: "u1" }],
+  ])("tests a %s connection by what it answers, not only by its 200", async (type, endpointUrl, good) => {
+    const connector = createDirectConnector({ ...base, type: type as typeof base.type, endpointUrl, credential: { secret: "tok" } });
+    global.fetch = jest.fn().mockResolvedValue(ok(good)) as unknown as typeof fetch;
+    expect((await connector.validate()).status).toBe("valid");
+    global.fetch = jest.fn().mockResolvedValue(ok({ error: "Access denied" })) as unknown as typeof fetch;
+    expect(await connector.validate()).toMatchObject({ status: "unreachable", message: expect.stringContaining("Check the URL and access") });
+  });
+
   it("explains Cloud auth mistakes and classifies rejected credentials", async () => {
     const noEmail = createDirectConnector({
       ...base,
@@ -453,7 +465,7 @@ describe("Notion connector", () => {
   it("requires a token and validates through users/me", async () => {
     const noToken = createDirectConnector({ ...notionBase });
     expect((await noToken.validate()).status).toBe("invalid_credentials");
-    const fetchMock = jest.fn().mockResolvedValue(ok({}));
+    const fetchMock = jest.fn().mockResolvedValue(ok({ object: "user" }));
     global.fetch = fetchMock as unknown as typeof fetch;
     const connector = createDirectConnector({
       ...notionBase,

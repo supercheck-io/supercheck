@@ -67,7 +67,7 @@ Work on any command, before or after the subcommand.
 | `-v`, `--version` | Show version |
 
 - Config-aware commands (`config`, `diff`, `deploy`, `pull`, `validate`, `destroy`) also accept `--config <path>`.
-- Delete commands (`job`, `test`, `monitor`, `run`, `requirement`, `var`, `tag`, `notification`) and `destroy` need project admin or higher.
+- Delete commands (`job`, `test`, `monitor`, `run`, `requirement`, `var`, `tag`, `notification`), `token revoke` and `destroy` need project admin or higher.
 
 <Accordions>
 <Accordion title="JSON output and secret redaction" id="json-output">
@@ -96,14 +96,14 @@ Work on any command, before or after the subcommand.
 | Code | Meaning |
 |---|---|
 | `0` | Success |
-| `1` | General error: test failed, monitor down, missing required flag |
+| `1` | General error: test or run failed, partial deploy, missing required flag |
 | `2` | Authentication error: invalid or expired token |
 | `3` | Configuration error: missing config, invalid schema |
 | `4` | Network or API error: unreachable, or any API error response other than 401, such as not found (404), a conflict (409) or a 5xx. Exceptions: `whoami`, `login --token` and `link` exit `2` on 403 (the token's owner lost access), browser `login` exits `2` when the request is denied or expires, or the server has browser login turned off, and `destroy` exits `4` on any error while it lists resources, including a 401 |
 | `5` | Timeout: operation or stream idle |
 | `130` | Interrupted with Ctrl+C. `deploy` finishes the change in progress first; press it again to stop at once |
 
-- A missing required flag exits `1` and names the option (`INVALID_ARGUMENT` under `--json`). A value outside the `choices` that `--help` lists for a flag, such as `run list --status nope`, also exits `1`.
+- A missing required flag exits `1` and names the option (`INVALID_ARGUMENT` under `--json`). A value outside the `choices` that `--help` lists for a flag, such as `run list --status nope`, also exits `1`. `incident resolve` without `--summary`, `status-incident create` without `--component` and `ci init` without `--github` exit `3`.
 - Other invalid values, such as `requirement create --title Login --priority urgent`, exit `3` (`CONFIG_INVALID`). So do flags that do not go together, and a missing flag that is needed only with another one, such as `--url` in `monitor create --name API --type http_request`.
 - A declined confirmation or closed input exits `3` (`ABORTED`). A non-interactive session exits `3` with `CONFIRMATION_REQUIRED`. Review the plan, then pass `--force`.
 - `validate` exits `3` when the config lists no tests or resources. `test run --all` exits `3` when it finds no local tests.
@@ -138,6 +138,7 @@ JSON errors on stderr carry a stable `code` to branch on, plus `retryable` and `
 | `RATE_LIMITED` / `SERVICE_UNAVAILABLE` | Retryable |
 | `VALIDATION_FAILED` | The request was rejected as invalid |
 | `CONFIG_INVALID` | Local config, flags or environment failed validation, such as an unknown service name (exit `3`) |
+| `UNMANAGED_RESOURCE` | A resource with the same name exists, but the config does not own it. The error shows its ID and where to put it (exit `3`) |
 | `INVALID_ARGUMENT` | The parser rejected a flag or argument, such as a missing required one or a value outside the `choices` in `--help` (exit `1`) |
 | `COMMAND_FAILED` | Any other command failure, such as a failed test run or an API error (exit `1` or `4`; `130` when a stream is interrupted with Ctrl-C) |
 | `REQUEST_TIMEOUT` | The operation or a stream went idle too long (exit `5`); retryable |
@@ -226,7 +227,7 @@ Edits only the `organization`, `project` and default API URL written by `init`, 
 | Command | What it does | Key flags |
 |---|---|---|
 | `supercheck init` | Create `supercheck.config.ts` and the `_supercheck_/` folder | `--force`, `--skip-install`, `--skip-examples`, `--pm <manager>` (`npm`, `pnpm`, `yarn`, `bun`) |
-| `supercheck config validate` | Validate the config schema, the settings of monitors, jobs and notification providers, and status page definitions: duplicate component names and a published page without components | `--offline` |
+| `supercheck config validate` | Validate the config schema, the settings of monitors, jobs and notification providers, and status page definitions: duplicate component names (unless each has its `id`) and a published page without components | `--offline` |
 | `supercheck validate` | Validate local scripts (Playground rules), monitors (target, port, interval, timeout, status codes, headers, SSL check, heartbeat schedule, synthetic test, MCP login, alert settings and unknown config keys), jobs (5-field cron, test types, tests listed twice, alert settings), notification providers (webhook URLs, email addresses) and status pages (duplicate component names and a published page without components). Lists every problem; exits `3` if there is one | `--config` |
 | `supercheck config print` | Print the resolved config, variables expanded | `--offline` |
 
@@ -286,7 +287,7 @@ If waiting fails, resume with `supercheck run wait <run-id>`. It does not trigge
 | `run delete <run-id>` | Delete run and artifacts (not active runs) | `--force` |
 | `dashboard` | Project dashboard metrics: queue, monitors, jobs (with their runs), tests, k6 and system | — |
 
-`run stream` exits nonzero for failed, cancelled, blocked or missing runs. `--idle-timeout` is seconds without data. Ctrl-C cancels the stream.
+`run stream` exits nonzero for failed, cancelled, blocked or missing runs. After `--idle-timeout` seconds without data, or a dropped stream, it polls the run for up to 30 minutes. Ctrl-C cancels the stream.
 
 ### Analytics
 
@@ -570,7 +571,7 @@ supercheck notification test <id> --resolve
 | Command | What it does | Key flags |
 |---|---|---|
 | `alert history` | View alert history. Alerts of a deleted monitor or job stay, with `Deleted` set | `--page` (1), `--limit` (50) |
-| `audit` | View audit logs (admin only) | `--page` (1), `--limit` (20), `--search` (by action), `--action` (filter by action type) |
+| `audit` | View audit logs (organization owners and admins only) | `--page` (1), `--limit` (20), `--search` (by action), `--action` (filter by action type) |
 
 ## Tokens and projects
 
@@ -724,8 +725,8 @@ Copilot is read-only. A question can have up to 4000 characters. `--live-connect
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `deployments record` | Record a deploy of a service. In GitHub Actions and GitLab CI the commit, author, run link and run reference are filled in | `--service` (required), `--env`, `--release`, `--commit`, `--message`, `--author`, `--url`, `--status`, `--ref`, `--started-at`, `--finished-at` (ISO 8601 date and time) |
-| `deployments list` | List recorded deploys, newest first | `--service`, `--env`, `--since`, `--limit` |
+| `deployments record` | Record a deploy of a service. In GitHub Actions and GitLab CI the commit, author, run link and run reference are filled in | `--service` (required), `--env` (`production`), `--release`, `--commit`, `--message`, `--author`, `--url`, `--status` (`in_progress`, `succeeded`, `failed`, `rolled_back`; default `succeeded`), `--ref`, `--started-at`, `--finished-at` (ISO 8601 date and time) |
+| `deployments list` | List recorded deploys, newest first | `--service`, `--env`, `--since`, `--limit` (50, up to 200) |
 
 `record` needs `sre_service:update`; `list` needs `sre_service:view`. `--service` must name an active service in the project's [service catalog](/docs/app/admin/ai-sre-setup#services); services are created in the dashboard. Both need CLI 0.8.0 or later and Supercheck 1.8.0 or later; an older server reports that it is too old. See [Deploy tracking](/docs/app/investigate/deployments).
 
@@ -781,7 +782,7 @@ supercheck incident pass 42 --to Sam
 | `pull` | Pull remote resources into config and files | `--dry-run`, `--force`, `--tests-only`, `--config-only`, `--skip-install` (skip dependency install when initializing a project) |
 | `diff` | Preview local vs server | `--delete` |
 | `deploy` | Push config | `--dry-run`, `--delete`, `--no-delete`, `--force`, `--verify`, `--verify-timeout <seconds>` |
-| `destroy` | Delete every resource whose ID is in the config, plus tests whose ID is in the name of a test file matching `testMatch`, including notification providers, requirements, status pages, and escalation policies. Never deletes schedules | `--dry-run`, `--force` |
+| `destroy` | Delete every config resource whose ID is in the config or in `supercheck.state.json`, plus tests whose ID is in the name of a test file matching `testMatch`, including notification providers, requirements, status pages, and escalation policies. Never deletes schedules | `--dry-run`, `--force` |
 
 ```bash
 supercheck pull --dry-run
@@ -802,6 +803,7 @@ With resources to remove, `supercheck destroy` needs `--force` to delete or `--d
 
 - Pruning includes resources created outside this config and components absent from a declared list. It never deletes an on-call schedule, because schedules are shared by the organization.
 - It never deletes a resource whose type, alert severity, status or priority this CLI version does not know, or a test with no script. `pull` skips such a resource. `--delete` keeps it with a warning, together with what it uses: a kept job's tests and tags.
+- It stops when a test to delete still has its file, so a file that was not read does not delete its test.
 
 </Accordion>
 <Accordion title="supercheck pull: files, backups and overwrites" id="supercheck-pull">

@@ -345,3 +345,27 @@ it("leads with a failed k6 result when the alert has the lowest severity", async
   const shown = await listStoredSreEvidence({ ...scope, sourceMode: "native", limit: 3 });
   expect(shown.map((row) => row.citationQuery)).toContain(`k6_performance_runs.id = ${failing.id}`);
 });
+
+describe("the worker's own error, which can name internal infrastructure", () => {
+  const before = process.env.SELF_HOSTED;
+  afterEach(() => { if (before === undefined) delete process.env.SELF_HOSTED; else process.env.SELF_HOSTED = before; });
+  const error = "pods is forbidden on 10.0.0.9";
+
+  it.each([
+    ["stays out of the evidence on Cloud", "false", false, false],
+    ["is shown on a self-hosted server", "true", false, true],
+    ["is the user's own failure when the run has a report", "false", true, true],
+  ])("%s", async (_name, selfHosted, hasReport, shown) => {
+    process.env.SELF_HOSTED = selfHosted;
+    const { scope, sourceId } = await incidentFor("job", async (owner) => (await mockDatabase.insert(schema.jobs).values({ ...owner, name: "Load", jobType: "k6" }).returning())[0].id);
+    const ended = { jobId: sourceId, projectId: scope.projectId, status: "error" as const, errorDetails: error, startedAt: minutesAgo(121), completedAt: minutesAgo(120) };
+    const [run] = await mockDatabase.insert(schema.runs).values({ ...ended, trigger: "schedule", createdAt: minutesAgo(121) } as never).returning();
+    await mockDatabase.insert(schema.k6PerformanceRuns).values({ ...ended, organizationId: scope.organizationId, runId: run.id } as never);
+    if (hasReport) await mockDatabase.insert(schema.reports).values({ entityType: "job", entityId: run.id, reportPath: "r", status: "failed", s3Url: "s3://bucket/report/index.html" } as never);
+
+    const { evidence } = (await collectNativeEvidence(scope))!;
+    const excerpts = evidence.filter((e) => /^(runs|k6_performance_runs)\.id/.test(e.citationQuery ?? "")).map((e) => e.rawContentExcerpt ?? "");
+    expect(excerpts).toHaveLength(2);
+    for (const excerpt of excerpts) expect(excerpt.includes(error)).toBe(shown);
+  });
+});

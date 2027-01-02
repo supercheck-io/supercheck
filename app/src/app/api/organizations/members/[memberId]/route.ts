@@ -1,3 +1,4 @@
+import { isCredentialOwnerActive } from "@/lib/security/credential-owner";
 import { isUuid } from "@/lib/uuid";
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/utils/db';
@@ -17,11 +18,12 @@ import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
-/** The caller's own role was read before the lock: hold it now, so an admin who was just demoted or removed changes nobody. */
+/** The caller's own role was read before the lock: hold it now, so an admin who was just demoted, removed or suspended changes nobody. */
 async function stillHasRole(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], userId: string, organizationId: string, role: Role | null): Promise<boolean> {
   const [actor] = await tx.select({ role: member.role }).from(member)
     .where(and(eq(member.userId, userId), eq(member.organizationId, organizationId))).for("share");
-  return actor?.role === role;
+  const [person] = await tx.select({ banned: userTable.banned, banExpires: userTable.banExpires }).from(userTable).where(eq(userTable.id, userId)).for("share");
+  return actor?.role === role && isCredentialOwnerActive(person);
 }
 
 export async function PUT(

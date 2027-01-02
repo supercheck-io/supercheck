@@ -533,8 +533,9 @@ async function extractWithAI(
     // Step 8: Validate and sanitize each requirement
     const requirementSchema = z.object({
       title: z.string().min(5).max(500),
-      description: z.string().max(2000).optional(),
-      priority: z.enum(["low", "medium", "high"]).optional(),
+      // A missing or odd detail must not drop the requirement itself.
+      description: z.string().transform((text) => text.slice(0, 2000)).optional().catch(undefined),
+      priority: z.enum(["low", "medium", "high"]).optional().catch(undefined),
     });
 
     const validated: ExtractedRequirement[] = [];

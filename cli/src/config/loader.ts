@@ -190,9 +190,11 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<LoadC
 
   const warnings: string[] = []
   const unknownAlertKeys = unknownAlertConfigKeys(parsed.data)
-  if (unknownAlertKeys.length > 0) {
-    const warning = `Unknown alertConfig keys are kept but not recognised by the CLI (check the spelling): ${unknownAlertKeys.join(', ')}`
-    warnings.push(warning)
+  if (unknownAlertKeys.length > 0) warnings.push(`Unknown alertConfig keys are kept but not recognised by the CLI (check the spelling): ${unknownAlertKeys.join(', ')}`)
+  // Accepted so that existing configs keep loading, but no command ever used it.
+  const unusedDefaults = Object.keys(parsed.data.defaults ?? {})
+  if (unusedDefaults.length > 0) warnings.push(`defaults (${unusedDefaults.join(', ')}) has no effect. Remove it, and set the timeout and locations on each monitor.`)
+  for (const warning of warnings) {
     const key = `${configPath}\n${warning}`
     if (!warnedWarnings.has(key)) {
       warnedWarnings.add(key)

@@ -68,16 +68,18 @@ function buildInstallCommand(
 /**
  * Windows resolves npm/pnpm/yarn/bun (.cmd/.exe shims) only through a shell. Node deprecates an args array together with
  * `shell: true` (DEP0190), so there it gets one command string; the manager is allowlisted and the tag regex-validated.
+ * With `json`, what the manager prints goes to stderr, so stdout holds only the JSON.
  */
-export function spawnArgs(command: string, args: string[], platform: NodeJS.Platform = process.platform): [string, string[], { stdio: 'inherit'; shell: boolean }] {
+export function spawnArgs(command: string, args: string[], platform: NodeJS.Platform = process.platform, json = false): [string, string[], { stdio: 'inherit' | ['inherit', 2, 'inherit']; shell: boolean }] {
+  const stdio = json ? ['inherit', 2, 'inherit'] as ['inherit', 2, 'inherit'] : 'inherit'
   return platform === 'win32'
-    ? [[command, ...args].join(' '), [], { stdio: 'inherit', shell: true }]
-    : [command, args, { stdio: 'inherit', shell: false }]
+    ? [[command, ...args].join(' '), [], { stdio, shell: true }]
+    : [command, args, { stdio, shell: false }]
 }
 
 function runInstallCommand(command: string, args: string[]): Promise<number> {
   return new Promise((resolve, reject) => {
-    const [file, fileArgs, options] = spawnArgs(command, args)
+    const [file, fileArgs, options] = spawnArgs(command, args, process.platform, getOutputFormat() === 'json')
     const child = spawn(file, fileArgs, options)
     child.on('error', (err) => reject(err))
     child.on('close', (code) => resolve(code ?? 0))

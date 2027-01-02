@@ -176,6 +176,7 @@ const diagnosticQueryInputSchema = z.object({
     .max(MAX_TIME_WINDOW_MINUTES)
     .optional()
     .default(60),
+  endAt: connectorSearchInputSchema.shape.endAt,
 });
 
 export type SreConnectorToolScope = {
@@ -1420,6 +1421,7 @@ export async function executeIncidentDiagnosticQuery(
       connectorId: definition.connectorId,
       query: rendered.query,
       timeWindowMinutes: input.timeWindowMinutes,
+      endAt: input.endAt,
       maxRows: Math.min(rendered.effectiveLimits.maxRows, MAX_TOOL_ROWS),
       maxBytes: rendered.effectiveLimits.maxBytes,
       maxSeconds: rendered.effectiveLimits.maxSeconds,

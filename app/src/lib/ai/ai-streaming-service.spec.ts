@@ -86,6 +86,25 @@ describe("a provider failure, through the real AI SDK", () => {
     expect(onNoContent).toHaveBeenCalledTimes(1);
   });
 
+  it.each([["script", false], ["report", true]])("ends a %s the provider filtered half way with an error, and does not cache it", async (_name, isReport) => {
+    const redis = { get: jest.fn(async () => null), set: jest.fn() };
+    jest.mocked(getRedisConnection).mockResolvedValue(redis as never);
+    const { body } = await answer(async () => ({
+      stream: simulateReadableStream({
+        chunks: [
+          { type: "stream-start", warnings: [] },
+          { type: "text-start", id: "t" },
+          { type: "text-delta", id: "t", delta: "await page.goto(" },
+          { type: "text-end", id: "t" },
+          { type: "finish", finishReason: { unified: "content-filter", raw: "content_filter" }, usage },
+        ],
+      }),
+    }), { isReport, idempotencyKey: "key" });
+    expect(body).toContain('"type":"error"');
+    expect(body).not.toContain('"type":"done"');
+    expect(redis.set).not.toHaveBeenCalled();
+  });
+
   it("says when the provider's rate limit was hit, and gives the credit back", async () => {
     const { body, onNoContent } = await answer(async () => { throw Object.assign(failure(429), { message: "429 Too Many Requests" }); });
     expect(body).toContain('"code":"rate_limit"');

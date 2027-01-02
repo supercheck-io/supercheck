@@ -1,5 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
 
+import { cutText } from "@/lib/cut-text";
 import { sreIncidents, sreIncidentTimelineEvents, sreServices } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { db } from "@/utils/db";
@@ -51,7 +52,7 @@ function severityLowered(from: string | null | undefined, to: string) {
 }
 
 function truncate(value: string, maxLength: number) {
-  return value.length > maxLength ? `${value.slice(0, maxLength - 3)}...` : value;
+  return value.length > maxLength ? `${cutText(value, maxLength - 3)}...` : value;
 }
 
 /**

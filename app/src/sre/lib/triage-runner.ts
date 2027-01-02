@@ -215,7 +215,15 @@ export async function completeSreIncidentTriage(
       }),
       budget: { maxSteps: 4, maxOutputTokens: 1200, timeoutMs: 45_000 },
       finalStepWithoutTools: true,
+      finalStepNotice:
+        "The tool budget is spent. Answer now from the evidence gathered so far, and name what was not checked.",
     });
+    // As in an investigation: an answer forced by the step limit says so.
+    const partial = result.stepLimitReached === true;
+    // A heading is one only at the start of a line, so the first one makes way for the notice.
+    const summary = partial
+      ? `Partial: step limit reached. ${result.text.replace(/^#{1,6} .*\n+/, "")}`
+      : result.text;
 
     const completed = await db.transaction(async (tx) => {
       const updated = await tx
@@ -227,11 +235,12 @@ export async function completeSreIncidentTriage(
           completionTokens: result.usage.outputTokens,
           totalTokens: result.usage.totalTokens,
           // The full answer stays in agentStateSnapshot.summary; mark the clip so readers know there is more.
-          rootCauseHypothesis: result.text.length > 2000 ? `${result.text.slice(0, 1985)}… [truncated]` : result.text,
+          rootCauseHypothesis: summary.length > 2000 ? `${summary.slice(0, 1985)}… [truncated]` : summary,
           agentStateSnapshot: {
             mode: "sre_triage_api",
-            summary: result.text,
+            summary,
             finishReason: result.finishReason,
+            stepLimitReached: partial,
             evidenceCount,
             connectorEvidenceCount: Number(incident.connectorEvidenceCount ?? 0),
           },
@@ -266,9 +275,10 @@ export async function completeSreIncidentTriage(
         eventData: {
           type: "sre_triage",
           investigationRunId: run.id,
-          summary: result.text,
+          summary,
           modelId: result.modelId,
           finishReason: result.finishReason,
+          partial,
           ...(published ? {} : { beforeReopen: true }),
         },
         actorType: "agent",
@@ -292,7 +302,7 @@ export async function completeSreIncidentTriage(
     return {
       success: true,
       investigationRunId: run.id,
-      summary: result.text,
+      summary,
       modelId: result.modelId,
       finishReason: result.finishReason,
     };

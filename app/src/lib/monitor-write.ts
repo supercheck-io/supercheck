@@ -496,7 +496,8 @@ export function sanitizeMonitorFields(body: Record<string, unknown>): void {
   if (typeof body.name === "string") body.name = body.name.trim();
   const alert = body.alertConfig as Record<string, unknown> | null | undefined;
   if (alert && typeof alert.customMessage === "string" && alert.customMessage) {
-    alert.customMessage = sanitizeString(alert.customMessage);
+    // Kept as typed, like a job's: every channel and page escapes it. PostgreSQL refuses \0 in jsonb.
+    alert.customMessage = alert.customMessage.slice(0, 100_000).replace(/[\0-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "").trim();
   }
 }
 

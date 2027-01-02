@@ -543,6 +543,12 @@ describe('ApiClient', () => {
       sleepSpy.mockRestore()
     })
 
+    it('refuses a web page where a text download was asked for', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }), text: () => Promise.resolve('<html>Sign in</html>') } as Response)
+      await expect(client.getText('/api/requirements/export')).rejects.toThrow('web page')
+      mockFetch.mockReset()
+    })
+
     it('does not retry a timed-out text or file download', async () => {
       const sleepSpy = jest.spyOn(client as unknown as { sleep: (ms: number) => Promise<void> }, 'sleep').mockResolvedValue()
       mockFetch.mockRejectedValue(new DOMException('aborted', 'AbortError'))

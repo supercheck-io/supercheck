@@ -31,7 +31,7 @@ import { normalizeTestRef } from '../utils/slug.js'
 import pc from '../utils/colors.js'
 import { waitForRun } from '../utils/wait.js'
 import { parseIntStrict } from '../utils/number.js'
-import { applyStatusPage, OLD_SERVER_STATUS_PAGE_MESSAGE, validateStatusPageDefinition } from '../utils/status-pages.js'
+import { applyStatusPage, assertComponentsClear, OLD_SERVER_STATUS_PAGE_MESSAGE, validateStatusPageDefinition } from '../utils/status-pages.js'
 import { findTag } from '../utils/tag-assignment.js'
 import { monitorAlertDefaults, warningDefault } from '../utils/alert-config.js'
 import { PAGERDUTY_URL, pagerDutyBodyTemplate, routingKeyFromEnv } from '../utils/pagerduty.js'
@@ -145,6 +145,9 @@ export function assertReferencesResolvable(
     for (const [type, ref] of linksOf(change.type, definition)) check(`${change.type}/${change.name}`, type, ref, stored)
     if (change.type === 'statusPage') {
       validateStatusPageDefinition(definition, change.name, change.remote?.raw ?? null)
+      const current = change.remote?.raw.components
+      // An unchanged page writes nothing, and after a deploy made a component again its old ID is normal.
+      if (change.action !== 'no-change' && Array.isArray(definition.components) && Array.isArray(current)) assertComponentsClear(definition.components, current, change.name)
       if (Array.isArray(definition.components)) {
         for (const component of definition.components as Array<{ monitors?: unknown[] }>) {
           for (const ref of component.monitors ?? []) check(`statusPage/${change.name}`, 'monitor', String(ref))
@@ -392,6 +395,8 @@ async function applyChange(
       if ((change.type === 'job' || change.type === 'requirement') && Array.isArray(rawBody.tests)) {
         rawBody.tests = rawBody.tests.map((ref) => opts.state.resolve('test', String(ref)))
       }
+      // The file holds the title on one line. Sending it unchanged would remove the line breaks of a title saved through the API.
+      if (change.type === 'test' && change.action === 'update' && rawBody.title === change.remote?.raw.title) delete rawBody.title
       if (change.type === 'escalationPolicy') rawBody.steps = withStepTargets(rawBody, (type, ref) => opts.state.resolve(type, ref))
       if (change.type === 'monitor' && rawBody.type === 'synthetic_test' && rawBody.config && typeof rawBody.config === 'object') {
         const config = { ...rawBody.config as Record<string, unknown> }

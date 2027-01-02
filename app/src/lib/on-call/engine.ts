@@ -21,7 +21,7 @@ import { afterSend, claimAdminMessages, claimGroupRing, claimHandledPages, claim
 import { ringAgain, sendDelivery, sendHandled } from "./page-send";
 import { canRespond, listResponders, messagesTo, pageablePerson } from "./people";
 import { pagingHeld } from "./held";
-import { onCallAt, ONE_PERSON_ROUNDS, shiftsBetween } from "./rotation";
+import { onCallAt, shiftsBetween } from "./rotation";
 import { hasOnCall } from "./plan";
 import { projectsUsing } from "./schedule-use";
 import { incidentsToPage, isQuestion, MAX_AGE_DAYS, messageNeeded, openedAt, runFresh, runStillNeeded, stepHeld, stepStillRuns, stillNeeded } from "./still-needed";
@@ -130,6 +130,16 @@ async function firstStep(tx: Tx, run: Run, now: Date): Promise<{ index: number; 
   }
 }
 
+/** Whether the steps from `position` on reach nobody before paging ends. */
+async function nobodyLeft(tx: Tx, run: Run, position: number, now: Date): Promise<boolean> {
+  for (let tried = 0; tried < run.steps.length; position += 1, tried += 1) {
+    if (await roundsOver(run, position, now, tx)) return true;
+    const target = await stepTarget(tx, run, position, now);
+    if (target.reachable && ((await existing(tx, "user", target.userId)) ?? (await existing(tx, "notification_providers", target.channelId)))) return false;
+  }
+  return true;
+}
+
 /** The check failed again soon after this person acknowledged it: they are told once, without an alarm. False when it has to ring. */
 async function keepQuiet(tx: Tx, run: Run, last: LastRun, now: Date): Promise<boolean> {
   if (!last.acknowledgedBy) return false;
@@ -214,13 +224,15 @@ async function takeStep(skip: string[]): Promise<boolean> {
     if (due.position === 0) {
       const before = await lastRun(tx, due.id);
       if (before && (await keepQuiet(tx, due, before, now))) return true;
-      // The last wait ended while the check passed: the admins hear it now, and paging starts again.
-      const over = before?.goOn && !before.waiting && before.position === due.steps.length * ((await onlyPerson(due, now, tx)) ? ONE_PERSON_ROUNDS : due.repeatCount + 1);
-      if (before?.goOn && !over && (await goOn(tx, due, before, now))) return true;
+      if (before?.goOn && (await goOn(tx, due, before, now))) return true;
+      // The last wait ended while the check passed, or its person can no longer be paged: the admins hear it now, and paging starts again.
+      const over = before?.goOn && (await nobodyLeft(tx, due, before.position, now));
+      if (over) due.position = 0;
       // It rings from here: an update that comes later would cut the alarm off.
       await tx.update(onCallDeliveries).set({ status: "cancelled" }).where(and(eq(onCallDeliveries.runId, due.id), isNull(onCallDeliveries.position), eq(onCallDeliveries.status, "pending")));
       // When nobody can be rung again, they are told below.
-      if (over && (await firstStep(tx, due, now))) await tellAdmins(tx, due, null);
+      const first = over ? await firstStep(tx, due, now) : undefined;
+      if (first) await tellAdmins(tx, due, null, first.target.userId);
     }
     const size = due.steps.length;
     let position = due.position;

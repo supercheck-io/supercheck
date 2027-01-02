@@ -49,7 +49,7 @@ jobs:
       timeout: 300
 ```
 
-`SUPERCHECK_TOKEN` is needed only for `wait: true`. Other inputs: `supercheck-url` (default: the URL in `supercheck.config.ts`), `node-version` (default `24`) and `cli-version`.
+`SUPERCHECK_TOKEN` is needed only for `wait: true`. Other inputs: `supercheck-url` (default: Supercheck Cloud), `node-version` (default `24`) and `cli-version`.
 
 ### Manual setup
 
@@ -193,7 +193,7 @@ To line incidents and AI SRE investigations up with releases, add `supercheck de
 | Code | Meaning | CI/CD action |
 |---|---|---|
 | `0` | Success | Continue pipeline |
-| `1` | General error (test failure, validation) | Block deployment |
+| `1` | General error (test failure, partial deploy) | Block deployment |
 | `2` | Auth error | Check token configuration |
 | `3` | Config error | Fix `supercheck.config.ts` |
 | `4` | API error | Read the reported API error, then check connectivity |

@@ -472,6 +472,27 @@ describe("incident alerts", () => {
     expect(sentTo()[0].data.targetId).toBe(incident.id);
   });
 
+  it("sends the other alerts of a sweep when one of them always fails", async () => {
+    const bad = (await addPhone(owner)).device.pushToken;
+    const good = (await addPhone(outsider)).device.pushToken;
+    const soon = await addPhone(outsider);
+    await mockDatabase.update(schema.session).set({ expiresAt: new Date(Date.now() + 2 * 86_400_000) }).where(eq(schema.session.id, soon.session.id));
+    await mockDatabase.update(schema.mobileDevices).set({ projectLevels: { [other.projectId]: "off" } }).where(eq(schema.mobileDevices.id, soon.device.id));
+    const opened = async (incident: { id: string }) => mockDatabase.insert(schema.sreIncidentTimelineEvents).values({
+      incidentId: incident.id, eventType: "state_change", eventData: { state: "manual_incident_created" }, createdAt: new Date(Date.now() - 5 * 60_000),
+    });
+    await opened(await addIncident());
+    await opened(await addIncident({ organizationId: other.id, projectId: other.projectId }));
+    mockSend.mockImplementation(async (messages: PushMessage[]) => {
+      if (messages.some((message) => message.to === bad)) throw new Error("Expo push send failed: 400");
+      return messages.map((_, i) => ({ ok: true, id: `t${i}` }));
+    });
+    // The sweep still reports the failure.
+    await expect(sweepMobileAlerts()).rejects.toThrow("400");
+    const reached = sentTo().filter((message) => message.to !== bad).map((message) => [message.to, message.data.kind]);
+    expect(reached.sort()).toEqual([[good, "incident"], [soon.device.pushToken, "notice"]].sort());
+  });
+
   it("does not ring a phone that has just signed in for an incident of yesterday", async () => {
     await addPhone(owner);
     const incident = await addIncident();
@@ -524,6 +545,18 @@ describe("incident alerts", () => {
     await mockDatabase.delete(schema.member).where(eq(schema.member.userId, viewer));
     expect(await deliverIncidentPush(push((await addIncident()).id, "created"))).toEqual([]);
     expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it("does not ring for someone suspended between a failed send and the next try", async () => {
+    await addPhone(owner);
+    const stays = await addPhone(viewer);
+    const event = push((await addIncident()).id, "created");
+    mockSend.mockRejectedValueOnce(new Error("offline"));
+    await expect(deliverIncidentPush(event)).rejects.toThrow("offline");
+    await mockDatabase.update(schema.user).set({ banned: true }).where(eq(schema.user.id, owner));
+    expect(await deliverIncidentPush(event)).toHaveLength(1);
+    await sweepMobileAlerts();
+    expect(sentTo().slice(2).map((message) => message.to)).toEqual([stays.device.pushToken]);
   });
 
   it("lists without ringing once somebody has the incident, and when it is resolved", async () => {
@@ -580,6 +613,31 @@ describe("incident alerts", () => {
     // SEV1 and SEV2 sound the same, so another raise is not news.
     await deliverIncidentPush(push(incident.id, "severity_changed"));
     expect(sentTo()).toHaveLength(2);
+  });
+
+  it("rings for a raised severity of a new outage, even when the last one had already been that severe", async () => {
+    await addPhone(owner);
+    const incident = await addIncident({ severity: "sev1" });
+    const set = (values: Partial<typeof schema.sreIncidents.$inferInsert>) => mockDatabase.update(schema.sreIncidents).set(values).where(eq(schema.sreIncidents.id, incident.id));
+    await deliverIncidentPush(push(incident.id, "created"));
+    // Told at SEV1 in this outage already.
+    await deliverIncidentPush(push(incident.id, "severity_changed"));
+    expect(sentTo()).toHaveLength(1);
+
+    await set({ severity: "sev3", status: "resolved" });
+    await set({ status: "triggered", reopenedAt: new Date() });
+    await deliverIncidentPush(push(incident.id, "reopened"));
+    await set({ severity: "sev1" });
+    await deliverIncidentPush(push(incident.id, "severity_changed"));
+    expect(sentTo().slice(1).map((message) => message.body)).toEqual([expect.stringContaining("Failing again"), expect.stringContaining("Severity raised")]);
+    await deliverIncidentPush(push(incident.id, "severity_changed"));
+    expect(sentTo()).toHaveLength(3);
+
+    // Reopened as SEV1: the reopening said so.
+    await set({ reopenedAt: new Date() });
+    await deliverIncidentPush(push(incident.id, "reopened"));
+    await deliverIncidentPush(push(incident.id, "severity_changed"));
+    expect(sentTo()).toHaveLength(4);
   });
 
   it("does not let a reminder replace the alarm on the phone it was just escalated to", async () => {

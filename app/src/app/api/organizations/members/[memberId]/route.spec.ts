@@ -9,7 +9,7 @@ jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/sre/incident-lifecycle", () => ({ unassignRevokedUser: jest.fn(), unassignableProjectIds: jest.fn() }));
 import { unassignableProjectIds, unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
 import { PUT, DELETE } from "./route";
-import { apikey, invitation, member } from "@/db/schema";
+import { apikey, invitation, member, user } from "@/db/schema";
 import { db } from "@/utils/db";
 import { getUserOrgRole } from "@/lib/rbac/middleware";
 import { requireUserAuthContext } from "@/lib/auth-context";
@@ -123,7 +123,7 @@ describe("DELETE", () => {
   const del = () => DELETE(new NextRequest("http://localhost/api/organizations/members/x", { method: "DELETE" }), { params: Promise.resolve({ memberId }) });
   const keyUpdateSet = jest.fn(() => ({ where: jest.fn() }));
   const delTx = {
-    select: jest.fn((_cols?: unknown) => ({ from: (table: unknown) => ({ where: () => (table === member ? { for: forLock } : Promise.resolve([{ id: "p1" }])) }) })),
+    select: jest.fn((_cols?: unknown) => ({ from: (table: unknown) => ({ where: () => (table === member || table === user ? { for: forLock } : Promise.resolve([{ id: "p1" }])) }) })),
     delete: jest.fn(() => ({ where: jest.fn() })),
     update: jest.fn(() => ({ set: keyUpdateSet })),
   };

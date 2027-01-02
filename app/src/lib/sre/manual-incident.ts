@@ -2,6 +2,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { cutText } from "@/lib/cut-text";
 import { monitors, sreIncidentResources, sreIncidents, sreIncidentTimelineEvents, sreServices } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { liveMonitor } from "@/lib/deletion/visibility";
@@ -144,7 +145,7 @@ export async function createManualIncident(
     return { ok: false, code: "rate_limited", error: "Too many incidents declared. Try again shortly.", retryAfterSeconds };
   }
 
-  const title = data.title.slice(0, 500);
+  const title = cutText(data.title, 500);
   const summary = data.summary || null;
   const now = new Date();
   const outcome = await db.transaction(async (tx) => {
@@ -258,7 +259,7 @@ export async function createManualIncident(
     const posted = await createStatusPageIncident(actor, {
       sreIncidentId: incident.id,
       statusPageId: data.statusPage.statusPageId,
-      name: title.slice(0, 255),
+      name: cutText(title, 255),
       status: "investigating",
       impact: data.statusPage.impact,
       body: data.statusPage.message || undefined,

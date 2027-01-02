@@ -42,7 +42,7 @@ it("rejects a second active saved query with the same name on a connector", asyn
   expect(mockInsert).not.toHaveBeenCalled();
 });
 
-it.each([{ maxRows: 11 }, { maxBytes: 256_001 }, { maxSeconds: 16 }])(
+it.each([{ maxRows: 11 }, { maxBytes: 256_001 }, { maxSeconds: 11 }])(
   "rejects a budget above the agent's effective limits: %j",
   async (over) => {
     mockSelectResults.push([{ id: input.connectorId, type: "prometheus", status: "valid" }]);

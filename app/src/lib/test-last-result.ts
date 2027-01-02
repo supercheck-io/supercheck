@@ -122,6 +122,11 @@ export async function loadTestLastResults(
         ) recent
         -- The execution id starts with the test's id. Without one no test ran, and another one is the monitor's earlier test.
         where left(recent.test_execution_id, 36) = u.test_id
+          -- Other locations of this check still run; past the deadline what is there counts.
+          and not exists (
+            select 1 from monitor_cycles c
+            where c.id = recent.execution_group_id and c.status = 'open' and c.deadline_at > now()
+          )
         group by coalesce(recent.execution_group_id, recent.id::text)
         order by 1 desc
         limit 1

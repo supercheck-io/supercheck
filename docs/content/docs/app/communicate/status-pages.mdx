@@ -38,7 +38,7 @@ flowchart LR
 <Step>
 **Create the page.** Choose **Create status page** and enter a **Title** (internal), an [**Address**](#address), **Public Headline** and **Description**. It starts as a draft. Visitors and subscribers see the headline; if you leave it empty, they see the title.
 
-![Create Status Page](/screenshots/status-page-create.webp)
+![Create status page](/screenshots/status-page-create.webp)
 </Step>
 <Step>
 **Add components.** Publishing requires at least one public component.
@@ -113,7 +113,7 @@ A component is a public service. It can link to an internal service without publ
 | **Publish outage and recovery incidents automatically** | Optional, off by default. Posts a public incident and its recovery. Choose its **Incident impact** (default Major) and whether to **Notify subscribers** (default on) |
 | **Visibility** | Show on the public page, show only while degraded, link an internal service (never published) |
 
-![Add Component](/screenshots/status-page-add-component.webp)
+![Add component](/screenshots/status-page-add-component.webp)
 
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
@@ -176,9 +176,9 @@ Choose **New status update** (the page needs a component first).
 
 | Field | Notes |
 |---|---|
-| **Title** and **Initial Message** | The message is published immediately |
+| **Title** and **Initial message** | The message is published immediately |
 | **Status** and **Impact** | Current stage and severity |
-| **Affected Components** | At least one, plus the status they show while active |
+| **Affected components** | At least one, plus the status they show while active |
 | **Maintenance window** | **Scheduled** only. The end must be after the start and in the future |
 | **Link internal incident** | Optional. Only your public title and message are published |
 
@@ -306,6 +306,7 @@ The address is where visitors open the page, such as `acme-status.supercheck.io`
 - Some names are reserved, such as `login`, `www` and names that look like a sign-in page.
 - Leave it empty for a random address. A page's random address always keeps working, next to the one you choose.
 - After you change the address, the old one keeps opening the page for 30 days. Nobody outside your organization can take it in that time, also after you delete the page.
+- An organization can keep up to 20 addresses that no published page uses: those of drafts and archived pages, and old ones in their 30 days.
 
 New emails and feeds link to the custom domain if it is verified, otherwise to this address.
 

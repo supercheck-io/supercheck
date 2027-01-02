@@ -133,7 +133,7 @@ export const investigateWalkthrough: WalkthroughContent = single("From an incide
 
 export const statusPageUpdatesWalkthrough: WalkthroughContent = single("Status page updates", [team, { id: "page", label: "Status page" }, { id: "subscriber", label: "Subscriber" }], [
   { from: "subscriber", to: "page", text: "Someone subscribes, and confirms if that is required." },
-  { from: "team", to: "page", text: "You create an incident and choose the affected components." },
+  { from: "team", to: "page", text: "You create a status update and choose the affected components." },
   { from: "team", to: "page", text: "You select Notify subscribers." },
   { from: "page", to: "subscriber", text: "Subscribers are told about the incident." },
   { from: "team", to: "page", text: "You publish progress and the recovery." },

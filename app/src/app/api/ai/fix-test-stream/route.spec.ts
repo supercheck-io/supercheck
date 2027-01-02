@@ -83,6 +83,21 @@ describe("streaming AI Fix artifact access", () => {
       { Bucket: jobId ? process.env.S3_K6_JOB_BUCKET_NAME || "k6-job-artifacts" : process.env.S3_K6_TEST_BUCKET_NAME || "k6-test-artifacts", Key: "latest-run-id/report/summary.json", Range: `bytes=0-${5 * 1024 * 1024}` },
     ]);
   });
+  describe("the worker's own error at the end of a k6 log", () => {
+    const { __send: send } = jest.requireMock("@aws-sdk/client-s3") as { __send: jest.Mock };
+    const before = process.env.SELF_HOSTED;
+    afterEach(() => {
+      send.mockImplementation(async () => ({}));
+      if (before === undefined) delete process.env.SELF_HOSTED; else process.env.SELF_HOSTED = before;
+    });
+
+    it.each([["false", "checks failed"], ["true", "checks failed\n\n[stderr]\npods is forbidden on 10.0.0.9"]])("reaches the AI provider only on a self-hosted server (SELF_HOSTED=%s)", async (selfHosted, sent) => {
+      process.env.SELF_HOSTED = selfHosted;
+      send.mockImplementation(async () => ({ ContentLength: 60, Body: { transformToByteArray: async () => new TextEncoder().encode("checks failed\n\n[stderr]\npods is forbidden on 10.0.0.9") } }));
+      expect((await POST(request())).status).toBe(200);
+      expect(jest.mocked(AIPromptBuilder.buildK6FixPrompt).mock.calls[0][0].consoleLog).toBe(sent);
+    });
+  });
   describe("without a markdown report", () => {
     const browserFix = (post: typeof POST) => post(new NextRequest("http://localhost/api/ai/fix-test", { method: "POST",
       body: JSON.stringify({ testId: "saved-test-id", testType: "browser", failedScript: "test('example', async () => {})" }) }));

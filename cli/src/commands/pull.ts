@@ -22,7 +22,7 @@ import type { SupercheckConfig } from '../config/schema.js'
 import { escalationPolicyToDefinition, fetchAllPages, fetchEscalationPolicies, fetchOnCallSchedules, fetchRemoteRequirements, fetchStatusPagesWithComponents, onCallScheduleToDefinition, type RemoteEscalationPolicy, type RemoteOnCallSchedule, type RemoteRequirement } from '../utils/resources.js'
 import { statusPageToDefinition } from '../utils/status-pages.js'
 import { detectPackageManager, ensurePackageJson, installDependencies } from '../utils/package-manager.js'
-import { extractUuidFromFilename, setScriptMetadata } from '../utils/slug.js'
+import { extractUuidFromFilename, readScriptMetadata, setScriptMetadata, stripTitleMetadata } from '../utils/slug.js'
 import { isUuid, resolveWithin, testRelativePath, testTypeToFolder } from '../utils/paths.js'
 import { decodeStoredTestScript, terminalText } from '../utils/script.js'
 import { redact, templateHoldsCredential } from '../utils/redact.js'
@@ -390,12 +390,15 @@ export function pullTests(tests: RemoteTest[], cwd: string, summary: PullSummary
         continue
       }
 
+      const tagNames = (test.tags ?? []).map((tag) => tag.name).sort()
+      const declaresType = ['agent', 'api', 'database', 'custom'].includes(test.type)
+      // `@tags` or `@type` pasted into the web editor, which the test itself does not have: the next deploy would set them.
+      if ((tagNames.length === 0 && readScriptMetadata(script, 'tags') !== undefined) || (!declaresType && readScriptMetadata(script, 'type') !== undefined)) script = stripTitleMetadata(script)
       // Inject/Update @title, @priority and @tags metadata so the local file round-trips the test's fields.
       // Prefer JSDoc injection if a block exists, otherwise use single-line comments.
       script = setScriptMetadata(script, 'title', test.title)
       if (test.priority) script = setScriptMetadata(script, 'priority', test.priority)
-      if (['agent', 'api', 'database', 'custom'].includes(test.type)) script = setScriptMetadata(script, 'type', test.type)
-      const tagNames = (test.tags ?? []).map((tag) => tag.name).sort()
+      if (declaresType) script = setScriptMetadata(script, 'type', test.type)
       if (tagNames.length > 0) script = setScriptMetadata(script, 'tags', tagNames.join(', '))
 
       // Clean up old file if UUID exists but filename changed (e.g., test renamed)

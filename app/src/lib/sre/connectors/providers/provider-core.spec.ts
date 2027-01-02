@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import {
+import { logTime,
   assertVendorUrl,
   clearProviderTokenCache,
   elasticsearchAuthHeaders,
@@ -81,4 +81,14 @@ describe("provider core", () => {
     await expect(requestJson(makeContext(mockHttp([{ text: "{", truncated: true }]).http), "P", req)).rejects.toThrow(/size budget/);
     await expect(requestJson(makeContext(mockHttp([{ text: "<html>" }]).http), "P", req)).rejects.toThrow(/not valid JSON/);
   });
+});
+
+it.each([
+  ["1782036000", "2026-06-21T10:00:00.000Z"],
+  ["1782036000000", "2026-06-21T10:00:00.000Z"],
+  ["2026-06-21T10:00:00Z", "2026-06-21T10:00:00.000Z"],
+  ["20260621", "2026-06-22T00:00:00.000Z"],
+  ["20260621103000", "2026-06-22T00:00:00.000Z"],
+])("reads the log time %s, and a number that is no epoch time as unknown", (value, expected) => {
+  expect(logTime(value, new Date("2026-06-22T00:00:00Z")).toISOString()).toBe(expected);
 });

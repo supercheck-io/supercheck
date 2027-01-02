@@ -353,6 +353,36 @@ describe("database migrations and seeds", () => {
       expect(result.longestBreak).toBeGreaterThan(4_000);
     }, 90_000);
 
+    it("tries again when PostgreSQL stops it to end a deadlock with the running app", async () => {
+      const db = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+      const app = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+      try {
+        for (const [file, table, column] of [["0111_two_factor_last_totp_step.sql", "two_factor", "last_totp_step"], ["0120_on_call_ended_notice.sql", "organization", "on_call_ended_notified_at"]]) {
+          await db`DELETE FROM "__drizzle_migrations" WHERE hash = ${createHash("md5").update(readFileSync(path.join(MIGRATIONS_DIR, file!), "utf8")).digest("hex")}`;
+          await db.unsafe(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+        }
+        let migrated: Promise<unknown> | undefined;
+        // The app read the second table, and reads the first one while the migrator already waits for the second.
+        const read = app.begin(async (tx) => {
+          await tx`SELECT count(*) FROM organization`;
+          migrated = Promise.resolve(runMigrations());
+          migrated.catch(() => undefined);
+          for (;;) {
+            const [waiting] = await db`SELECT 1 FROM pg_locks WHERE NOT granted AND relation = 'organization'::regclass`;
+            if (waiting) break;
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          return tx`SELECT count(*) FROM two_factor`;
+        });
+        await expect(read).resolves.toHaveLength(1);
+        await migrated;
+        const [column] = await db`SELECT 1 FROM information_schema.columns WHERE table_name = 'organization' AND column_name = 'on_call_ended_notified_at'`;
+        expect(column).toBeDefined();
+      } finally {
+        await Promise.all([db, app].map((client) => client.end({ timeout: 5 })));
+      }
+    }, 90_000);
+
     it("waits for a row that another transaction holds while plans are seeded", async () => {
       const result = await migrateDuring(9_000, { hold: "SELECT 1 FROM plan_limits FOR UPDATE" });
       expect(result.took).toBeGreaterThan(result.releasedAfter);

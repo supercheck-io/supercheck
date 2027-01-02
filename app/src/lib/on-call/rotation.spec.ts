@@ -34,6 +34,23 @@ describe("onCallAt", () => {
     expect(onCallAt(covered, at("2026-12-27T00:00:00Z"))).toMatchObject({ userId: "you", override: false, startsAt: at("2026-12-27T00:00:00Z"), endsAt: at("2026-12-28T08:00:00Z") });
   });
 
+  it.each([
+    // The night without 02:30, which becomes 03:30, and the one with two of them, where the first counts.
+    ["spring", "2027-03-27T20:00:00Z", "2027-03-28T10:00:00Z", "2027-03-28T01:30:00Z"],
+    ["autumn", "2026-10-24T20:00:00Z", "2026-10-25T10:00:00Z", "2026-10-25T00:30:00Z"],
+  ])("keeps the exact times of cover that runs over a clock change and a handover in %s", (_name, from, to, handover) => {
+    const nightly: Rotation = { ...weekly, rotation: "daily", handoffTime: "02:30", memberIds: ["you", "sam"] };
+    const covered = { ...nightly, overrides: [{ userId: "priya", startsAt: at(from), endsAt: at(to) }] };
+    const [before, after] = [-1, 0].map((ms) => onCallAt(nightly, new Date(at(handover).getTime() + ms))!.userId);
+    expect(before).not.toBe(after);
+    const day = 86_400_000;
+    const shifts = shiftsBetween(covered, new Date(at(from).getTime() - 3_600_000), new Date(at(to).getTime() + 3_600_000));
+    expect(shifts.map(({ userId }) => userId)).toEqual([before, "priya", after]);
+    expect([shifts[0]!.endsAt, shifts[1]!.startsAt, shifts[1]!.endsAt, shifts[2]!.startsAt]).toEqual([at(from), at(from), at(to), at(to)]);
+    // The turn after it hands over at 02:30 on the wall again.
+    expect(onCallAt(covered, new Date(at(to).getTime() + day))!.startsAt.toLocaleTimeString("en-GB", { timeZone: "Europe/Berlin" })).toBe("02:30:00");
+  });
+
   it("lets the newest cover win where two overlap", () => {
     const both = { ...weekly, overrides: [
       { userId: "sam", startsAt: at("2026-12-25T00:00:00Z"), endsAt: at("2026-12-27T00:00:00Z") },
@@ -131,6 +148,28 @@ describe("for any schedule", () => {
       expect(onCallAt(rotation, new Date(shift.endsAt.getTime() - 1))?.userId).toBe(shift.userId);
       expect(onCallAt(rotation, shift.startsAt)?.userId).toBe(shift.userId);
     }), { numRuns: 400 });
+  });
+
+  it("changes person when the clock on the wall there shows the handover time, in every zone and all year", () => {
+    // Zones that change their clock at midnight, by two hours, or across the date line too.
+    for (const timezone of [...zones, "America/Santiago", "Asia/Beirut", "Antarctica/Troll", "Pacific/Chatham", "Pacific/Pago_Pago", "Africa/Casablanca", "America/Havana"]) {
+      const wall = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone, dateStyle: "short", timeStyle: "short" });
+      const local = (at: number) => Date.parse(`${wall.format(at).replace(" ", "T")}Z`);
+      const offset = (at: number) => local(at) - at;
+      for (const handoffTime of ["00:00", "02:30", "23:45"]) {
+        const [h, m] = handoffTime.split(":").map(Number);
+        for (const [rotation, days] of [["daily", 1], ["weekly", 7]] as const) {
+          const plan: Rotation = { timezone, rotation, handoffTime, anchorDate: "2026-01-05", memberIds: ["a", "b", "c"], overrides: [] };
+          for (let at = START; at < START + 400 * 24 * HOUR; at += 53 * HOUR + 900_000) {
+            // Around a clock change a time can come twice or not at all: covered above.
+            if (offset(at - 4 * HOUR) !== offset(at + 4 * HOUR)) continue;
+            const turn = Math.floor((local(at) - (h! * HOUR + m! * 60_000) - Date.UTC(2026, 0, 5)) / (days * 24 * HOUR));
+            const expected = "abc"[((turn % 3) + 3) % 3];
+            if (onCallAt(plan, new Date(at))!.userId !== expected) throw new Error(`${timezone} ${rotation} ${handoffTime} ${new Date(at).toISOString()}: expected ${expected}`);
+          }
+        }
+      }
+    }
   });
 
   it("leaves no gap or overlap between shifts", () => {

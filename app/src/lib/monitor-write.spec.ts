@@ -121,18 +121,21 @@ describe("sanitizeMonitorFields", () => {
     sanitizeMonitorFields(body);
     expect(body.name).toBe("My monitor");
   });
-  it("cleans target and customMessage the same way for any caller, and never touches credentials", () => {
+  it("cleans the target the same way for any caller, and never touches credentials", () => {
     const auth = { type: "basic", username: "ab${x}", password: "p<b>w", token: "t$" };
     const body: Record<string, unknown> = {
       name: "My <script>alert(1)</script>monitor",
       target: "https://example.com/x",
       config: { auth },
-      alertConfig: { customMessage: "hi <script>x</script>" },
     };
     sanitizeMonitorFields(body);
     expect(body.target).toBe("https://example.com/x");
-    expect((body.alertConfig as { customMessage: string }).customMessage).not.toContain("<script>");
     expect((body.config as { auth: unknown }).auth).toEqual({ type: "basic", username: "ab${x}", password: "p<b>w", token: "t$" });
+  });
+  it("keeps an alert message as typed, without control characters and outer spaces", () => {
+    const body = { alertConfig: { customMessage: "  see <b>x</b> ${y}\n a < b onload=1 <script>z</script>\0  " } };
+    sanitizeMonitorFields(body);
+    expect(body.alertConfig.customMessage).toBe("see <b>x</b> ${y}\n a < b onload=1 <script>z</script>");
   });
   it("leaves an omitted name or target omitted", () => {
     const body: Record<string, unknown> = { enabled: true };

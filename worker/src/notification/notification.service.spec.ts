@@ -1953,6 +1953,15 @@ describe('NotificationService', () => {
       expect(blocks[1].text).toContain('line one\nline two');
     });
 
+    it('does not end a cut Teams text with half an emoji', async () => {
+      await service.sendNotification(teamsProvider, {
+        ...basePayload,
+        message: `x${'\u{1F525}'.repeat(3000)}`,
+      });
+      // JSON writes a lone half as an escape.
+      expect(mockFetch.mock.calls[0][1].body).not.toMatch(/\\ud[89a-f]/i);
+    });
+
     it('leaves URL fields unescaped and escapes angle-bracket text', async () => {
       await service.sendNotification(teamsProvider, {
         ...basePayload,

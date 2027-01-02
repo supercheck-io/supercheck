@@ -457,6 +457,9 @@ function hasLikelyLocalBinding(script: string, helperName: string): boolean {
   return patterns.some((pattern) => pattern.test(script));
 }
 
+// Only a whole literal is a key: 'users_' + region and `users_${region}` are worked out at run time.
+const LITERAL_KEY_ARGUMENT = String.raw`\s*\(\s*(?:['"\x60]((?:(?!\$\{)[^'"\x60])+)['"\x60]\s*[,)])?`;
+
 function collectHelperCallsWithRegex(
   script: string,
   helperNames: readonly HelperName[],
@@ -469,7 +472,7 @@ function collectHelperCallsWithRegex(
     // globalThis.helperName(...) always refers to the runtime helper
     // regardless of any local bindings, so collect these unconditionally.
     const globalThisPattern = new RegExp(
-      'globalThis\\.' + escapedName + '\\s*\\(\\s*(?:[\'"`]([^\'"`]+)[\'"`])?',
+      'globalThis\\.' + escapedName + LITERAL_KEY_ARGUMENT,
       'g',
     );
 
@@ -488,7 +491,7 @@ function collectHelperCallsWithRegex(
     }
 
     const barePattern = new RegExp(
-      '(?<![.\\w])' + escapedName + '\\s*\\(\\s*(?:[\'"`]([^\'"`]+)[\'"`])?',
+      '(?<![.\\w])' + escapedName + LITERAL_KEY_ARGUMENT,
       'g',
     );
 

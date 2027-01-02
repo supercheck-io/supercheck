@@ -835,7 +835,7 @@ EXPLANATION:
 
     // Format recent results for context (escape error messages to prevent injection)
     const recentResultsSummary = recentResults.slice(0, 5).map((r) => 
-      `- ${r.checkedAt}: ${r.status.toUpperCase()}${r.responseTimeMs ? ` (${r.responseTimeMs}ms)` : ""}${r.errorMessage ? ` - ${AISecurityService.escapeForPrompt(r.errorMessage.substring(0, 100))}` : ""}${r.mcpFailure ? ` [MCP failure: ${AISecurityService.escapeForPrompt(r.mcpFailure.substring(0, 30))}]` : ""}${r.location ? ` [${r.location}]` : ""}${r.inMaintenance ? " [during planned maintenance]" : ""}`
+      `- ${r.checkedAt}: ${r.status.toUpperCase()}${r.responseTimeMs ? ` (${r.responseTimeMs}ms)` : ""}${r.errorMessage ? ` - ${AISecurityService.escapeForPrompt(r.errorMessage.substring(0, 300))}` : ""}${r.mcpFailure ? ` [MCP failure: ${AISecurityService.escapeForPrompt(r.mcpFailure.substring(0, 30))}]` : ""}${r.location ? ` [${r.location}]` : ""}${r.inMaintenance ? " [during planned maintenance]" : ""}`
     ).join("\n");
 
     // Include HTML report context for synthetic monitors (truncated and escaped)

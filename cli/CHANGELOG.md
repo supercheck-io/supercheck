@@ -30,7 +30,9 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
+- **`defaults` in the config.** Nothing ever used `defaults.runLocation` and `defaults.timeout`. The CLI now says so; the config still loads.
 - **Terminal control characters.** Names from the server are printed without terminal control characters.
+- **`upgrade --json`.** Only the JSON is printed on stdout. What the package manager prints goes to stderr.
 - **Ctrl+C during `deploy`.** The change in progress is finished and saved before the CLI stops, so the next deploy continues where this one ended. Before, that deploy stopped with `UNMANAGED_RESOURCE`. Press Ctrl+C again to stop at once.
 - **Resources deleted and made again in the app.** `diff` and `deploy` stop when a resource of the same name exists under another ID. Before, `deploy` made a second monitor, or failed with `409` every time.
 - **`UNMANAGED_RESOURCE` says what to do.** The error shows the ID of the existing resource and where to put it.
@@ -43,6 +45,8 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Testing a channel before saving it.** `notification test --type <type> --payload <json>` no longer fails with an invalid ID error.
 - **Uptime in `dashboard`.** Uptime is shown as a number instead of a date in 1970.
 - **Credentials in test scripts.** `test get --include-script`, `test create` and `test update` with `--json` mask credentials in URL query strings, as the table output already did.
+- **Logins in URLs.** Output masks a username and password in more forms of a URL, such as one without `//`.
+- **`var set` and secrets.** An update without `--secret` no longer turns a variable that someone else made secret back into plain text.
 - **Color-only tag updates.** `tag update --color` no longer undoes a rename made at the same time. Servers up to 1.8 still need the name, so the CLI sends the current one there, as before.
 - **Monitor locations after `pull`.** `deploy` no longer switches off a monitor's selected locations when the config came from `pull`, and `diff` no longer lists them as changed when the config sets the defaults. If a deploy has already switched them off, deploy again with a config that still lists the locations.
 - **Synthetic monitors after `pull`.** `deploy` can link a pulled synthetic monitor to another test. Before, `diff` kept listing its `target` as changed after every deploy.
@@ -52,6 +56,12 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Rejected trigger keys.** `job trigger` now points to `SUPERCHECK_TRIGGER_KEY` when the trigger key is rejected, instead of asking you to sign in again.
 - **Long AI answers.** `sre ask` and other AI commands no longer time out while the AI is still thinking. An answer that reached its length limit is printed with a note.
 - **Unknown incidents in `sre ask`.** The command now names an incident it cannot find.
+- **Unusual test titles after `pull`.** A test whose title starts with `{`, contains `*/` or has a line break is no longer listed as changed after every `pull`, and its title line is no longer stored in the script again on each deploy. `@tags` and `@type` lines in a script edited in the app, which the test itself does not have, are left out of the pulled file, so the next deploy does not apply them.
+- **Empty and padded texts.** `diff` no longer keeps listing a variable or monitor with an empty `description`, or an alert message that ends with a line break.
+- **Status pages from the app.** `validate`, `diff` and `deploy` accept a pulled page with two components of the same name, which the app allows. Spaces around its texts no longer show as a change. When one of the two was deleted and made again in the app, `diff` and `deploy` ask you to pull first, so the new one is not overwritten.
+- **Reasons in `destroy`.** A resource that the server refuses to delete is listed with the reason, for example a test that a job still uses.
+- **`run stream` without a server.** It fails after a few tries when the server cannot be reached. Before, it kept trying for 30 minutes without a message.
+- **Sign-in pages in `requirement export`.** When a proxy answers with a web page, the command fails instead of saving that page as the CSV.
 - **Empty `@title` lines.** A test file with an empty `// @title` is named after the file. Before, it took the next line of the script as its title and ignored the annotations below.
 - **Unknown IDs in `analytics`.** `--job`, `--left-run` and `--right-run` report a job or run that does not exist as not found and exit with code `4`, instead of showing zeros. A job of the other type points to the right command.
 - **Warnings in `pull --json`.** The result and the `--dry-run` preview have a `warnings` list, for example for a monitor whose credentials were redacted and must be restored before you deploy. Only the text output showed them.

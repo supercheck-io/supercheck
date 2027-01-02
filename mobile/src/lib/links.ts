@@ -1,5 +1,7 @@
 import type { Href } from "expo-router";
 
+import { lastServer } from "@/lib/session";
+
 const KINDS = { incidents: "incident", monitors: "monitor", "notification-monitor": "monitor", runs: "run", "notification-run": "run" } as const;
 export type LinkKind = (typeof KINDS)[keyof typeof KINDS];
 
@@ -13,15 +15,16 @@ export function screenOfLink(url: string): Href | null {
   return page && id ? `/open/${KINDS[page.toLowerCase() as keyof typeof KINDS]}/${id.toLowerCase()}` : null;
 }
 
-let kept: Href | null = null;
+let kept: { link: Href; server: string } | null = null;
 
-/** For after the sign-in: the router drops a screen that a signed-out person cannot see. */
-export function keepLink(link: Href) {
-  kept = link;
+/** For after the sign-in: the router drops a screen that a signed-out person cannot see. `server`: the one the link is about. */
+export function keepLink(link: Href, server = lastServer()) {
+  kept = { link, server };
 }
 
+/** Null for a link of another server than the one signed in to: it means nothing there. */
 export function takeLink(): Href | null {
-  const link = kept;
+  const link = kept?.server === lastServer() ? kept.link : null;
   kept = null;
   return link;
 }

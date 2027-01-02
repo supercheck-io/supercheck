@@ -243,6 +243,10 @@ export class ApiClient {
           )
         }
 
+        // A sign-in page of a proxy must not end up in the user's file.
+        if (options?.text && response.headers.get('content-type')?.includes('text/html')) {
+          throw new ApiRequestError(`Unexpected web page from ${targetOrigin}: ${method} ${path}`, response.status)
+        }
         if (options?.text) return { data: text as T, status: response.status, headers: response.headers }
 
         let data: T

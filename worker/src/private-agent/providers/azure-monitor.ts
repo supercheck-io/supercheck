@@ -251,6 +251,14 @@ async function searchMetrics(
   const metrics = (
     isRecord(payload) && Array.isArray(payload.value) ? payload.value : []
   ).filter(isRecord);
+  // Azure reports a metric it could not read inside an HTTP 200 answer.
+  const failed = metrics.filter(
+    (metric) => (stringOf(metric.errorCode, 80) ?? 'Success') !== 'Success',
+  );
+  if (failed.length > 0 && failed.length === metrics.length)
+    throw new Error(
+      `${PROVIDER} rejected the query: ${stringOf(failed[0].errorMessage, 200) ?? stringOf(failed[0].errorCode, 80)}`,
+    );
   for (const metric of metrics) {
     const name = isRecord(metric.name)
       ? stringOf(metric.name.value, 120)
@@ -320,7 +328,10 @@ async function searchMetrics(
       });
     }
   }
-  return { records, truncated: total > records.length };
+  return {
+    records,
+    truncated: total > records.length || failed.length > 0,
+  };
 }
 
 const TEXT_COLUMNS = [

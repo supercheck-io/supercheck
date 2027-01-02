@@ -690,9 +690,10 @@ paths:
         "200":
           description: Incident resolved; timeline and audit events recorded, assignee and
             project notification channels notified. With `publishToStatusPages`,
-            the body also has `statusPages` (`published` and `failed` page
-            names, `forbidden`), `statusPageMessage`, and `warning` when
-            something was not published.
+            and when this call resolved the incident, the body also has
+            `statusPages` (`published` and `failed` page names, `forbidden`),
+            `statusPageMessage`, and `warning` when something was not published
+            or subscribers were not notified.
         "400":
           description: Invalid ID or opening time, or missing/oversized resolution summary
         "401":
@@ -1218,7 +1219,7 @@ paths:
           description: 'Server-sent event stream of named events (`event:` line, JSON
             `data:`): `conversation` `{ id, incidentId, status }`; `message` for
             the stored user message `{ id, role }`; `agent.step` per agent step
-            (tool names and redacted argument summaries); `agent.fallback` `{
+            (tool names and redacted result summaries); `agent.fallback` `{
             reason: "ai_unavailable" }` when the model failed and a fallback
             reply is stored; `message` for the reply `{ id, role, content,
             modelId }`. The stream always ends with `done` `{ ok: true }` or
@@ -2685,7 +2686,8 @@ paths:
                         type: string
                         format: date-time
         "400":
-          description: The body is not a JSON object, or fails validation
+          description: The body is not a JSON object, or fails validation, or the project
+            has 20 CLI tokens
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -2817,6 +2819,8 @@ paths:
                     type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
   /api/context:
@@ -3041,8 +3045,8 @@ paths:
     get:
       operationId: getJob
       summary: Get job details
-      description: Retrieve full details for a job including its tests and last run
-        information.
+      description: Retrieve full details for a job including its tests. The last run
+        comes only from `GET /api/jobs`.
       tags:
         - Jobs
       responses:
@@ -3434,6 +3438,7 @@ paths:
                   type: string
                   description: Human-readable name for the trigger key
                   example: GitHub Actions
+                  maxLength: 100
                 expiresIn:
                   type: integer
                   description: Optional expiration duration in seconds
@@ -3478,7 +3483,8 @@ paths:
                         type: string
                         format: date-time
         "400":
-          description: The body is not a JSON object, or fails validation
+          description: The body is not a JSON object, or fails validation, or the job has
+            10 trigger keys
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3536,7 +3542,23 @@ paths:
                   success:
                     type: boolean
                   apiKey:
-                    $ref: "#/components/schemas/TriggerKey"
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      name:
+                        type: string
+                      enabled:
+                        type: boolean
+                      jobId:
+                        type: string
+                        format: uuid
+                      expiresAt:
+                        type:
+                          - string
+                          - "null"
+                        format: date-time
         "400":
           description: The body is not a JSON object, or fails validation
         "401":
@@ -3569,6 +3591,8 @@ paths:
                     type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
   /api/runs:
@@ -4310,8 +4334,19 @@ paths:
                     type: boolean
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The run is still active. Cancel it first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
   /api/runs/{runId}/permissions:
     parameters:
       - name: runId
@@ -4430,6 +4465,9 @@ paths:
                   runId:
                     type: string
                     format: uuid
+                  cancellationComplete:
+                    type: boolean
+                    description: False while the run is still stopping.
         "202":
           description: "Run marked for cancellation, but Redis is unavailable so the stop
             signal was not sent: no worker starts the run, but one already
@@ -4652,13 +4690,7 @@ paths:
                 properties:
                   error:
                     type: string
-                  message:
-                    type: string
                   details:
-                    type:
-                      - string
-                      - "null"
-                  status:
                     type: string
         "206":
           description: The requested byte range
@@ -4781,10 +4813,9 @@ paths:
           in: query
           schema:
             type: string
-            enum:
-              - flaky
-          description: Adds 30-day flaky-run counts (`flakyRuns`, `flakyWindowRuns`) to
-            each test.
+          description: "Comma-separated extras for each test: `flaky` adds 30-day
+            flaky-run counts (`flakyRuns`, `flakyWindowRuns`), `lastResult` adds
+            its last result."
       responses:
         "200":
           description: Paginated list of tests
@@ -4813,7 +4844,7 @@ paths:
       operationId: createTest
       summary: Create a test
       description: "Create a new test with a script. Supported types: `browser`
-        (Playwright), `api`, `performance` (k6), `database`, `custom`."
+        (Playwright), `api`, `performance` (k6), `database`, `custom`, `agent`."
       tags:
         - Tests
       requestBody:
@@ -4864,7 +4895,7 @@ paths:
                   success:
                     type: boolean
                   test:
-                    $ref: "#/components/schemas/Test"
+                    $ref: "#/components/schemas/TestRecord"
         "400":
           description: Missing title, invalid priority, or a body that is not a JSON object
           content:
@@ -4876,6 +4907,8 @@ paths:
         "402":
           description: "Cloud only: the organization needs an active subscription. Body is
             `{ error, code }`"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           description: A test with this title already exists in this project.
         "413":
@@ -4894,8 +4927,8 @@ paths:
       summary: Get test details
       description: Retrieve full details for a test including its script content. The
         response carries `id`, `title`, `description`, `script`, `priority`,
-        `type`, `createdAt` and `updatedAt`; `name`, `tags`, `projectId`,
-        `organizationId` and the creator fields come only from `GET /api/tests`.
+        `type`, `createdAt` and `updatedAt`; `name`, `tags` and the creator
+        fields come only from `GET /api/tests`.
       tags:
         - Tests
       responses:
@@ -4960,7 +4993,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Test"
+                $ref: "#/components/schemas/TestRecord"
         "400":
           description: Invalid priority or body
           content:
@@ -4969,6 +5002,8 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -5050,7 +5085,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Test"
+                $ref: "#/components/schemas/TestRecord"
         "400":
           description: Invalid priority or body
           content:
@@ -5059,6 +5094,8 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -6087,11 +6124,14 @@ paths:
           description: The body is not a JSON object, or fails validation
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "Rename or secret-to-plain change refused: a live monitor
-            references the secret. The error names up to five monitors."
+          description: "The key already exists, or the rename or secret-to-plain change
+            was refused: a live monitor references the secret. The error names
+            up to five monitors."
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
     delete:
@@ -6103,8 +6143,19 @@ paths:
       responses:
         "200":
           description: Variable deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -6875,6 +6926,8 @@ paths:
             invalid provider configuration
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
   /api/notification-providers/{id}:
@@ -6978,6 +7031,8 @@ paths:
             or an on-call policy.
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
   /api/notification-providers/{id}/usage:
@@ -7095,6 +7150,24 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          description: Too many connection tests. Try again later.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+        "503":
+          description: The limit for connection tests could not be checked. Try again later.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
   /api/alerts/history:
     get:
       operationId: getAlertHistory
@@ -7211,7 +7284,46 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AlertHistoryEntry"
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  type:
+                    type: string
+                  message:
+                    type: string
+                  target:
+                    type: string
+                  targetType:
+                    type: string
+                  projectId:
+                    type: string
+                    format: uuid
+                  monitorId:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  jobId:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  provider:
+                    type: string
+                    description: ID of the notification channel
+                  status:
+                    type: string
+                  sentAt:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  errorMessage:
+                    type:
+                      - string
+                      - "null"
         "400":
           description: Missing required fields
         "401":
@@ -7425,7 +7537,7 @@ paths:
           required: true
           schema:
             type: string
-          description: Status page subdomain
+          description: Status page subdomain or chosen address
       responses:
         "200":
           description: Status page lookup
@@ -7930,7 +8042,20 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/MonitorNotificationLink"
+                  type: object
+                  properties:
+                    providerId:
+                      type: string
+                      format: uuid
+                    providerType:
+                      type: string
+                    providerName:
+                      type: string
+                    createdAt:
+                      type:
+                        - string
+                        - "null"
+                      format: date-time
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -8054,15 +8179,6 @@ paths:
           type: string
           format: uuid
         description: Monitor ID
-      - name: days
-        in: query
-        required: false
-        schema:
-          type: integer
-          minimum: 1
-          maximum: 90
-          default: 7
-        description: Number of days to look back (1-90)
     get:
       operationId: getMonitorLocationStats
       summary: Get monitor location stats
@@ -11325,6 +11441,15 @@ paths:
           description: Body too large
         "429":
           description: Too many tests
+        "503":
+          description: The limit for connection tests could not be checked. Try again later.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
   /api/notification-policy:
     get:
       operationId: getIncidentPolicy
@@ -14907,10 +15032,6 @@ components:
             - string
             - "null"
           format: date-time
-        scheduledJobId:
-          type:
-            - string
-            - "null"
         jobType:
           type:
             - string
@@ -15286,7 +15407,9 @@ components:
           type: object
           properties:
             id:
-              type: string
+              type:
+                - string
+                - "null"
               format: uuid
             name:
               type:
@@ -15381,16 +15504,6 @@ components:
             - string
             - "null"
           description: Test script content
-        projectId:
-          type:
-            - string
-            - "null"
-          format: uuid
-        organizationId:
-          type:
-            - string
-            - "null"
-          format: uuid
         tags:
           type: array
           items:
@@ -15425,6 +15538,48 @@ components:
             - "null"
           description: Present only with `include=flaky`; null when the counts could not
             be loaded.
+        lastResult:
+          type:
+            - object
+            - "null"
+          description: Present only with `include=lastResult`; null when it could not be
+            loaded.
+          properties:
+            jobs:
+              type: array
+              items:
+                type: string
+              description: Names of the jobs that use the test.
+            monitors:
+              type: array
+              items:
+                type: string
+              description: Names of the synthetic monitors that use the test.
+            used:
+              type: boolean
+              description: False when no job and no monitor uses the test.
+            latest:
+              type:
+                - object
+                - "null"
+              description: Latest finished job run or monitor check that used the test. Null
+                when there is none.
+              properties:
+                outcome:
+                  type: string
+                  enum:
+                    - passed
+                    - failed
+                    - unknown
+                  description: "`unknown`: no result was recorded for this test."
+                at:
+                  type: string
+                  format: date-time
+                href:
+                  type:
+                    - string
+                    - "null"
+                  description: Path of that run or monitor in the app.
     Monitor:
       type: object
       properties:
@@ -15482,10 +15637,12 @@ components:
           type:
             - string
             - "null"
+          description: List responses only.
         createdByImage:
           type:
             - string
             - "null"
+          description: List responses only.
         name:
           type: string
         description:
@@ -15707,8 +15864,9 @@ components:
         value:
           type: string
           description: Plaintext for regular variables and empty for file variables. For
-            secrets, list and get responses omit `value`; create and update
-            responses return `"[ENCRYPTED]"`.
+            secrets, list responses and `GET /api/variables/{id}` omit `value`;
+            create and update responses and `GET
+            /api/projects/{id}/variables/{variableId}` return `"[ENCRYPTED]"`.
         isSecret:
           type: boolean
         description:
@@ -15724,10 +15882,12 @@ components:
           type:
             - string
             - "null"
+          description: Returned only by `GET /api/projects/{id}/variables`.
         createdByImage:
           type:
             - string
             - "null"
+          description: Returned only by `GET /api/projects/{id}/variables`.
         fileName:
           type:
             - string
@@ -15865,18 +16025,20 @@ components:
           type:
             - string
             - "null"
+          description: List responses only.
         createdByImage:
           type:
             - string
             - "null"
+          description: List responses only.
         createdAt:
           type: string
           format: date-time
         health:
           type: object
-          description: "Channel health from the newest delivery in the last 7 days.
-            auth_failed: the receiver rejected the integration key (HTTP
-            401/403, never retried)."
+          description: "List responses only. Channel health from the newest delivery in
+            the last 7 days. auth_failed: the receiver rejected the integration
+            key (HTTP 401/403, never retried)."
           properties:
             state:
               type: string
@@ -15945,7 +16107,9 @@ components:
         name:
           type: string
         region:
-          type: string
+          type:
+            - string
+            - "null"
         code:
           type: string
           description: Location code used by `location` fields
@@ -15978,6 +16142,7 @@ components:
           maximum: 100
         customMessage:
           type: string
+          maxLength: 1000
         incidentEnabled:
           type: boolean
           default: true
@@ -16053,8 +16218,10 @@ components:
         name:
           type: string
           example: Nightly E2E Suite
+          maxLength: 255
         description:
           type: string
+          maxLength: 2000
         cronSchedule:
           type: string
           description: Standard five-field cron expression (one-minute minimum interval).
@@ -16066,6 +16233,7 @@ components:
             $ref: "#/components/schemas/JobTestRef"
           minItems: 1
           description: Array of test references to include in this job
+          maxItems: 50
         jobType:
           type: string
           enum:
@@ -16117,9 +16285,11 @@ components:
       properties:
         name:
           type: string
+          maxLength: 255
         description:
           type: string
           description: An empty string clears it.
+          maxLength: 2000
         cronSchedule:
           type: string
           description: Standard five-field cron expression (one-minute minimum interval).
@@ -16130,6 +16300,7 @@ components:
           items:
             $ref: "#/components/schemas/JobTestRef"
           minItems: 1
+          maxItems: 50
         alertConfig:
           $ref: "#/components/schemas/JobAlertConfig"
     JobUpdateResponse:
@@ -17007,15 +17178,17 @@ components:
     MonitorNotificationLink:
       type: object
       properties:
-        id:
-          type: string
-          format: uuid
         monitorId:
           type: string
           format: uuid
         notificationProviderId:
           type: string
           format: uuid
+        createdAt:
+          type:
+            - string
+            - "null"
+          format: date-time
     MonitorPermissionsResponse:
       type: object
       properties:
@@ -18358,6 +18531,11 @@ components:
                 properties:
                   orderPosition:
                     type: integer
+                  script:
+                    type:
+                      - string
+                      - "null"
+                    description: Test script content, Base64-encoded in this response
           description: Tests associated with this job
         lastRunAt:
           type:
@@ -19018,7 +19196,8 @@ components:
           description: Why paging stopped. No message was sent for this entry.
         note:
           type: string
-          description: Set when the check failed again after it had passed.
+          description: "Why this page came again: the check is failing again, or paging
+            started again after the incident was acknowledged."
         quiet:
           type: boolean
           description: True for an update without an alarm. Left out for a page.
@@ -19249,3 +19428,58 @@ components:
         - acknowledged
         - medianAcknowledgeMinutes
         - people
+    TestRecord:
+      type: object
+      description: A test as returned when it is created or updated.
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+        priority:
+          type: string
+          enum:
+            - low
+            - medium
+            - high
+          description: Test priority
+        type:
+          type: string
+          enum:
+            - browser
+            - api
+            - performance
+            - database
+            - custom
+            - agent
+          description: Test type. `browser` = Playwright, `performance` = k6
+        script:
+          type:
+            - string
+            - "null"
+          description: Test script content
+        projectId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        organizationId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        createdAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time

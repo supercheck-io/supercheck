@@ -155,6 +155,20 @@ function isTransientRedisError(error: unknown): boolean {
   );
 }
 
+/** A waiting run that fails here never reaches a worker, which would settle its job's status. Never throws: the run is already settled. */
+async function settleJobOfRun(runId: string): Promise<void> {
+  try {
+    const { db } = await import('@/utils/db');
+    const { runs } = await import('@/db/schema');
+    const { eq } = await import('drizzle-orm');
+    const { syncJobStatusFromRuns } = await import('./job-status-sync');
+    const [run] = await db.select({ jobId: runs.jobId }).from(runs).where(eq(runs.id, runId)).limit(1);
+    if (run?.jobId) await syncJobStatusFromRuns(db, run.jobId);
+  } catch (error) {
+    logger.error({ err: error, runId }, "Failed to settle the job status of a run that could not start");
+  }
+}
+
 // =============================================================================
 // CAPACITY MANAGER CLASS
 // =============================================================================
@@ -676,6 +690,7 @@ export class CapacityManager {
             await this.requeue(redis, organizationId, Date.now(), jobId);
             throw dbError;
           }
+          await settleJobOfRun(runId);
           await this.cleanupJobData(jobId);
         } catch (jobError) {
           logger.error({ err: jobError, jobId, organizationId }, "Failed to fail a queued run after entitlement ended");
@@ -793,6 +808,7 @@ export class CapacityManager {
               await this.requeue(redis, organizationId, jobData.queuedAt, jobId);
               throw recordError;
             }
+            await settleJobOfRun(jobData.runId);
             await this.cleanupJobData(jobId);
           }
         } catch (recordError) {
@@ -857,6 +873,7 @@ export class CapacityManager {
         await this.requeue(redis, organizationId, score, jobId);
         throw recordError;
       }
+      await settleJobOfRun(jobId);
       await this.cleanupJobData(jobId);
     } catch (error) {
       logger.error({ err: error, jobId, organizationId }, "Could not discard an unreadable queued job; retaining it for retry");
@@ -962,6 +979,7 @@ export class CapacityManager {
             errorDetails: sql`coalesce(${runs.errorDetails}, ${QUEUE_FAILED_MESSAGE})`,
             metadata: withOwedJobAlert(),
           }).where(and(eq(runs.id, jobData.runId), inArray(runs.status, ['queued', 'running'])));
+          await settleJobOfRun(jobData.runId);
           logger.warn({ runId: jobData.runId }, "Marked orphaned run as failed after promotion failure");
         } catch (dbError) {
           logger.error({ err: dbError, runId: jobData.runId }, "Failed to mark run as failed after promotion error");

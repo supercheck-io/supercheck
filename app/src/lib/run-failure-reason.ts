@@ -103,3 +103,12 @@ export function publicRunFailureReason(
   }
   return CLOUD_RUN_FAILURE_REASON;
 }
+
+// The worker ends a k6 console log with its own error, which can name internal infrastructure.
+const WORKER_ERROR_SECTION = "\n\n[stderr]\n";
+
+/** A k6 console log as users and the AI provider may see it: on Cloud without the worker's own error. */
+export function publicConsoleLog(log: string): string {
+  const end = isSelfHosted() ? -1 : log.lastIndexOf(WORKER_ERROR_SECTION);
+  return end === -1 ? log : log.slice(0, end);
+}

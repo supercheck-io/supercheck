@@ -207,6 +207,10 @@ describe("for the app", () => {
     expect(await ask({ next: "true" })).toMatchObject({ who: { target: "ops", next: "Sam" } });
     await afterWait(15);
     expect(await ask({ next: "true" })).toMatchObject({ who: { target: "ops", next: "Ana" } });
+
+    // A step that pages the same person again is not named, but its wait counts too.
+    await client`UPDATE escalation_policies SET steps = ${JSON.stringify([{ targetType: "user", targetId: sam, waitMinutes: 6 }, { targetType: "user", targetId: sam, waitMinutes: 6 }, { targetType: "schedule", targetId: handsOver, waitMinutes: 5 }])}::text::jsonb WHERE id = ${id}`;
+    expect(await ask({ next: "true" })).toMatchObject({ who: { target: "Sam", next: "Ana" } });
   });
 
   it("refuses a role that may not see incidents, and bad input", async () => {

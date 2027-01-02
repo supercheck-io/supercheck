@@ -9,6 +9,7 @@ import { discoverFiles } from '../utils/discovery.js'
 import { CLIError, ExitCode, ApiRequestError } from '../utils/errors.js'
 import { getApiEndpoint, fetchAllPages, fetchRemoteRequirements, fetchOnCallSchedules, fetchEscalationPolicies } from '../utils/resources.js'
 import { withSpinner } from '../utils/spinner.js'
+import { deployErrorMessage } from './deploy.js'
 import { extractUuidFromFilename } from '../utils/slug.js'
 import { testPatterns, type SupercheckConfig } from '../config/schema.js'
 import pc from '../utils/colors.js'
@@ -259,7 +260,7 @@ export const destroyCommand = new Command('destroy')
           results.push({ ...resource, deleted: true })
           succeeded++
         } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err)
+          const msg = deployErrorMessage(err)
           logger.error(`  - ${resource.type}/${resource.name} ✗ ${msg}`)
           results.push({ ...resource, deleted: false, error: msg })
           failed++

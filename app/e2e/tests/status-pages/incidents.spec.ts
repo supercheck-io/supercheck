@@ -26,7 +26,7 @@ test.describe('Status-page incident lifecycle @status-pages @incidents', () => {
     await page.getByRole('button', { name: 'New status update', exact: true }).click();
     const incidentDialog = page.getByRole('dialog', { name: 'New status update' });
     await incidentDialog.getByLabel('Title *').fill(incidentName);
-    await incidentDialog.getByLabel('Initial Message *').fill(incidentMessage);
+    await incidentDialog.getByLabel('Initial message *').fill(incidentMessage);
     await incidentDialog.getByLabel(componentName, { exact: true }).click();
     await incidentDialog.getByRole('button', { name: 'Post status update', exact: true }).click();
     await expect(incidentDialog).toBeHidden();
@@ -92,7 +92,7 @@ test.describe('Status-page incident lifecycle @status-pages @incidents', () => {
     await page.getByRole('button', { name: 'New status update', exact: true }).click();
     const incidentDialog = page.getByRole('dialog', { name: 'New status update' });
     await incidentDialog.getByLabel('Title *').fill(incidentName);
-    await incidentDialog.getByLabel('Initial Message *').fill(incidentMessage);
+    await incidentDialog.getByLabel('Initial message *').fill(incidentMessage);
     await incidentDialog.getByLabel(componentName, { exact: true }).click();
     await incidentDialog.getByRole('button', { name: 'Post status update', exact: true }).click();
     await expect(incidentDialog).toBeHidden();

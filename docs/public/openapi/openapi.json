@@ -938,7 +938,7 @@
         },
         "responses": {
           "200": {
-            "description": "Incident resolved; timeline and audit events recorded, assignee and project notification channels notified. With `publishToStatusPages`, the body also has `statusPages` (`published` and `failed` page names, `forbidden`), `statusPageMessage`, and `warning` when something was not published."
+            "description": "Incident resolved; timeline and audit events recorded, assignee and project notification channels notified. With `publishToStatusPages`, and when this call resolved the incident, the body also has `statusPages` (`published` and `failed` page names, `forbidden`), `statusPageMessage`, and `warning` when something was not published or subscribers were not notified."
           },
           "400": {
             "description": "Invalid ID or opening time, or missing/oversized resolution summary"
@@ -1717,7 +1717,7 @@
         },
         "responses": {
           "200": {
-            "description": "Server-sent event stream of named events (`event:` line, JSON `data:`): `conversation` `{ id, incidentId, status }`; `message` for the stored user message `{ id, role }`; `agent.step` per agent step (tool names and redacted argument summaries); `agent.fallback` `{ reason: \"ai_unavailable\" }` when the model failed and a fallback reply is stored; `message` for the reply `{ id, role, content, modelId }`. The stream always ends with `done` `{ ok: true }` or `error` `{ message }`."
+            "description": "Server-sent event stream of named events (`event:` line, JSON `data:`): `conversation` `{ id, incidentId, status }`; `message` for the stored user message `{ id, role }`; `agent.step` per agent step (tool names and redacted result summaries); `agent.fallback` `{ reason: \"ai_unavailable\" }` when the model failed and a fallback reply is stored; `message` for the reply `{ id, role, content, modelId }`. The stream always ends with `done` `{ ok: true }` or `error` `{ message }`."
           },
           "400": {
             "description": "The body is not a JSON object, or fails validation"
@@ -3792,7 +3792,7 @@
             "$ref": "#/components/responses/PayloadTooLarge"
           },
           "400": {
-            "description": "The body is not a JSON object, or fails validation"
+            "description": "The body is not a JSON object, or fails validation, or the project has 20 CLI tokens"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -3982,6 +3982,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -4318,7 +4321,7 @@
       "get": {
         "operationId": "getJob",
         "summary": "Get job details",
-        "description": "Retrieve full details for a job including its tests and last run information.",
+        "description": "Retrieve full details for a job including its tests. The last run comes only from `GET /api/jobs`.",
         "tags": [
           "Jobs"
         ],
@@ -4853,7 +4856,8 @@
                   "name": {
                     "type": "string",
                     "description": "Human-readable name for the trigger key",
-                    "example": "GitHub Actions"
+                    "example": "GitHub Actions",
+                    "maxLength": 100
                   },
                   "expiresIn": {
                     "type": "integer",
@@ -4930,7 +4934,7 @@
             "$ref": "#/components/responses/PayloadTooLarge"
           },
           "400": {
-            "description": "The body is not a JSON object, or fails validation"
+            "description": "The body is not a JSON object, or fails validation, or the job has 10 trigger keys"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -5004,7 +5008,30 @@
                       "type": "boolean"
                     },
                     "apiKey": {
-                      "$ref": "#/components/schemas/TriggerKey"
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "jobId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "expiresAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        }
+                      }
                     }
                   }
                 }
@@ -5062,6 +5089,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -6151,6 +6181,24 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The run is still active. Cancel it first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -6324,6 +6372,10 @@
                     "runId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "cancellationComplete": {
+                      "type": "boolean",
+                      "description": "False while the run is still stopping."
                     }
                   }
                 }
@@ -6639,16 +6691,7 @@
                     "error": {
                       "type": "string"
                     },
-                    "message": {
-                      "type": "string"
-                    },
                     "details": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "status": {
                       "type": "string"
                     }
                   }
@@ -6833,12 +6876,9 @@
             "name": "include",
             "in": "query",
             "schema": {
-              "type": "string",
-              "enum": [
-                "flaky"
-              ]
+              "type": "string"
             },
-            "description": "Adds 30-day flaky-run counts (`flakyRuns`, `flakyWindowRuns`) to each test."
+            "description": "Comma-separated extras for each test: `flaky` adds 30-day flaky-run counts (`flakyRuns`, `flakyWindowRuns`), `lastResult` adds its last result."
           }
         ],
         "responses": {
@@ -6888,7 +6928,7 @@
       "post": {
         "operationId": "createTest",
         "summary": "Create a test",
-        "description": "Create a new test with a script. Supported types: `browser` (Playwright), `api`, `performance` (k6), `database`, `custom`.",
+        "description": "Create a new test with a script. Supported types: `browser` (Playwright), `api`, `performance` (k6), `database`, `custom`, `agent`.",
         "tags": [
           "Tests"
         ],
@@ -6953,7 +6993,7 @@
                       "type": "boolean"
                     },
                     "test": {
-                      "$ref": "#/components/schemas/Test"
+                      "$ref": "#/components/schemas/TestRecord"
                     }
                   }
                 }
@@ -6981,6 +7021,9 @@
           },
           "409": {
             "description": "A test with this title already exists in this project."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -7001,7 +7044,7 @@
       "get": {
         "operationId": "getTest",
         "summary": "Get test details",
-        "description": "Retrieve full details for a test including its script content. The response carries `id`, `title`, `description`, `script`, `priority`, `type`, `createdAt` and `updatedAt`; `name`, `tags`, `projectId`, `organizationId` and the creator fields come only from `GET /api/tests`.",
+        "description": "Retrieve full details for a test including its script content. The response carries `id`, `title`, `description`, `script`, `priority`, `type`, `createdAt` and `updatedAt`; `name`, `tags` and the creator fields come only from `GET /api/tests`.",
         "tags": [
           "Tests"
         ],
@@ -7091,7 +7134,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Test"
+                  "$ref": "#/components/schemas/TestRecord"
                 }
               }
             }
@@ -7117,6 +7160,9 @@
           },
           "409": {
             "description": "A test with this title already exists in this project."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       },
@@ -7218,7 +7264,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Test"
+                  "$ref": "#/components/schemas/TestRecord"
                 }
               }
             }
@@ -7244,6 +7290,9 @@
           },
           "409": {
             "description": "A test with this title already exists in this project."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -8660,7 +8709,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "409": {
-            "description": "Rename or secret-to-plain change refused: a live monitor references the secret. The error names up to five monitors."
+            "description": "The key already exists, or the rename or secret-to-plain change was refused: a live monitor references the secret. The error names up to five monitors."
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -8670,6 +8719,9 @@
           },
           "400": {
             "description": "The body is not a JSON object, or fails validation"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       },
@@ -8682,7 +8734,22 @@
         ],
         "responses": {
           "200": {
-            "description": "Variable deleted"
+            "description": "Variable deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -8692,6 +8759,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -9821,6 +9891,9 @@
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -9961,6 +10034,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -10133,6 +10209,36 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "description": "Too many connection tests. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The limit for connection tests could not be checked. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -10304,7 +10410,63 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AlertHistoryEntry"
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    },
+                    "targetType": {
+                      "type": "string"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "monitorId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "jobId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "provider": {
+                      "type": "string",
+                      "description": "ID of the notification channel"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "sentAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "errorMessage": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
                 }
               }
             }
@@ -10608,7 +10770,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Status page subdomain"
+            "description": "Status page subdomain or chosen address"
           }
         ],
         "responses": {
@@ -11308,7 +11470,26 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/MonitorNotificationLink"
+                    "type": "object",
+                    "properties": {
+                      "providerId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "providerType": {
+                        "type": "string"
+                      },
+                      "providerName": {
+                        "type": "string"
+                      },
+                      "createdAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time"
+                      }
+                    }
                   }
                 }
               }
@@ -11501,18 +11682,6 @@
             "format": "uuid"
           },
           "description": "Monitor ID"
-        },
-        {
-          "name": "days",
-          "in": "query",
-          "required": false,
-          "schema": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 90,
-            "default": 7
-          },
-          "description": "Number of days to look back (1-90)"
         }
       ],
       "get": {
@@ -16223,6 +16392,21 @@
           },
           "429": {
             "description": "Too many tests"
+          },
+          "503": {
+            "description": "The limit for connection tests could not be checked. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -21102,12 +21286,6 @@
             ],
             "format": "date-time"
           },
-          "scheduledJobId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "jobType": {
             "type": [
               "string",
@@ -21641,7 +21819,10 @@
             "type": "object",
             "properties": {
               "id": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "format": "uuid"
               },
               "name": {
@@ -21780,20 +21961,6 @@
             ],
             "description": "Test script content"
           },
-          "projectId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "organizationId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
           "tags": {
             "type": "array",
             "items": {
@@ -21839,6 +22006,62 @@
               "null"
             ],
             "description": "Present only with `include=flaky`; null when the counts could not be loaded."
+          },
+          "lastResult": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Present only with `include=lastResult`; null when it could not be loaded.",
+            "properties": {
+              "jobs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Names of the jobs that use the test."
+              },
+              "monitors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Names of the synthetic monitors that use the test."
+              },
+              "used": {
+                "type": "boolean",
+                "description": "False when no job and no monitor uses the test."
+              },
+              "latest": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Latest finished job run or monitor check that used the test. Null when there is none.",
+                "properties": {
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "passed",
+                      "failed",
+                      "unknown"
+                    ],
+                    "description": "`unknown`: no result was recorded for this test."
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "href": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Path of that run or monitor in the app."
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -21916,13 +22139,15 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "List responses only."
           },
           "createdByImage": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "List responses only."
           },
           "name": {
             "type": "string"
@@ -22240,7 +22465,7 @@
           },
           "value": {
             "type": "string",
-            "description": "Plaintext for regular variables and empty for file variables. For secrets, list and get responses omit `value`; create and update responses return `\"[ENCRYPTED]\"`."
+            "description": "Plaintext for regular variables and empty for file variables. For secrets, list responses and `GET /api/variables/{id}` omit `value`; create and update responses and `GET /api/projects/{id}/variables/{variableId}` return `\"[ENCRYPTED]\"`."
           },
           "isSecret": {
             "type": "boolean"
@@ -22262,13 +22487,15 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Returned only by `GET /api/projects/{id}/variables`."
           },
           "createdByImage": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Returned only by `GET /api/projects/{id}/variables`."
           },
           "fileName": {
             "type": [
@@ -22464,13 +22691,15 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "List responses only."
           },
           "createdByImage": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "List responses only."
           },
           "createdAt": {
             "type": "string",
@@ -22478,7 +22707,7 @@
           },
           "health": {
             "type": "object",
-            "description": "Channel health from the newest delivery in the last 7 days. auth_failed: the receiver rejected the integration key (HTTP 401/403, never retried).",
+            "description": "List responses only. Channel health from the newest delivery in the last 7 days. auth_failed: the receiver rejected the integration key (HTTP 401/403, never retried).",
             "properties": {
               "state": {
                 "type": "string",
@@ -22577,7 +22806,10 @@
             "type": "string"
           },
           "region": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "code": {
             "type": "string",
@@ -22619,7 +22851,8 @@
             "maximum": 100
           },
           "customMessage": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 1000
           },
           "incidentEnabled": {
             "type": "boolean",
@@ -22718,10 +22951,12 @@
         "properties": {
           "name": {
             "type": "string",
-            "example": "Nightly E2E Suite"
+            "example": "Nightly E2E Suite",
+            "maxLength": 255
           },
           "description": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 2000
           },
           "cronSchedule": {
             "type": "string",
@@ -22734,7 +22969,8 @@
               "$ref": "#/components/schemas/JobTestRef"
             },
             "minItems": 1,
-            "description": "Array of test references to include in this job"
+            "description": "Array of test references to include in this job",
+            "maxItems": 50
           },
           "jobType": {
             "type": "string",
@@ -22809,11 +23045,13 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 255
           },
           "description": {
             "type": "string",
-            "description": "An empty string clears it."
+            "description": "An empty string clears it.",
+            "maxLength": 2000
           },
           "cronSchedule": {
             "type": "string",
@@ -22824,7 +23062,8 @@
             "items": {
               "$ref": "#/components/schemas/JobTestRef"
             },
-            "minItems": 1
+            "minItems": 1,
+            "maxItems": 50
           },
           "alertConfig": {
             "$ref": "#/components/schemas/JobAlertConfig"
@@ -23971,10 +24210,6 @@
       "MonitorNotificationLink": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
           "monitorId": {
             "type": "string",
             "format": "uuid"
@@ -23982,6 +24217,13 @@
           "notificationProviderId": {
             "type": "string",
             "format": "uuid"
+          },
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -25782,6 +26024,13 @@
                   "properties": {
                     "orderPosition": {
                       "type": "integer"
+                    },
+                    "script": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Test script content, Base64-encoded in this response"
                     }
                   }
                 }
@@ -26676,7 +26925,7 @@
           },
           "note": {
             "type": "string",
-            "description": "Set when the check failed again after it had passed."
+            "description": "Why this page came again: the check is failing again, or paging started again after the incident was acknowledged."
           },
           "quiet": {
             "type": "boolean",
@@ -27000,6 +27249,81 @@
           "medianAcknowledgeMinutes",
           "people"
         ]
+      },
+      "TestRecord": {
+        "type": "object",
+        "description": "A test as returned when it is created or updated.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "description": "Test priority"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "browser",
+              "api",
+              "performance",
+              "database",
+              "custom",
+              "agent"
+            ],
+            "description": "Test type. `browser` = Playwright, `performance` = k6"
+          },
+          "script": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Test script content"
+          },
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
       }
     }
   }

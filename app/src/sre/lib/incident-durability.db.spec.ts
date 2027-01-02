@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
 import postgres from "postgres";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
@@ -117,6 +118,36 @@ describe("requeueMissedAlerts", () => {
     // Had the incident been resolved before that failure fired, it is new and still picked up.
     await mockDatabase.update(schema.sreIncidents).set({ resolvedAt: minutesAgo(10) }).where(eq(schema.sreIncidents.id, incident.id));
     expect(await requeueMissedAlerts()).toBe(2);
+  });
+
+  it("reads the incidents of a project once, not again for each source that alerted", async () => {
+    // 40 monitors that alerted, in a busy project with 1,600 older incidents of theirs, next to 200 quiet projects.
+    await client`INSERT INTO organization (id, name, created_at) SELECT uuidv7(), 'Quiet ' || g, now() FROM generate_series(1, 200) g`;
+    await client`INSERT INTO projects (id, organization_id, name) SELECT uuidv7(), id, 'Quiet' FROM organization WHERE id <> ${orgId}`;
+    await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, status)
+      SELECT uuidv7(), p.organization_id, p.id, 'M' || g, 'http_request', 'https://example.com', 'down'
+      FROM projects p, generate_series(1, 39) g WHERE p.id = ${projectId} OR g = 1`;
+    await client`INSERT INTO alert_history (id, project_id, message, type, target, target_type, monitor_id, provider, status, sent_at)
+      SELECT uuidv7(), project_id, 'down', 'monitor_failure', 'API', 'monitor', id, 'slack', 'sent', now() - interval '30 minutes'
+      FROM monitors WHERE project_id = ${projectId}`;
+    await client`CREATE TABLE old_incident AS
+      SELECT uuidv7() AS incident_id, uuidv7() AS alert_id, m.id AS monitor_id, m.organization_id, m.project_id, row_number() OVER () AS n
+      FROM monitors m, generate_series(1, 40) g WHERE m.project_id = ${projectId} OR g <= 8`;
+    await client`INSERT INTO sre_incidents (id, organization_id, project_id, incident_number, title, severity, status, created_at, last_alert_at, resolved_at)
+      SELECT incident_id, organization_id, project_id, n, 'Down', 'sev2', 'resolved', now() - interval '9 days', now() - interval '9 days', now() - interval '8 days' FROM old_incident`;
+    await client`INSERT INTO sre_alert_events (id, organization_id, project_id, fingerprint_hash, source_type, source_id, title, fired_at)
+      SELECT alert_id, organization_id, project_id, 'f' || n, 'monitor', monitor_id, 'Down', now() - interval '9 days' FROM old_incident`;
+    await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id) SELECT uuidv7(), incident_id, alert_id FROM old_incident`;
+    await client`ANALYZE`;
+    const execute = jest.spyOn(mockDatabase, "execute");
+    expect(await requeueMissedAlerts()).toBeGreaterThan(0);
+    const query = execute.mock.calls[0][0];
+    execute.mockRestore();
+    const { sql: text, params } = new PgDialect().sqlToQuery(query as never);
+    const [{ "QUERY PLAN": plan }] = await client.unsafe(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${text}`, params as never[]);
+    // About 10,000 pages. Read once per source it was more than 380,000, on every sweep while the alerts were recent.
+    expect(plan[0].Plan["Shared Hit Blocks"] + plan[0].Plan["Shared Read Blocks"]).toBeLessThan(40_000);
+    await client`DROP TABLE old_incident`;
   });
 
   it("compares incident coverage on the alert's own time, so a job row sent after its run is not requeued", async () => {

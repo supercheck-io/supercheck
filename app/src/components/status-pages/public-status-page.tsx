@@ -829,7 +829,10 @@ export function PublicStatusPage({
             incidents.filter((i) => i.status === "resolved").forEach((incident) => {
               if (incident.createdAt) {
                 // An incident opened before the 90 days but resolved inside them is listed on the day it was resolved.
-                const openedKey = pageDayKey(new Date(incident.createdAt), statusPage.timezone);
+                // Maintenance is announced ahead: it belongs to the day it began, or the day it was cancelled before that.
+                const { scheduledFor, resolvedAt } = incident;
+                const began = scheduledFor ? (resolvedAt && new Date(resolvedAt) < new Date(scheduledFor) ? resolvedAt : scheduledFor) : incident.createdAt;
+                const openedKey = pageDayKey(new Date(began), statusPage.timezone);
                 const dateKey = openedKey < oldestKey && incident.resolvedAt ? pageDayKey(new Date(incident.resolvedAt), statusPage.timezone) : openedKey;
                 if (!incidentsByDate.has(dateKey)) {
                   incidentsByDate.set(dateKey, []);
@@ -838,10 +841,10 @@ export function PublicStatusPage({
               }
             });
 
-            // Up to 90 days, but never earlier than the page itself: a new page has no empty history.
-            const pageAgeDays = statusPage.createdAt
-              ? (today.getTime() - Date.parse(`${pageDayKey(new Date(statusPage.createdAt), statusPage.timezone)}T00:00:00Z`)) / 86_400_000 + 1
-              : 90;
+            // Up to 90 days, but never earlier than the page itself or an older outage added later: a new page has no
+            // empty history.
+            const firstDay = statusPage.createdAt ? [pageDayKey(new Date(statusPage.createdAt), statusPage.timezone), ...incidentsByDate.keys()].sort()[0]! : null;
+            const pageAgeDays = firstDay ? (today.getTime() - Date.parse(`${firstDay}T00:00:00Z`)) / 86_400_000 + 1 : 90;
             const allDays = [];
             for (let i = 0; i < Math.min(90, Math.max(1, pageAgeDays)); i++) {
               const date = dayAt(i);

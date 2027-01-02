@@ -148,7 +148,7 @@ claude mcp add --transport http supercheck \\
       },
       {
         title: "Evidence scattered across tools",
-        body: "AI SRE reads metrics, logs, traces, deploys and errors through read-only connectors, and cites what it found so you can check it.",
+        body: "AI SRE reads metrics, logs, traces, deploys and errors through read-only integrations, and cites what it found so you can check it.",
       },
     ],
     steps: [
@@ -346,7 +346,7 @@ claude mcp add --transport http supercheck \\
         linkLabel: "Roles and permissions",
         visual: shot(
           "org-admin-member-invite-dialog",
-          "Invite Member dialog with Viewer, Editor, Project Admin and Org Admin access levels and project permissions",
+          "Invite member dialog with Viewer, Editor, Project Admin and Org Admin access levels and project permissions",
         ),
       },
       {

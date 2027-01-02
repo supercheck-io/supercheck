@@ -20,6 +20,30 @@ const MISSED_MS = 60 * 60_000;
 const WARN_BEFORE_MS = 7 * DAY_MS;
 const WARN_AGAIN_MS = 3 * DAY_MS;
 
+/** Time a source may lose on sends that fail, so an outage of the push service (15 s each) does not keep a sweep busy for an hour. */
+const MAX_FAILING_MS = 45_000;
+
+/** One alert that fails must not stop the ones after it. Throws the first failure at the end, so the sweep still counts as failed. */
+function separately() {
+  let failed: { error: unknown } | undefined;
+  let lost = 0;
+  return {
+    async run(send: () => Promise<unknown>) {
+      const started = Date.now();
+      try {
+        await send();
+      } catch (error) {
+        failed ??= { error };
+        lost += Date.now() - started;
+        if (lost >= MAX_FAILING_MS) throw error;
+      }
+    },
+    end() {
+      if (failed) throw failed.error;
+    },
+  };
+}
+
 /** True when someone in the row's organization has a phone that can ring. */
 const organizationHasPhone = (organizationId: typeof jobs.organizationId | typeof monitors.organizationId | typeof sreIncidents.organizationId) =>
   exists(
@@ -32,6 +56,7 @@ const organizationHasPhone = (organizationId: typeof jobs.organizationId | typeo
 
 /** Jobs that started to fail, unless an incident already tells people. A job that keeps failing is told once. */
 async function failedJobAlerts(now: Date): Promise<void> {
+  const alerts = separately();
   let after: string | undefined;
   for (;;) {
     const failed = await db
@@ -65,21 +90,22 @@ async function failedJobAlerts(now: Date): Promise<void> {
       .limit(MAX_PER_SWEEP);
     for (const run of failed) {
       const scope = { organizationId: run.organizationId, projectId: run.projectId };
-      await deliverAlert(
+      await alerts.run(async () => deliverAlert(
         { kind: "job", event: "failed", projectId: run.projectId, targetId: run.runId, title: run.jobName, body: `Job failed in ${run.projectName}`, severity: null },
         `job:${run.runId}`,
         await findRecipients(scope, "job", undefined, now),
         true,
         now,
-      );
+      ));
     }
-    if (failed.length < MAX_PER_SWEEP) return;
+    if (failed.length < MAX_PER_SWEEP) return alerts.end();
     after = failed[MAX_PER_SWEEP - 1].runId;
   }
 }
 
 /** Monitors that alert without opening incidents: the phone follows the alert the monitor already sent. */
 async function monitorAlerts(now: Date): Promise<void> {
+  const alerts = separately();
   let after: string | undefined;
   for (;;) {
     const rows = await db
@@ -111,16 +137,16 @@ async function monitorAlerts(now: Date): Promise<void> {
     for (const row of rows) {
       if (incidentsEnabled(row.alertConfig)) continue;
       const scope = { organizationId: row.organizationId, projectId: row.projectId };
-      await deliverAlert(
+      await alerts.run(async () => deliverAlert(
         { kind: "monitor", event: "down", projectId: row.projectId, targetId: row.monitorId, title: row.name, body: `Down in ${row.projectName}`, severity: row.alertConfig?.incidentSeverity ?? "sev3" },
         // One alert per outage, not per reminder the monitor sends.
         `monitor:${row.monitorId}:${row.outageKey ?? row.alertId}`,
         await findRecipients(scope, "monitor", undefined, now),
         true,
         now,
-      );
+      ));
     }
-    if (rows.length < MAX_PER_SWEEP) return;
+    if (rows.length < MAX_PER_SWEEP) return alerts.end();
     after = rows[MAX_PER_SWEEP - 1].monitorId;
   }
 }
@@ -170,8 +196,9 @@ async function missedIncidents(now: Date) {
         and m.event = case when ${sreIncidents.reopenedAt} is null then 'created' else 'reopened' end
         and m.created_at >= coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt}))`,
     ));
+  const alerts = separately();
   for (const row of openings) {
-    await deliverIncidentPush({ ...row, event: row.reopened ? "reopened" : "created", reopenedAt: row.reopened?.toISOString() ?? null }, now);
+    await alerts.run(() => deliverIncidentPush({ ...row, event: row.reopened ? "reopened" : "created", reopenedAt: row.reopened?.toISOString() ?? null }, now));
   }
 
   const pending = await db.selectDistinct({ ...scope, event: mobileAlerts.event, key: mobileAlerts.dedupeKey, userId: mobileAlerts.userId })
@@ -182,12 +209,13 @@ async function missedIncidents(now: Date) {
       or(isNull(sreIncidents.reopenedAt), sql`${mobileAlerts.createdAt} >= ${sreIncidents.reopenedAt}`),
     ));
   for (const row of pending) {
-    await deliverIncidentPush({
+    await alerts.run(() => deliverIncidentPush({
       ...row, reopenedAt: row.reopened?.toISOString() ?? null,
       eventId: row.key.slice(`incident:${row.incidentId}:${row.event}:`.length),
       assigneeUserId: row.userId, commanderUserId: row.userId,
-    }, now, false, row.userId);
+    }, now, false, row.userId));
   }
+  alerts.end();
 }
 
 /** Accepted batches keep their tickets even if another batch or the queue fails. */
@@ -208,8 +236,8 @@ export async function sweepMobileAlerts(now = new Date()): Promise<SentTicket[]>
   await db.delete(mobileAlerts).where(lt(mobileAlerts.createdAt, new Date(now.getTime() - KEEP_ALERTS_MS)));
   const [phone] = await db.select({ id: mobileDevices.id }).from(mobileDevices).where(isNotNull(mobileDevices.pushToken)).limit(1);
   if (!phone) return [];
-  // One failed source must not block other alerts or receipt checks.
-  const results = await Promise.allSettled([missedIncidents(now), failedJobAlerts(now), monitorAlerts(now), dueReceipts(now)]);
+  // One failed source must not block the others.
+  const results = await Promise.allSettled([signOutWarnings(now), missedIncidents(now), failedJobAlerts(now), monitorAlerts(now), dueReceipts(now)]);
   for (const result of results) if (result.status === "rejected") throw result.reason;
-  return signOutWarnings(now);
+  return results[0].status === "fulfilled" ? results[0].value : [];
 }

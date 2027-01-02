@@ -249,7 +249,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       const targets = serviceIds || monitorIds ? { serviceIds: serviceIds ?? [], monitorIds: monitorIds ?? [] } : undefined;
       return windowOut(await updateMaintenanceWindow(windowActor(), id, { ...input, ...(targets ? { targets } : {}) }, "mcp"));
     });
-  tool("delete_maintenance_window", "Delete a maintenance window that is not active. Needs permission to delete monitors. Refused while the window has an open status page post: delete or cancel it in Supercheck instead." + UNTRUSTED,
+  tool("delete_maintenance_window", "Delete a maintenance window that is not active. Needs permission to delete monitors. Refused while the window has an open status page post or is a repeating window still shown there: delete or cancel it in Supercheck instead." + UNTRUSTED,
     { resource: "monitor", action: "delete", scope: MCP_INCIDENTS_WRITE_SCOPE, destructive: true },
     { id: idArg },
     async ({ id }) => {
@@ -306,7 +306,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!result.ok) throw new McpToolFailure(result.code, result.error);
       return { id, saved: true };
     });
-  tool("acknowledge_incident", "Acknowledge an incident. Claims it for you if it is unassigned. When the user has it already, or it is asking \"Still working on this?\", it means \"still on it\", which puts off paging again: only when the user says so. When someone else has it, nothing changes and acknowledgedBy names them. `stillOnIt` says that the answer counted, although `changed` is false. Pass the openingAt you read from get_incident to be refused with a conflict when it opened again since." + UNTRUSTED, notifying, { id: idArg, opening: z.string().datetime().optional() },
+  tool("acknowledge_incident", "Acknowledge an incident. Claims it for you if it is unassigned. When the user has it already, or it is asking \"Still working on this?\", it means \"still on it\", which puts off paging again: only when the user says so. When someone else has it, nothing changes and acknowledgedBy names them. `stillOnIt` says that the answer counted, although `changed` is false. Pass the openingAt you read from get_incident as `opening` to be refused with a conflict when it opened again since." + UNTRUSTED, notifying, { id: idArg, opening: z.string().datetime().optional() },
     ({ id, opening }) => lifecycle(id, () => acknowledgeIncident(actor, id, undefined, opening)));
   tool("resolve_incident", "Resolve an incident with a resolution summary." + UNTRUSTED, notifying,
     { id: idArg, resolutionSummary: z.string().trim().min(1).max(MAX_RESOLUTION_SUMMARY_LENGTH) },

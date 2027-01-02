@@ -307,6 +307,24 @@ describe("MCP connectors in the AI tool layer", () => {
       expect(future.end.getTime() - future.start.getTime()).toBe(30 * 60_000);
     });
 
+    it("runs a saved diagnostic query over the window of an older incident", async () => {
+      const { execute } = setup(lokiRow);
+      const definition = { id: connectorId, connectorId, connectorType: "loki", name: "Errors", queryType: "logql", template: '{app="a"}', parameterSchema: {}, allowlist: {}, maxRows: 5, maxBytes: 1024, maxSeconds: 5 };
+      db.select
+        .mockReset()
+        .mockReturnValueOnce(selectRows([{ connector: lokiRow }]))
+        .mockReturnValueOnce(selectRows([{ connectorId, serviceId }]))
+        .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [definition] }) }) }) })
+        .mockReturnValueOnce(selectRows([{ connector: lokiRow }]))
+        .mockReturnValueOnce(selectRows([{ connectorId, serviceId }]))
+        .mockReturnValue(selectRows([]));
+      const anchor = new Date(Date.now() - 2 * 24 * 60 * 60_000).toISOString();
+      const { executeDiagnosticQuery } = createSreConnectorTools({ ...scope, serviceId });
+      const input = (executeDiagnosticQuery.inputSchema as z.ZodTypeAny).parse({ queryId: connectorId, endAt: anchor });
+      await executeDiagnosticQuery.execute!(input as never, { toolCallId: "q", messages: [] });
+      expect(execute.mock.calls[0][0].timeWindow.end.toISOString()).toBe(anchor);
+    });
+
     it("refuses an end time more than 30 days back, so an anchored window cannot walk through history", async () => {
       const { execute } = setup(lokiRow);
       await expect(

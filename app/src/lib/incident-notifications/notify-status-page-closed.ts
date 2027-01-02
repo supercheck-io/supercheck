@@ -25,23 +25,28 @@ export async function notifyStatusPageClosed(statusPageId: string): Promise<void
       columns: { name: true, headline: true },
     });
     if (!page) return;
-    const subscribers = await db.query.statusPageSubscribers.findMany({
-      where: and(
-        eq(statusPageSubscribers.statusPageId, statusPageId),
-        isNotNull(statusPageSubscribers.verifiedAt),
-        isNull(statusPageSubscribers.purgeAt),
-        isNull(statusPageSubscribers.quarantinedAt),
-      ),
-    });
+    const active = and(
+      eq(statusPageSubscribers.statusPageId, statusPageId),
+      isNotNull(statusPageSubscribers.verifiedAt),
+      isNull(statusPageSubscribers.purgeAt),
+      isNull(statusPageSubscribers.quarantinedAt),
+    );
+    const subscribers = await db.query.statusPageSubscribers.findMany({ where: active });
     if (subscribers.length === 0) return;
 
     const pageName = publicStatusPageName(page);
     const message = `The status page "${pageName}" is no longer published, so you will not receive further updates from it.`;
     const appUrl = emailAppUrl();
     let failed = 0;
+    let left = 0;
     for (const subscriber of subscribers) {
       let ok = false;
       try {
+        // A long list takes minutes to send: someone who unsubscribed meanwhile gets nothing more.
+        if (!(await db.query.statusPageSubscribers.findFirst({ where: and(active, eq(statusPageSubscribers.id, subscriber.id)), columns: { id: true } }))) {
+          left++;
+          continue;
+        }
       if (subscriber.mode === "slack" && subscriber.endpoint) {
         ok = (await deliverSlackText(subscriber.endpoint, escapeSlackText(message))).success;
       } else if (subscriber.mode === "webhook" && subscriber.endpoint) {
@@ -72,7 +77,7 @@ export async function notifyStatusPageClosed(statusPageId: string): Promise<void
       }
       if (!ok) failed++;
     }
-    console.log(`[Status page closed] Notified ${subscribers.length - failed} of ${subscribers.length} subscribers`);
+    console.log(`[Status page closed] Notified ${subscribers.length - failed - left} of ${subscribers.length} subscribers`);
   } catch (error) {
     console.error("[Status page closed] Error:", error instanceof Error ? error.message : String(error));
   }

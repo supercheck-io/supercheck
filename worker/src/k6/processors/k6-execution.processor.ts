@@ -868,6 +868,7 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
         return {
           success: false,
           timedOut: false,
+          error: RUN_CANCELLATION_MARKER,
         };
       }
 

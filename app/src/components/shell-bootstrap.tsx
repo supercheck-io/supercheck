@@ -38,3 +38,9 @@ export function useShellBootstrap(): ShellBootstrap | undefined {
   // While the browser's session check is still pending, the server's user is the signed-in user.
   return sessionUserId === undefined || sessionUserId === bootstrap.userId ? bootstrap : undefined;
 }
+
+/** Known from the first render on, while the browser's own session check is still pending. */
+export function useSignedInUserId(): string | undefined {
+  const fromLayout = useContext(ShellBootstrapContext)?.userId;
+  return useSession().data?.user?.id ?? (fromLayout || undefined);
+}

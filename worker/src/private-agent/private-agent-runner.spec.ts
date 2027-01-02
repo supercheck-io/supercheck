@@ -997,6 +997,58 @@ describe('private agent connector execution', () => {
     );
   });
 
+  it('marks a Tempo trace as failed from its error spans, not from a name with error in it', async () => {
+    const spans = (key: string, stringValue: string) => ({
+      spanSets: [
+        { spans: [{ attributes: [{ key, value: { stringValue } }] }] },
+      ],
+    });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        traces: [
+          { traceID: 'a', rootServiceName: 'web', ...spans('status', 'ok') },
+          { traceID: 'b', rootTraceName: 'error page', ...spans('status', '') },
+          { traceID: 'c', serviceStats: { api: { errorCount: 2 } } },
+          { traceID: 'd', ...spans('status', 'error') },
+        ],
+      }),
+    });
+    const { evidence } = await executePrivateAgentConnectorJob({
+      ...baseJob,
+      jobSpec: { ...baseJob.jobSpec, connectorType: 'tempo', query: '{}' },
+    });
+    expect(
+      evidence.map(({ summary }) => summary.split(' - ').includes('error')),
+    ).toEqual([false, false, true, true]);
+  });
+
+  it('reads an Elasticsearch time stored as a number', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        hits: {
+          hits: [
+            {
+              _id: '1',
+              _source: {
+                '@timestamp': Date.parse('2026-06-22T09:58:00.000Z'),
+                message: 'boom',
+              },
+            },
+          ],
+        },
+      }),
+    });
+    const { evidence } = await executePrivateAgentConnectorJob({
+      ...baseJob,
+      jobSpec: { ...baseJob.jobSpec, connectorType: 'elasticsearch' },
+    });
+    expect(evidence[0].observedAt).toBe('2026-06-22T09:58:00.000Z');
+  });
+
   it('reads every CloudWatch metric page and marks an unfinished one truncated', async () => {
     const page = (value: number, minute: number, next?: string) =>
       new Response(
@@ -1440,6 +1492,41 @@ describe('private agent connector execution', () => {
     expect(sent.get('source_content_type')).toBe('application/json');
   });
 
+  it('says that a Sentry count covers the whole life of the issue', async () => {
+    const { result } = await runWith(
+      { connectorType: 'sentry', query: 'is:unresolved' },
+      '[{"id":"1","title":"Timeout","count":"42"}]',
+    );
+    expect(result.evidence[0].summary).toBe('42 event(s) since first seen');
+  });
+
+  it.each([
+    [{ 'x-ratelimit-remaining': '0' }, 'rate limit reached (HTTP 403)'],
+    [{ 'retry-after': '60' }, 'rate limit reached (HTTP 403)'],
+    [{ 'x-ratelimit-remaining': '42' }, 'credentials rejected with HTTP 403'],
+  ])(
+    'tells a GitHub rate limit, also sent as 403, from a refused token (%j)',
+    async (headers, message) => {
+      global.fetch = jest.fn(
+        async () =>
+          new Response('{}', {
+            status: 403,
+            headers: headers as Record<string, string>,
+          }),
+      );
+      await expect(
+        executePrivateAgentConnectorJob({
+          ...baseJob,
+          jobSpec: {
+            ...baseJob.jobSpec,
+            connectorType: 'github',
+            endpointUrl: 'https://tool.internal',
+          },
+        }),
+      ).rejects.toThrow(message);
+    },
+  );
+
   it('says when the endpoint answers with a web page instead of data', async () => {
     await expect(
       runWith({ connectorType: 'prometheus' }, '<html>Sign in</html>'),
@@ -1447,6 +1534,36 @@ describe('private agent connector execution', () => {
       'connector did not answer with JSON; check the endpoint URL',
     );
   });
+
+  it.each([
+    ['github', 'repo:acme/checkout'],
+    ['sentry', 'is:unresolved'],
+    ['datadog', '*'],
+    ['jira', 'checkout'],
+    ['confluence', 'checkout'],
+  ] as const)(
+    'does not read a gateway denial from %s as nothing found',
+    async (connectorType, query) => {
+      global.fetch = jest.fn(async () =>
+        Response.json({ error: 'Access denied' }),
+      );
+      await expect(
+        executePrivateAgentConnectorJob({
+          ...baseJob,
+          credential: {
+            credentialType: 'api_key',
+            value: { secret: 's', apiKey: 'a', applicationKey: 'b' },
+          },
+          jobSpec: {
+            ...baseJob.jobSpec,
+            connectorType,
+            endpointUrl: 'https://source.internal',
+            query,
+          },
+        }),
+      ).rejects.toThrow('Check the URL and access');
+    },
+  );
 
   it('keeps sending a finished result while the app restarts', async () => {
     jest.useFakeTimers({

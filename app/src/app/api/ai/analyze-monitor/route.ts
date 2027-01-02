@@ -11,6 +11,7 @@ import { getActiveOrganization } from "@/lib/session";
 import { hasPermissionForUser, requireAuth } from "@/lib/rbac/middleware";
 import { monitorConfigForRead, monitorTargetForRead } from "@/lib/monitor-read-config";
 import { reserveAICredit } from "@/lib/ai/ai-credit-reservation";
+import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 import { headers } from "next/headers";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { db } from "@/utils/db";
@@ -232,9 +233,10 @@ export async function POST(request: NextRequest) {
       recentResults: recentResults.map((r) => ({
         status: r.status as "up" | "down",
         responseTimeMs: r.responseTimeMs,
-        errorMessage: r.details && typeof r.details === "object" && "error" in r.details
-          ? String(r.details.error)
-          : undefined,
+        errorMessage: redactConnectorText(
+          // As in alerts: without the page content a keyword check quotes.
+          (r.details?.errorMessage ?? "").replace(/\. Response: [\s\S]*$/, ""),
+        ) || undefined,
         mcpFailure: mcpFailureOf(r.details),
         checkedAt: r.checkedAt instanceof Date ? r.checkedAt.toISOString() : String(r.checkedAt),
         location: r.location || undefined,

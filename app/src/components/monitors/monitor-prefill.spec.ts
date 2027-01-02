@@ -39,6 +39,8 @@ describe("draftForHandoff", () => {
     expect(draftForHandoff(draft, null)).toBe(draft);
     expect(draftForHandoff(draft, "https://old.example/")).toBe(draft);
     expect(draftForHandoff(undefined, "https://new.example/")).toBeUndefined();
+    const edited = { target: "https://edited.example/", handoffUrl: "https://new.example/" };
+    expect(draftForHandoff(edited, "https://new.example/")).toBe(edited);
   });
 
   it("keeps a draft only for the test that was handed over", () => {

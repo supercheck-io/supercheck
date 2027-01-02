@@ -118,7 +118,7 @@ describe("connectorSearchErrorMessage", () => {
       code: "time_window_exceeded",
       reason: "Integration query time window exceeds integration policy",
     });
-    expect(connectorSearchErrorMessage(error)).toMatch(/time window is longer/i);
+    expect(connectorSearchErrorMessage(error)).toBe("The time window is longer than this integration allows. Use a shorter window.");
   });
 
   it("keeps unknown errors generic", () => {

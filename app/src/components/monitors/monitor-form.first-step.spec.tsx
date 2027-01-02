@@ -110,3 +110,13 @@ it("shows the status code field only for Specific Code, and keeps a saved code v
   fireEvent.change(code()!, { target: { value: "404" } });
   expect(code()).toHaveValue("404");
 });
+
+it("hands over what was typed when the page is reloaded, and nothing from an untouched form", () => {
+  const onKeep = jest.fn();
+  form({ onKeep });
+  fireEvent(window, new Event("pagehide"));
+  expect(onKeep).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://half" } });
+  fireEvent(window, new Event("pagehide"));
+  expect(onKeep).toHaveBeenCalledWith(expect.objectContaining({ target: "https://half" }));
+});

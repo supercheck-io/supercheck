@@ -185,9 +185,7 @@ export const columns: ColumnDef<ServiceRow>[] = [
       <DataTableColumnHeader column={column} title="Health" />
     ),
     cell: ({ row: { original: { health } } }) =>
-      health === "unlinked" ? (
-        <span className="whitespace-nowrap text-xs text-muted-foreground" title="Link a monitor to see this service's health">Nothing linked</span>
-      ) : health ? (
+      health ? (
         <HealthBadge state={health} compact />
       ) : health === null ? (
         <span className="whitespace-nowrap text-xs text-muted-foreground" title="Could not be loaded. Reload the page to try again.">Unavailable</span>

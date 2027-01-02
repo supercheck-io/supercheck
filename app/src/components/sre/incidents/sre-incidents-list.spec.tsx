@@ -49,6 +49,7 @@ let mockRole = "project_editor";
 let mockProjectLoading = false;
 let mockProjectError: string | null = null;
 jest.mock("@/hooks/use-project-context", () => ({
+  useOpenedProjectId: () => "p1",
   useProjectContext: () => ({
     projectId: "project-1",
     currentProject: { userRole: mockRole },

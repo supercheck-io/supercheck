@@ -1979,7 +1979,7 @@ export async function searchSreConnectorEvidence(
 
 const POLICY_ERROR_MESSAGES: Record<string, string> = {
   time_window_exceeded:
-    "The time window is longer than this integration allows. Use a shorter window or raise the integration's default time window.",
+    "The time window is longer than this integration allows. Use a shorter window.",
   invalid_time_window: "The time window is invalid. Use a positive number of minutes.",
   budget_exceeded: "The query budget is above this integration's output limits.",
   scope_violation: "This integration is not scoped to the selected service.",

@@ -84,3 +84,15 @@ it.each([["a refusal", () => check.mockResolvedValueOnce({ success: false, messa
     expect(screen.getByRole("status")).toHaveTextContent("Saving checks it again.");
   },
 );
+
+it("offers a free name when a save was refused for an address that was free before", async () => {
+  const client = new QueryClient();
+  const field = (error?: string) => <QueryClientProvider client={client}><Field error={error} start="acme" /></QueryClientProvider>;
+  const view = render(field());
+  await settle();
+  expect(screen.getByRole("status")).toHaveTextContent("This address is free.");
+  check.mockResolvedValue({ success: true, free: false, message: null, suggestion: "acme-2" });
+  view.rerender(field("This address is taken. Try another one."));
+  await settle();
+  expect(screen.getByRole("button", { name: "Use acme-2" })).toBeInTheDocument();
+});

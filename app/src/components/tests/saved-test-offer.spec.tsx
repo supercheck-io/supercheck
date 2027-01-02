@@ -44,3 +44,12 @@ it("holds its place while the list loads, and is gone for a test that is not in 
   show(undefined, false);
   expect(screen.queryByRole("region")).toBeNull();
 });
+
+it("is gone once a job or a monitor uses the test", () => {
+  const offer = (used: boolean) => show({ ...saved("browser"), lastResult: { jobs: [], monitors: [], used, latest: null } });
+  const { unmount } = offer(false);
+  expect(screen.getByRole("region", { name: "Test saved" })).toBeInTheDocument();
+  unmount();
+  offer(true);
+  expect(screen.queryByRole("region")).toBeNull();
+});

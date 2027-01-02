@@ -23,9 +23,9 @@ import { checkOnCallTestRateLimit, checkOnCallWriteRateLimit } from "@/lib/sre/s
 import type { StatusPageIncidentActor as OnCallActor } from "@/lib/status-page-incident-core";
 import { db } from "@/utils/db";
 
-import { escalateRun, passRun, type ShownPaging } from "./engine";
+import { escalateRun, passRun, resolveTarget, type ShownPaging } from "./engine";
 import { isUpdate, quietUntil } from "./flapping";
-import { loadRotation, onlyPerson, pagedThisRound, roundsOver, scheduleTarget } from "./load-rotation";
+import { loadRotation, onlyPerson, pagedThisRound, roundsOver } from "./load-rotation";
 import { otherIncidents, type OtherIncident } from "./page-group";
 import { monthlyCallLimit, onCallLimit, type OnCallLimit } from "./plan";
 import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson, usersWithCallNumber } from "./people";
@@ -473,13 +473,19 @@ async function toPolicyViews(actor: OnCallActor, rows: PolicyRow[]): Promise<Pol
   if (!rows.length) return [];
   const ids = (type: EscalationStep["targetType"]) => [...new Set(rows.flatMap((row) => row.steps.filter((s) => s.targetType === type).map((s) => s.targetId)))];
   const now = new Date();
+  // Policies of one project often use the same schedule: it is read once.
+  const rotations = new Map<string, ReturnType<typeof loadRotation>>();
+  const rotationOf = (id: string) => {
+    if (!rotations.has(id)) rotations.set(id, loadRotation({ organizationId: actor.organizationId, projectId: actor.project.id }, id, now));
+    return rotations.get(id)!;
+  };
   const [people, schedules, channels, services, project, alone] = await Promise.all([
     names(ids("user")),
     ids("schedule").length ? db.select({ id: onCallSchedules.id, name: onCallSchedules.name }).from(onCallSchedules).where(and(inArray(onCallSchedules.id, ids("schedule")), eq(onCallSchedules.organizationId, actor.organizationId))) : [],
     ids("channel").length ? db.select({ id: notificationProviders.id, name: notificationProviders.name }).from(notificationProviders).where(and(inArray(notificationProviders.id, ids("channel")), eq(notificationProviders.projectId, actor.project.id))) : [],
     db.select({ id: sreServices.id, name: sreServices.name, policyId: sreServices.escalationPolicyId }).from(sreServices).where(and(eq(sreServices.projectId, actor.project.id), inArray(sreServices.escalationPolicyId, rows.map((row) => row.id)))).orderBy(asc(sreServices.name)),
     db.select({ policyId: notificationPolicies.escalationPolicyId }).from(notificationPolicies).where(eq(notificationPolicies.projectId, actor.project.id)).limit(1),
-    Promise.all(rows.map((row) => onlyPerson(row, now))),
+    Promise.all(rows.map((row) => onlyPerson(row, now, db, rotationOf))),
   ]);
   const targets = new Map([...people, ...schedules.map((s) => [s.id, s.name] as const), ...channels.map((c) => [c.id, c.name] as const)]);
   return rows.map((row, index) => ({
@@ -932,20 +938,20 @@ export async function incidentPagingWithNext(actor: OnCallActor, incidentId: str
   const at = asked ? asked.until : run.nextStepAt;
   if (run.status === "paging" || asked) {
     const due = new Date(Math.max(at.getTime(), Date.now()));
-    let upcoming = asked || !(await roundsOver(run, run.position, due)) ? run.steps[steps % run.steps.length]! : null;
-    const targetOf = async (step: EscalationStep, paged: string[]): Promise<{ userId: string | null; name: string | null }> => {
+    // As the engine takes them: the first step from here that reaches someone, until no other round follows.
+    let upcoming: EscalationStep | null = null;
+    let target: { userId: string | null; name: string | null } | null = null;
+    for (let tried = 0; tried < run.steps.length && !upcoming; tried += 1) {
+      const position = asked ? tried : run.position + tried;
+      if (!asked && (await roundsOver(run, position, due))) break;
+      const step = run.steps[position % run.steps.length]!;
       if (step.targetType === "channel") {
         const [channel] = await db.select({ name: notificationProviders.name }).from(notificationProviders).where(and(eq(notificationProviders.id, step.targetId), eq(notificationProviders.projectId, actor.project.id))).limit(1);
-        return { userId: null, name: channel?.name ?? null };
+        if (channel) [upcoming, target] = [step, { userId: null, name: channel.name }];
+        continue;
       }
-      const userId = (step.targetType === "user" ? step.targetId : (await scheduleTarget(run, step, due, paged)).userId) ?? null;
-      return { userId, name: userId ? ((await names([userId])).get(userId) ?? null) : null };
-    };
-    let target = upcoming && (await targetOf(upcoming, upcoming.next ? await pagedThisRound(run, run.position) : []));
-    // No next person and no step after it: the one person on call is paged again, or else the admins are.
-    if (upcoming?.next && !target?.userId && (steps + 1) % run.steps.length === 0) {
-      upcoming = (await onlyPerson(run, due)) && !(await roundsOver(run, run.position + 1, due)) ? run.steps[0]! : null;
-      target = upcoming && (await targetOf(upcoming, []));
+      const { reachable, userId } = await resolveTarget(db, run, step, due, step.next && !asked ? await pagedThisRound(run, position) : []);
+      if (reachable && userId) [upcoming, target] = [step, { userId, name: (await names([userId])).get(userId) ?? null }];
     }
     nextUserId = target?.userId ?? null;
     const told = !asked && run.position === 0 ? list.find((page) => page.quiet)?.person : undefined;
